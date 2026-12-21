@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v5</title>
+<title>Swing Scanner v6</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -30,38 +30,77 @@
   .sources{display:flex;flex-wrap:wrap;gap:6px}
   .chip{font-size:11px;padding:2px 8px;border-radius:6px;background:var(--panel);border:1px solid var(--line);color:var(--muted)}
   .chip.ok{color:var(--good)} .chip.bad{color:var(--bad)} .chip.skip{color:var(--muted)}
+  .hbtns{display:flex;gap:8px;align-items:center}
   .bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:12px 24px;border-bottom:1px solid var(--line);background:var(--panel)}
   .bar label{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:13px}
-  .bar input[type=text]{background:var(--bg);border:1px solid var(--line);color:var(--text);padding:6px 10px;border-radius:6px;width:150px}
+  .bar input[type=text],.bar select,.form input,.form select{background:var(--bg);border:1px solid var(--line);color:var(--text);padding:6px 10px;border-radius:6px}
+  .bar input[type=text]{width:150px}
   .bar input[type=range]{width:120px;accent-color:var(--accent)}
   button,.btn{background:var(--panel2);color:var(--text);border:1px solid var(--line);padding:6px 12px;border-radius:6px;cursor:pointer;font-size:13px}
   button:hover,.btn:hover{border-color:var(--accent)}
+  button.pri{background:#1c3a33;border-color:#2a6a58;color:#bff0df}
+  button.sm{padding:3px 8px;font-size:12px}
+  button:disabled{opacity:.5;cursor:default}
   .spacer{flex:1}
   .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;padding:14px 24px}
   .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
   .card .k{color:var(--muted);font-size:12px} .card .v{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
-  main{padding:0 24px 40px}
+  main,.pad{padding:0 24px 40px}
   .tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
   table{border-collapse:collapse;width:100%;min-width:1200px}
+  table.narrow{min-width:700px}
   th,td{padding:8px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
   th{position:sticky;top:0;background:var(--panel2);color:var(--muted);font-weight:500;font-size:12px;cursor:pointer;user-select:none}
+  th.ns{cursor:default}
   th:hover{color:var(--text)}
   th.l,td.l{text-align:left}
   th .arr{color:var(--accent);margin-left:3px}
-  tbody tr{cursor:pointer}
-  tbody tr:hover{background:#1a2230}
+  tbody tr.rw{cursor:pointer}
+  tbody tr.rw:hover{background:#1a2230}
   tbody tr.sel{background:#1c2a3a}
   .tk{font-weight:700;font-family:var(--mono)}
   .nm{color:var(--muted);font-size:12px;max-width:190px;overflow:hidden;text-overflow:ellipsis;display:block}
-  .pos{color:var(--good)} .neg{color:var(--bad)} .mut{color:var(--muted)}
+  .pos{color:var(--good)} .neg{color:var(--bad)} .mut{color:var(--muted)} .warnc{color:var(--warn)}
   .scorebar{display:inline-block;width:64px;height:8px;background:#222b3a;border-radius:4px;vertical-align:middle;margin-left:6px;overflow:hidden}
   .scorebar i{display:block;height:100%;background:linear-gradient(90deg,var(--accent2),var(--accent))}
   .dots{letter-spacing:2px;color:var(--accent)} .dots span{color:#2b3548}
   .flag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:5px;background:#2a2314;color:var(--warn);border:1px solid #5a4a26;margin-right:4px}
   .flag.red{background:#2c1718;color:var(--bad);border-color:#5e2b2c}
+  .flag.blue{background:#13233a;color:var(--accent2);border-color:#264769}
   .star{color:#3a465c;font-size:16px;cursor:pointer} .star.on{color:var(--warn)}
-  .empty{padding:60px 24px;text-align:center;color:var(--muted)}
+  .empty{padding:50px 24px;text-align:center;color:var(--muted)}
   .drop{border:2px dashed var(--line);border-radius:12px;padding:40px;margin:30px 0}
+  /* pasek rynku */
+  .mkt{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:10px 24px;border-bottom:1px solid var(--line);background:#10161f}
+  .regime{display:inline-flex;align-items:center;gap:8px;padding:4px 12px;border-radius:999px;border:1px solid var(--line);cursor:pointer;font-size:13px}
+  .regime.g{color:var(--good);border-color:#255246;background:#10251f} .regime.y{color:var(--warn);border-color:#5a4a26;background:#2a2314} .regime.r{color:var(--bad);border-color:#5e2b2c;background:#2c1718}
+  .mchip{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .mchip b{color:var(--text)}
+  .mktmore{display:none;padding:12px 24px 14px;border-bottom:1px solid var(--line);background:#10161f;grid-template-columns:1fr 1fr;gap:14px 30px}
+  .mktmore.open{display:grid}
+  .mktmore h4{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);font-weight:600}
+  .mktmore ul{margin:0;padding-left:16px;font-size:13px} .mktmore li{margin:2px 0}
+  .secrow{display:grid;grid-template-columns:150px 1fr 56px;gap:8px;align-items:center;font-size:12px;margin:3px 0;cursor:pointer}
+  .secrow:hover .sn{color:var(--text)} .secrow .sn{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .secbar{position:relative;height:8px;background:#1d2635;border-radius:4px}
+  .secbar i{position:absolute;top:0;height:100%;border-radius:4px}
+  .secbar:after{content:"";position:absolute;left:50%;top:-2px;width:1px;height:12px;background:#3a465c}
+  /* zakładki */
+  .tabs{display:flex;gap:4px;padding:8px 24px 0;border-bottom:1px solid var(--line);background:var(--bg);overflow-x:auto}
+  .tabs button{background:none;border:none;border-bottom:2px solid transparent;border-radius:0;padding:10px 16px;color:var(--muted);font-size:14px;white-space:nowrap}
+  .tabs button.on{color:var(--text);border-bottom-color:var(--accent)}
+  .tab[hidden]{display:none}
+  .intro{padding:14px 24px 4px;color:var(--muted);font-size:13px;max-width:980px}
+  .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:12px 0}
+  .box h3{margin:0 0 8px;font-size:15px}
+  .box p{margin:6px 0;color:var(--muted);font-size:13px}
+  .warnbox{background:#2a2314;border:1px solid #5a4a26;color:#e8d3a1;border-radius:10px;padding:10px 14px;margin:12px 0;font-size:13px}
+  .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px}
+  .winbar{display:inline-block;width:44px;height:6px;background:#222b3a;border-radius:3px;vertical-align:middle;margin-left:5px;overflow:hidden}
+  .winbar i{display:block;height:100%;background:var(--accent2)}
+  .form{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end;margin:12px 0}
+  .form label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+  .form input{width:100px} .form input.w2{width:160px} .form input.w3{width:230px}
   /* panel szczegółów */
   #detail{position:fixed;top:0;right:0;height:100%;width:min(460px,100%);background:var(--panel);border-left:1px solid var(--line);
     transform:translateX(102%);transition:transform .2s;overflow-y:auto;padding:18px 20px 40px;z-index:5}
@@ -79,6 +118,7 @@
   .calc .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px;font-size:13px}
   .calc .out{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:13px}
   .note{color:var(--muted);font-size:12px;margin-top:6px}
+  .dbtns{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 0}
   .mcards{display:none}
   .mcard{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px;cursor:pointer}
   .mcard:active{background:#1a2230}
@@ -89,12 +129,22 @@
   .mflags{margin-top:6px}
   .setup input{background:var(--bg);border:1px solid var(--line);color:var(--text);padding:8px 10px;border-radius:6px;width:min(520px,100%);margin:8px 0}
   .mob-only{display:none}
+  /* okno synchronizacji */
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:20;padding:16px}
+  .modal[hidden]{display:none}
+  .modal .in{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px 22px;width:min(560px,100%);max-height:90vh;overflow:auto;position:relative}
+  .modal h2{margin:0 0 8px;font-size:18px}
+  .modal p{color:var(--muted);font-size:13px;margin:8px 0}
+  .modal input{background:var(--bg);border:1px solid var(--line);color:var(--text);padding:8px 10px;border-radius:6px;width:100%;font-family:var(--mono);margin:6px 0}
+  .code{font-family:var(--mono);font-size:15px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;word-break:break-all;user-select:all}
+  .syncdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#3a465c;margin-right:6px}
+  .syncdot.ok{background:var(--good)} .syncdot.err{background:var(--bad)}
   @media (max-width:800px){
     header{padding:12px 14px} h1{font-size:18px}
     .bar{padding:10px 12px;gap:8px 12px} .bar input[type=text]{width:100%}
     .cards{padding:10px 12px;grid-template-columns:repeat(2,1fr);gap:8px} .card .v{font-size:18px}
-    main{padding:0 12px 30px}
-    .tablewrap{display:none} .mcards{display:block}
+    main,.pad{padding:0 12px 30px}
+    .tablewrap.tw-cards{display:none} .mcards{display:block}
     .desk{display:none!important} .mob-only{display:flex!important}
     .sources{display:none}
     .bar:not(.open) label.flt{display:none}
@@ -102,6 +152,9 @@
     #btnFlt{padding:6px 12px}
     footer{padding:12px 14px 40px}
     body{padding-bottom:env(safe-area-inset-bottom)}
+    .mkt{padding:8px 12px;gap:6px 10px} .mktmore{padding:10px 12px;grid-template-columns:1fr}
+    .tabs{padding:6px 8px 0} .tabs button{padding:9px 12px}
+    .intro{padding:12px 12px 2px} .secrow{grid-template-columns:120px 1fr 52px}
   }
   footer{padding:14px 24px 30px;color:var(--muted);font-size:12px}
   svg text{fill:var(--muted);font-size:10px}
@@ -110,50 +163,84 @@
 <body>
 <header>
   <div>
-    <h1>Swing Scanner<small>v5</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v6</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
-  <div id="sources" class="sources"></div>
+  <div class="hbtns">
+    <div id="sources" class="sources"></div>
+    <button id="btnSync" type="button" title="Synchronizacja ★ i dziennika między urządzeniami"><span class="syncdot" id="syncDot"></span>Synchronizacja</button>
+  </div>
 </header>
 
-<div class="bar">
-  <label>Szukaj <input type="text" id="q" placeholder="ticker / nazwa"></label>
-  <button id="btnFlt" class="mob-only" type="button">Filtry ▾</button>
-  <label class="flt">Min. score <input type="range" id="minScore" min="0" max="90" value="0"><b id="minScoreV" style="color:var(--text);width:24px">0</b></label>
-  <label class="flt">Min. wolumen 3d <input type="range" id="minVol" min="1" max="3" step="0.1" value="1"><b id="minVolV" style="color:var(--text);width:34px">1.0×</b></label>
-  <label class="flt"><input type="checkbox" id="onlySocial"> tylko z danymi social</label>
-  <label class="flt"><input type="checkbox" id="hideFlag"> ukryj „ryzyko pump" i „rozciągnięte"</label>
-  <label class="flt"><input type="checkbox" id="onlyWatch"> tylko ★ lista obserwowanych</label>
-  <span class="spacer"></span>
-  <label class="mob-only">Sortuj
-    <select id="mSort" style="background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px">
-      <option value="score">Score</option><option value="vol_ratio_3d">Wolumen 3d</option><option value="ret_5d">Zmiana 5d</option>
-      <option value="reddit">Reddit</option><option value="st">StockTwits</option><option value="days_vol_up">Dni z wolumenem</option>
-    </select></label>
-  <button id="btnCsv" class="desk">Eksport CSV (widok)</button>
-  <label class="btn desk" style="color:var(--text)">Wczytaj results.json<input type="file" id="file" accept=".json" hidden></label>
-</div>
+<div id="mkt" class="mkt" style="display:none"></div>
+<div id="mktMore" class="mktmore"></div>
 
-<div id="liveBox" class="bar" style="display:none;background:#10161f">
-  <button id="btnRefresh">↻ Odśwież dane</button>
-  <span id="liveMsg" class="mut"></span>
-  <span class="spacer"></span>
-  <span class="mut" id="liveNote" style="font-size:12px"></span>
-</div>
+<nav id="tabs" class="tabs">
+  <button data-tab="scan" class="on">Skaner</button>
+  <button data-tab="pm">Premarket</button>
+  <button data-tab="bt">Backtest</button>
+  <button data-tab="j">Dziennik</button>
+  <button data-tab="rules">Zasady</button>
+</nav>
 
-<div id="cards" class="cards"></div>
+<section id="tabScan" class="tab">
+  <div class="bar" id="scanBar">
+    <label>Szukaj <input type="text" id="q" placeholder="ticker / nazwa"></label>
+    <button id="btnFlt" class="mob-only" type="button">Filtry ▾</button>
+    <label class="flt">Min. score <input type="range" id="minScore" min="0" max="90" value="0"><b id="minScoreV" style="color:var(--text);width:24px">0</b></label>
+    <label class="flt">Min. wolumen 3d <input type="range" id="minVol" min="1" max="3" step="0.1" value="1"><b id="minVolV" style="color:var(--text);width:34px">1.0×</b></label>
+    <label class="flt">Sektor <select id="fSector"><option value="">wszystkie</option></select></label>
+    <label class="flt"><input type="checkbox" id="onlyRS"> tylko silni (RS ≥ 70)</label>
+    <label class="flt"><input type="checkbox" id="onlySocial"> tylko z danymi social</label>
+    <label class="flt"><input type="checkbox" id="hideFlag"> ukryj „ryzyko pump" i „rozciągnięte"</label>
+    <label class="flt"><input type="checkbox" id="onlyWatch"> tylko ★ i moje pozycje</label>
+    <label class="flt">Dodaj ★ <input type="text" id="addT" placeholder="np. NVDA" maxlength="5" style="width:90px;text-transform:uppercase"> <button id="btnAddT" type="button" class="sm">+</button></label>
+    <span class="spacer"></span>
+    <label class="mob-only">Sortuj
+      <select id="mSort" style="background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px">
+        <option value="score">Score</option><option value="vol_ratio_3d">Wolumen 3d</option><option value="ret_5d">Zmiana 5d</option>
+        <option value="rs">Siła względna</option><option value="reddit">Reddit</option><option value="st">StockTwits</option><option value="days_vol_up">Dni z wolumenem</option>
+      </select></label>
+    <button id="btnCsv" class="desk">Eksport CSV (widok)</button>
+    <label class="btn desk" style="color:var(--text)">Wczytaj results.json<input type="file" id="file" accept=".json" hidden></label>
+  </div>
+  <div id="liveBox" class="bar" style="display:none;background:#10161f">
+    <button id="btnRefresh">↻ Odśwież dane</button>
+    <span id="liveMsg" class="mut"></span>
+    <span class="spacer"></span>
+    <span class="mut" id="liveNote" style="font-size:12px"></span>
+  </div>
+  <div id="cards" class="cards"></div>
+  <main><div id="tableArea"></div></main>
+</section>
 
-<main>
-  <div id="tableArea"></div>
-</main>
+<section id="tabPM" class="tab" hidden>
+  <div class="intro" id="pmIntro"></div>
+  <div class="bar" id="pmBar">
+    <label>Min. |gap| <input type="range" id="pmGap" min="0" max="15" step="0.5" value="2"><b id="pmGapV" style="color:var(--text);width:38px">2%</b></label>
+    <label><input type="checkbox" id="pmMine"> tylko ★ i moje pozycje</label>
+    <label><input type="checkbox" id="pmHideSmall" checked> ukryj mały obrót (&lt; 100 tys. USD)</label>
+    <label><input type="checkbox" id="pmUp"> tylko gap w górę</label>
+    <span class="spacer"></span>
+    <button id="pmReload" type="button">↻ Sprawdź teraz</button>
+  </div>
+  <div class="pad" id="pmArea"></div>
+</section>
+
+<section id="tabBT" class="tab" hidden><div class="pad" id="btArea"></div></section>
+
+<section id="tabJ" class="tab" hidden><div class="pad" id="jArea"></div></section>
+
+<section id="tabR" class="tab" hidden><div class="pad" id="rArea"></div></section>
 
 <aside id="detail"></aside>
+
+<div id="modal" class="modal" hidden><div class="in" id="modalIn"></div></div>
 
 <footer>
   Score 0–100 = wolumen (30%) + struktura trendu (25%) + social (30%) + media (15%); wagi zmienisz w skrypcie.
   To filtr do generowania pomysłów, nie rekomendacja kupna/sprzedaży ani doradztwo inwestycyjne. Dane z darmowych źródeł mogą być opóźnione lub niepełne.
 </footer>
-
 <script src="config.js"></script>
 <script>
 let DATA = /*__SCAN_DATA__*/null;
@@ -161,40 +248,200 @@ const LIVE = /*__LIVE__*/false;
 let DB = '';
 try { DB = String(window.SWING_DB_URL || localStorage.getItem('swing_db') || '').trim().replace(/\/$/, ''); } catch(e) { DB = String(window.SWING_DB_URL || '').trim().replace(/\/$/, ''); }
 const REMOTE = !LIVE && !DATA && !!DB;
+let PM = null;      // premarket (z bazy)
+let BT = null;      // backtest (z bazy albo z raportu)
+let tab = 'scan';
+
+const arr = x => Array.isArray(x) ? x : (x && typeof x === 'object' ? Object.values(x) : []);
 function normalize(d){
   if(!d || !d.results) return d;
-  if(!Array.isArray(d.results)) d.results = Object.values(d.results);
+  d.results = arr(d.results);
   d.results.forEach(r => {
-    ['flags','signals','headlines','spark_close','spark_vol'].forEach(k => {
-      if(!Array.isArray(r[k])) r[k] = (r[k] && typeof r[k] === 'object') ? Object.values(r[k]) : [];
-    });
+    ['flags','signals','headlines','spark_close','spark_vol'].forEach(k => { r[k] = arr(r[k]); });
     r.scores = r.scores || {};
   });
   d.sources = d.sources || {};
+  if(d.market){
+    d.market.sectors = arr(d.market.sectors);
+    if(d.market.regime) d.market.regime.reasons = arr(d.market.regime.reasons);
+  }
+  if(d.backtest) d.backtest = normBT(d.backtest);
   return d;
+}
+function normPM(d){
+  if(!d || !d.results) return d;
+  d.results = arr(d.results);
+  d.results.forEach(r => { ['flags','signals','headlines'].forEach(k => { r[k] = arr(r[k]); }); });
+  return d;
+}
+function normBT(b){
+  if(!b) return b;
+  if(b.hist){ b.hist.buckets = arr(b.hist.buckets); b.hist.conditions = arr(b.hist.conditions); b.hist.horizons = arr(b.hist.horizons); }
+  if(b.live){ b.live.rows = arr(b.live.rows); b.live.stats = b.live.stats || {}; }
+  return b;
 }
 if(DATA) normalize(DATA);
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pct = (x, d=1) => x == null ? '–' : (x*100).toFixed(d) + '%';
+const spct = (x, d=1) => x == null ? '–' : (x>=0?'+':'') + (x*100).toFixed(d) + '%';
 const num = (x, d=2) => x == null ? '–' : Number(x).toFixed(d);
+const usd = x => x == null ? '–' : (x<0?'−':'') + Math.abs(x).toLocaleString('en-US',{maximumFractionDigits:0}) + ' $';
 const money = x => x == null ? '–' : x >= 1e9 ? (x/1e9).toFixed(1)+' mld' : x >= 1e6 ? (x/1e6).toFixed(1)+' mln' : (x/1e3).toFixed(0)+' tys';
 const cls = x => x == null ? 'mut' : x >= 0 ? 'pos' : 'neg';
+const todayISO = () => new Date().toISOString().slice(0,10);
+const todayET = () => { try{ return new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'}); }catch(e){ return todayISO(); } };
+const ago = ts => { const m = Math.max(0, Math.round((Date.now()/1000 - ts)/60)); return m < 1 ? 'przed chwilą' : m < 60 ? `${m} min temu` : m < 2880 ? `${Math.floor(m/60)} h ${m%60} min temu` : `${Math.floor(m/1440)} dni temu`; };
+const okTicker = t => /^[A-Z]{1,5}$/.test(t);
 
-// ★ lista obserwowanych – localStorage tylko jako wygoda (może być niedostępny)
-let watch = new Set();
-try { watch = new Set(JSON.parse(localStorage.getItem('swing_watch') || '[]')); } catch(e) {}
-const saveWatch = () => { try { localStorage.setItem('swing_watch', JSON.stringify([...watch])); } catch(e) {} };
+// ===================== stan użytkownika: ★ i dziennik (localStorage + opcjonalna synchronizacja) =====================
+const LS_STATE = 'swing_state', LS_SYNC = 'swing_sync';
+function loadState(){
+  let st = null;
+  try { st = JSON.parse(localStorage.getItem(LS_STATE)); } catch(e) {}
+  if(!st || typeof st !== 'object') st = {};
+  st.watch = st.watch || {}; st.trades = st.trades || {};
+  try {   // migracja listy ★ z wersji v5
+    const old = JSON.parse(localStorage.getItem('swing_watch') || '[]');
+    if(Array.isArray(old) && old.length && !localStorage.getItem('swing_migrated6')){
+      old.forEach(t => { if(okTicker(t) && !st.watch[t]) st.watch[t] = {m: Date.now(), on: true}; });
+      localStorage.setItem('swing_migrated6', '1');
+    }
+  } catch(e) {}
+  return st;
+}
+let ST = loadState();
+const saveLocal = () => { try { localStorage.setItem(LS_STATE, JSON.stringify(ST)); } catch(e) {} };
+const isW = t => !!(ST.watch[t] && ST.watch[t].on);
+const trades = () => Object.entries(ST.trades).filter(([id, t]) => !t.d).map(([id, t]) => Object.assign({id}, t));
+const openTrades = () => trades().filter(t => t.xp == null);
+const closedTrades = () => trades().filter(t => t.xp != null);
+const openSet = () => new Set(openTrades().map(t => t.t));
+const isMine = t => isW(t) || openSet().has(t);
+function setWatch(t, on){ ST.watch[t] = {m: Date.now(), on: !!on}; changed(); }
+function changed(){ saveLocal(); scheduleSync(); }
 
+function mergeMap(a, b){
+  const out = {};
+  new Set([...Object.keys(a || {}), ...Object.keys(b || {})]).forEach(k => {
+    const x = (a || {})[k], y = (b || {})[k];
+    out[k] = !x ? y : !y ? x : ((y.m || 0) > (x.m || 0) ? y : x);
+  });
+  return out;
+}
+const mergeState = (a, b) => ({watch: mergeMap(a.watch, b.watch), trades: mergeMap(a.trades, b.trades)});
+function stable(o){
+  return JSON.stringify(o, (k, v) => (v && typeof v === 'object' && !Array.isArray(v))
+    ? Object.keys(v).sort().reduce((r, key) => { r[key] = v[key]; return r; }, {}) : v);
+}
+
+let SYNC = '';
+try { SYNC = localStorage.getItem(LS_SYNC) || ''; } catch(e) {}
+let syncTimer = null, syncBusy = false, syncAgain = false, syncInfo = {st: '', msg: ''};
+function setSync(st, msg){
+  syncInfo = {st, msg: msg || ''};
+  const d = $('#syncDot'); if(d) d.className = 'syncdot ' + (SYNC ? st : '');
+  if(!$('#modal').hidden) renderModal();
+}
+function scheduleSync(){ if(!SYNC || !DB || LIVE) return; clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 900); }
+async function syncNow(){
+  if(!SYNC || !DB || LIVE) return;
+  if(syncBusy){ syncAgain = true; return; }
+  syncBusy = true;
+  try{
+    const url = `${DB}/user/${encodeURIComponent(SYNC)}/state.json`;
+    const r = await fetch(url, {cache: 'no-store'});
+    if(!r.ok) throw new Error('odczyt: HTTP ' + r.status + ' (sprawdź reguły bazy)');
+    const raw = await r.json();
+    let remote = {watch: {}, trades: {}};
+    if(typeof raw === 'string'){ try { remote = JSON.parse(raw) || remote; } catch(e) {} }
+    remote.watch = remote.watch || {}; remote.trades = remote.trades || {};
+    const merged = mergeState(ST, remote);
+    const locCh = stable(merged) !== stable(ST), remCh = stable(merged) !== stable(remote);
+    ST = merged;
+    if(locCh){ saveLocal(); refreshAll(); }
+    if(remCh){
+      const p = await fetch(url, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(JSON.stringify(ST))});
+      if(!p.ok) throw new Error('zapis: HTTP ' + p.status + ' (sprawdź reguły bazy)');
+    }
+    setSync('ok', 'Zsynchronizowano ' + new Date().toLocaleTimeString('pl-PL', {hour: '2-digit', minute: '2-digit'}));
+  }catch(e){ setSync('err', String(e.message || e)); }
+  finally{ syncBusy = false; if(syncAgain){ syncAgain = false; scheduleSync(); } }
+}
+function genCode(){
+  const al = 'abcdefghjkmnpqrstuvwxyz23456789', a = new Uint32Array(24);
+  crypto.getRandomValues(a);
+  let s = ''; a.forEach((v, i) => { s += al[v % al.length]; if(i % 4 === 3 && i < 23) s += '-'; });
+  return s;
+}
+function renderModal(){
+  const m = $('#modalIn');
+  if(!DB){
+    m.innerHTML = `<button class="x" data-close="modal">×</button><h2>Synchronizacja</h2><p>Synchronizacja działa przez bazę Firebase. Ta strona nie zna jeszcze adresu bazy (plik <code>config.js</code>), więc ★ i dziennik są zapisywane tylko w tej przeglądarce.</p>`;
+    return;
+  }
+  const status = SYNC ? `<span class="syncdot ${syncInfo.st}"></span>${esc(syncInfo.msg || 'Czekam na pierwszą synchronizację…')}` : '';
+  m.innerHTML = `<button class="x" data-close="modal">×</button><h2>Synchronizacja ★ i dziennika</h2>
+    <p>Dzięki niej Twoja lista ★ i dziennik transakcji są takie same na telefonie i komputerze. Dane trafiają do Twojej bazy Firebase pod tajnym kodem. Kto nie zna kodu, nie zobaczy danych.</p>
+    ${SYNC ? `<p>Twój kod synchronizacji (wpisz go na drugim urządzeniu):</p><div class="code" id="codeBox">${esc(SYNC)}</div>
+      <div class="dbtns"><button id="btnCopy" type="button">Kopiuj kod</button><button id="btnSyncNow" type="button">↻ Synchronizuj teraz</button><button id="btnSyncOff" type="button">Wyłącz na tym urządzeniu</button></div>
+      <p>${status}</p>
+      <p class="note">Alerty Telegram znają Twoje ★ i pozycje tylko wtedy, gdy ten sam kod wpiszesz w GitHubie jako sekret <b>SYNC_CODE</b>.</p>`
+    : `<div class="dbtns"><button id="btnSyncNew" class="pri" type="button">Włącz synchronizację (utwórz kod)</button></div>
+      <p>Masz już kod z innego urządzenia? Wpisz go tutaj:</p>
+      <input id="codeIn" placeholder="xxxx-xxxx-xxxx-xxxx-xxxx-xxxx" autocomplete="off" spellcheck="false">
+      <div class="dbtns"><button id="btnSyncUse" type="button">Użyj tego kodu</button></div>
+      <p class="note" id="codeErr" style="color:var(--bad)"></p>`}`;
+}
+function openModal(){ renderModal(); $('#modal').hidden = false; }
+
+// ===================== zakładki =====================
+function setTab(n){
+  tab = n;
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === n));
+  const ids = {scan:'#tabScan', pm:'#tabPM', bt:'#tabBT', j:'#tabJ', rules:'#tabR'};
+  Object.keys(ids).forEach(k => { $(ids[k]).hidden = k !== n; });
+  try { history.replaceState(null, '', n === 'scan' ? location.pathname + location.search : '#' + n); } catch(e) {}
+  if(n === 'bt') loadBT(false);
+  if(n === 'pm') pmPoll(false);
+  renderTab();
+}
+function renderTab(){ if(tab === 'scan') render(); else if(tab === 'pm') renderPM(); else if(tab === 'bt') renderBT(); else if(tab === 'j') renderJournal(); else renderRules(); }
+function refreshAll(){ renderMarket(); renderTab(); }
+
+// ===================== pasek rynku =====================
+function renderMarket(){
+  const el = $('#mkt'), more = $('#mktMore'), M = DATA && DATA.market;
+  if(!M || !M.regime){ el.style.display = 'none'; more.classList.remove('open'); more.innerHTML = ''; return; }
+  el.style.display = 'flex';
+  const rg = M.regime, c = rg.label === 'sprzyjający' ? 'g' : (rg.label === 'neutralny' ? 'y' : 'r');
+  const idx = M.indices || {};
+  const chip = s => { const x = idx[s]; if(!x) return '';
+    return `<span class="mchip"><b>${s}</b> <span class="${cls(x.ret_1d)}">${spct(x.ret_1d)}</span> · 5d <span class="${cls(x.ret_5d)}">${spct(x.ret_5d)}</span> ${x.above_sma50 == null ? '' : `<span class="${x.above_sma50 ? 'pos' : 'neg'}">${x.above_sma50 ? '▲' : '▼'}SMA50</span>`}</span>`; };
+  const v = M.vix, b = M.breadth;
+  el.innerHTML = `<span class="regime ${c}" id="regimeBtn">Rynek: <b>${esc(rg.label)}</b> ${rg.score}/100 ▾</span>` + ['SPY', 'QQQ', 'IWM'].map(chip).join('')
+    + (v && v.level != null ? `<span class="mchip"><b>VIX</b> ${num(v.level, 1)} <span class="${(v.chg_1d || 0) > 0 ? 'neg' : 'pos'}">${spct(v.chg_1d)}</span></span>` : '')
+    + (b && b.pct_above_sma50 != null ? `<span class="mchip">Powyżej SMA50: <b>${Math.round(b.pct_above_sma50 * 100)}%</b> spółek</span>` : '');
+  const secs = M.sectors || [];
+  const mx = Math.max(0.05, ...secs.map(s => Math.abs(s.rs_20d || 0)));
+  const bar = s => { const w = Math.min(50, Math.abs(s.rs_20d || 0) / mx * 50), pos = (s.rs_20d || 0) >= 0;
+    return `<i style="${pos ? 'left:50%' : 'left:' + (50 - w) + '%'};width:${w}%;background:${pos ? '#4cc2a0' : '#ef6f6c'}"></i>`; };
+  more.innerHTML = `<div><h4>Dlaczego taka ocena</h4><ul>${(rg.reasons || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+      <p class="note">Prosty model reguł: indeksy względem średnich, VIX i szerokość rynku. To kontekst dla Twojej decyzji, nie sygnał kupna ani sprzedaży.</p></div>
+    <div><h4>Sektory: siła vs S&amp;P 500 (20 dni) · kliknij, by filtrować</h4>${secs.map(s => `<div class="secrow" data-sec="${esc(s.etf)}"><span class="sn">${esc(s.name)}</span><span class="secbar">${bar(s)}</span><span class="${cls(s.rs_20d)}" style="text-align:right">${spct(s.rs_20d)}</span></div>`).join('') || '<span class="mut">brak danych</span>'}</div>`;
+}
+
+// ===================== zakładka SKANER =====================
 let sort = { key: 'score', dir: -1 };
 let selected = null;
 
 const COLS = [
-  { k:'star', t:'', get:r=>watch.has(r.ticker)?1:0, nosort:true },
+  { k:'star', t:'', get:r=>isMine(r.ticker)?1:0, nosort:true },
   { k:'ticker', t:'Spółka', l:true, get:r=>r.ticker },
   { k:'score', t:'Score', get:r=>r.score },
   { k:'pillars', t:'Filary', get:r=>r.pillars },
+  { k:'rs', t:'RS', get:r=>r.rs_rank ?? -1 },
   { k:'price', t:'Cena', get:r=>r.price },
   { k:'ret_1d', t:'1d', get:r=>r.ret_1d },
   { k:'ret_5d', t:'5d', get:r=>r.ret_5d },
@@ -210,26 +457,41 @@ const COLS = [
   { k:'spark', t:'30d', nosort:true, get:r=>0 },
 ];
 
-function spark(vals, w=90, h=24, color='#5aa9ff'){
+function spark(vals, w=90, h=24, color){
   if(!vals || vals.length < 2) return '';
   const mn = Math.min(...vals), mx = Math.max(...vals), rg = (mx-mn) || 1;
   const pts = vals.map((v,i)=> (i/(vals.length-1)*w).toFixed(1)+','+(h-2-(v-mn)/rg*(h-4)).toFixed(1)).join(' ');
   const up = vals[vals.length-1] >= vals[0];
-  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><polyline fill="none" stroke="${up?'#4cc2a0':'#ef6f6c'}" stroke-width="1.5" points="${pts}"/></svg>`;
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><polyline fill="none" stroke="${color || (up?'#4cc2a0':'#ef6f6c')}" stroke-width="1.5" points="${pts}"/></svg>`;
+}
+const flagHtml = f => `<span class="flag ${(f==='ryzyko pump'||f==='wysoki short')?'red':((f==='poza listą skanera'||f==='★ / pozycja')?'blue':'')}">${esc(f)}</span>`;
+
+function sectorName(etf){
+  const s = ((DATA && DATA.market && DATA.market.sectors) || []).find(x => x.etf === etf);
+  return s ? s.name : etf;
+}
+function populateSectors(){
+  const sel = $('#fSector'), cur = sel.value;
+  const set = new Map();
+  ((DATA && DATA.results) || []).forEach(r => { if(r.sector_etf) set.set(r.sector_etf, sectorName(r.sector_etf)); });
+  sel.innerHTML = '<option value="">wszystkie</option>' + [...set].sort((a,b)=>a[1].localeCompare(b[1],'pl')).map(([k,v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('');
+  sel.value = set.has(cur) ? cur : '';
 }
 
 function filtered(){
   if(!DATA) return [];
   const q = $('#q').value.trim().toLowerCase();
-  const minS = +$('#minScore').value, minV = +$('#minVol').value;
-  const onlySocial = $('#onlySocial').checked, hideFlag = $('#hideFlag').checked, onlyWatch = $('#onlyWatch').checked;
+  const minS = +$('#minScore').value, minV = +$('#minVol').value, sec = $('#fSector').value;
+  const onlySocial = $('#onlySocial').checked, hideFlag = $('#hideFlag').checked, onlyWatch = $('#onlyWatch').checked, onlyRS = $('#onlyRS').checked;
   let rows = DATA.results.filter(r => {
     if(q && !(r.ticker.toLowerCase().includes(q) || (r.name||'').toLowerCase().includes(q))) return false;
     if(r.score < minS) return false;
     if((r.vol_ratio_3d ?? 0) < minV) return false;
+    if(sec && r.sector_etf !== sec) return false;
+    if(onlyRS && (r.rs_rank ?? 0) < 70) return false;
     if(onlySocial && r.scores.social == null) return false;
     if(hideFlag && (r.flags.includes('ryzyko pump') || r.flags.includes('rozciągnięta'))) return false;
-    if(onlyWatch && !watch.has(r.ticker)) return false;
+    if(onlyWatch && !isMine(r.ticker)) return false;
     return true;
   });
   const col = COLS.find(c => c.k === sort.key) || COLS[2];
@@ -250,7 +512,7 @@ function render(){
       return; }
     if(REMOTE){ area.innerHTML = `<div class="drop empty"><b>Ładuję dane z bazy…</b><br>Jeśli to trwa długo: baza jest pusta (uruchom skaner w GitHub: Actions → Run workflow) albo adres bazy jest błędny.</div>`; return; }
     if(LIVE){ area.innerHTML = `<div class="drop empty"><b>Trwa pierwsze skanowanie rynku…</b><br>To potrwa od kilku do kilkunastu minut (pobieranie notowań tysięcy spółek). Strona sama się odświeży, gdy wyniki będą gotowe.</div>`; return; }
-    area.innerHTML = `<div class="drop empty"><b>Brak danych.</b><br>Uruchom skaner (<code>python swing_scanner_v5.py</code>), a raport pojawi się w <code>swing_out/swing_report.html</code>,<br>albo wczytaj plik <code>results.json</code> przyciskiem u góry (można też przeciągnąć go na tę stronę).</div>`;
+    area.innerHTML = `<div class="drop empty"><b>Brak danych.</b><br>Uruchom skaner (<code>python swing_scanner_v6.py</code>), a raport pojawi się w <code>swing_out/swing_report.html</code>,<br>albo wczytaj plik <code>results.json</code> przyciskiem u góry (można też przeciągnąć go na tę stronę).</div>`;
     return;
   }
   const rows = filtered();
@@ -262,23 +524,25 @@ function render(){
     ['Widoczne po filtrach', rows.length],
     ['≥3 filary „na plus"', hot],
     ['Silne social (≥0.5)', soc],
+    ['Silni (RS ≥ 80)', all.filter(r => (r.rs_rank ?? 0) >= 80).length],
     ['Z flagą ryzyka', all.filter(r=>r.flags.includes('ryzyko pump')||r.flags.includes('rozciągnięta')).length],
   ].map(([k,v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
 
-  const head = COLS.map(c => `<th class="${c.l?'l':''}" data-k="${c.k}">${c.t}${sort.key===c.k?`<span class="arr">${sort.dir<0?'▼':'▲'}</span>`:''}</th>`).join('');
+  const head = COLS.map(c => `<th class="${c.l?'l':''}" data-tbl="scan" data-k="${c.k}">${c.t}${sort.key===c.k?`<span class="arr">${sort.dir<0?'▼':'▲'}</span>`:''}</th>`).join('');
   const body = rows.map(r => {
-    const flags = r.flags.map(f => `<span class="flag ${(f==='ryzyko pump'||f==='wysoki short')?'red':''}">${esc(f)}</span>`).join('');
+    const flags = r.flags.map(flagHtml).join('');
     const dots = '●'.repeat(r.days_vol_up) + `<span>${'●'.repeat(5-r.days_vol_up)}</span>`;
     const reddit = r.reddit_mentions == null ? '<span class="mut">–</span>'
       : `${r.reddit_mentions} <span class="${(r.reddit_growth||0)>=1.5?'pos':'mut'}">×${num(r.reddit_growth,1)}</span>`;
     const st = r.st_msgs_day == null ? '<span class="mut">–</span>'
       : `${Math.round(r.st_msgs_day)}/d${r.st_bull!=null?` <span class="${r.st_bull>=.6?'pos':'mut'}">${Math.round(r.st_bull*100)}%↑</span>`:''}${r.st_trending?' 🔥':''}`;
     const media = [r.news_3d!=null?`${r.news_3d} news`:null, r.yahoo_trending?'Y!#'+r.yahoo_trending:null, r.trends_ratio!=null?`GT×${num(r.trends_ratio,1)}`:null, r.x_ratio!=null?`X×${num(r.x_ratio,1)}`:null].filter(Boolean).join(' · ') || '<span class="mut">–</span>';
-    return `<tr data-t="${esc(r.ticker)}" class="${selected===r.ticker?'sel':''}">
-      <td><span class="star ${watch.has(r.ticker)?'on':''}" data-star="${esc(r.ticker)}">★</span></td>
+    const rs = r.rs_rank == null ? '<span class="mut">–</span>' : `<span class="${r.rs_rank>=80?'pos':(r.rs_rank<30?'neg':'')}">${r.rs_rank}</span>`;
+    return `<tr data-t="${esc(r.ticker)}" class="rw ${selected===r.ticker?'sel':''}">
+      <td><span class="star ${isMine(r.ticker)?'on':''}" data-star="${esc(r.ticker)}">★</span></td>
       <td class="l"><span class="tk">${esc(r.ticker)}</span><span class="nm">${esc(r.name)}${r.sector?` · ${esc(r.sector)}`:''}</span></td>
       <td><b>${num(r.score,1)}</b><span class="scorebar"><i style="width:${r.score}%"></i></span></td>
-      <td>${r.pillars}/4</td>
+      <td>${r.pillars}/4</td><td>${rs}</td>
       <td>${num(r.price)}</td>
       <td class="${cls(r.ret_1d)}">${pct(r.ret_1d)}</td>
       <td class="${cls(r.ret_5d)}">${pct(r.ret_5d)}</td>
@@ -291,19 +555,24 @@ function render(){
       <td class="l">${flags}</td>
       <td>${spark(r.spark_close)}</td></tr>`;
   }).join('');
-  const mobile = window.matchMedia('(max-width: 800px)').matches;
   const mcards = rows.map(r => {
-    const flags = r.flags.map(f => `<span class="flag ${(f==='ryzyko pump'||f==='wysoki short')?'red':''}">${esc(f)}</span>`).join('');
+    const flags = r.flags.map(flagHtml).join('');
     const soc = [r.reddit_mentions!=null?`Reddit ${r.reddit_mentions} <span class="${(r.reddit_growth||0)>=1.5?'pos':''}">×${num(r.reddit_growth,1)}</span>`:null,
                  r.st_msgs_day!=null?`ST ${Math.round(r.st_msgs_day)}/d${r.st_trending?' 🔥':''}`:null,
                  r.news_3d!=null?`${r.news_3d} news`:null].filter(Boolean).join(' · ');
     return `<div class="mcard" data-t="${esc(r.ticker)}">
-      <div class="mtop"><span class="star ${watch.has(r.ticker)?'on':''}" data-star="${esc(r.ticker)}">★</span><span class="tk">${esc(r.ticker)}</span><span class="nm2">${esc(r.name)}${r.sector?` · ${esc(r.sector)}`:''}</span><span class="msc"><b>${num(r.score,1)}</b></span></div>
-      <div class="mrow"><span>${num(r.price)}</span><span class="${cls(r.ret_1d)}">1d ${pct(r.ret_1d)}</span><span class="${cls(r.ret_5d)}">5d ${pct(r.ret_5d)}</span><span>Wol <b>${num(r.vol_ratio_3d,1)}×</b></span><span class="${r.rsi>75?'neg':''}">RSI ${num(r.rsi,0)}</span></div>
+      <div class="mtop"><span class="star ${isMine(r.ticker)?'on':''}" data-star="${esc(r.ticker)}">★</span><span class="tk">${esc(r.ticker)}</span><span class="nm2">${esc(r.name)}${r.sector?` · ${esc(r.sector)}`:''}</span><span class="msc"><b>${num(r.score,1)}</b></span></div>
+      <div class="mrow"><span>${num(r.price)}</span><span class="${cls(r.ret_1d)}">1d ${pct(r.ret_1d)}</span><span class="${cls(r.ret_5d)}">5d ${pct(r.ret_5d)}</span><span>Wol <b>${num(r.vol_ratio_3d,1)}×</b></span><span class="${r.rsi>75?'neg':''}">RSI ${num(r.rsi,0)}</span>${r.rs_rank!=null?`<span class="${r.rs_rank>=80?'pos':(r.rs_rank<30?'neg':'')}">RS ${r.rs_rank}</span>`:''}</div>
       <div class="mrow mut"><span>${soc || 'brak danych social'}</span></div>
       ${flags ? `<div class="mflags">${flags}</div>` : ''}</div>`;
   }).join('');
-  area.innerHTML = `<div class="mcards">${mcards || '<div class="empty">Brak spółek spełniających filtry.</div>'}</div><div class="tablewrap"><table><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${COLS.length}" class="empty">Brak spółek spełniających filtry.</td></tr>`}</tbody></table></div>`;
+  let miss = '';
+  if($('#onlyWatch').checked){
+    const have = new Set(all.map(r => r.ticker));
+    const m = [...new Set([...Object.keys(ST.watch).filter(isW), ...openTrades().map(t => t.t)])].filter(t => !have.has(t));
+    if(m.length) miss = `<div class="note" style="margin:0 0 10px">Jeszcze nie ma w skanie: <b>${m.map(esc).join(', ')}</b>. Pojawią się po następnym skanie (jeśli skaner zna Twój kod synchronizacji – patrz ⚙ Synchronizacja).</div>`;
+  }
+  area.innerHTML = miss + `<div class="mcards">${mcards || '<div class="empty">Brak spółek spełniających filtry.</div>'}</div><div class="tablewrap tw-cards"><table><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${COLS.length}" class="empty">Brak spółek spełniających filtry.</td></tr>`}</tbody></table></div>`;
 }
 
 function volBars(vals, w=400, h=70){
@@ -321,13 +590,20 @@ function openDetail(t){
   const P = (lab, v) => `<div class="pill"><span class="lab">${lab}</span><span class="tr"><i style="width:${(v??0)*100}%"></i></span><span class="val">${v==null?'brak':Math.round(v*100)}</span></div>`;
   const sc = r.scores;
   $('#detail').innerHTML = `
-    <button class="x" id="closeD">×</button>
+    <button class="x" data-close="detail">×</button>
     <h2>${esc(r.ticker)} <span style="font-size:15px;font-family:system-ui" class="${cls(r.ret_1d)}">${num(r.price)} (${pct(r.ret_1d)})</span></h2>
     <div class="sub">${esc(r.name)} · Score <b style="color:var(--text)">${num(r.score,1)}</b> · filary ${r.pillars}/4</div>
-    ${r.flags.length ? `<div>${r.flags.map(f=>`<span class="flag ${(f==='ryzyko pump'||f==='wysoki short')?'red':''}">${esc(f)}</span>`).join('')}</div>` : ''}
+    ${r.flags.length ? `<div>${r.flags.map(flagHtml).join('')}</div>` : ''}
+    <div class="dbtns"><button data-star="${esc(r.ticker)}" id="dStar">${isW(r.ticker)?'★ Obserwujesz':'☆ Obserwuj'}</button></div>
     <div class="sec"><h3>Cena – 30 dni</h3>${spark(r.spark_close, 420, 80)}</div>
     <div class="sec"><h3>Wolumen – 30 dni (niebieskie = ostatnie 5 dni, linia = średnia bazowa)</h3>${volBars(r.spark_vol)}</div>
     <div class="sec"><h3>Filary scoringu</h3>${P('Wolumen',sc.vol)}${P('Trend',sc.trend)}${P('Social',sc.social)}${P('Media',sc.media)}</div>
+    <div class="sec"><h3>Siła względna i sektor</h3><div class="kv">
+      <div><span>RS (percentyl rynku):</span> ${r.rs_rank!=null?`<b class="${r.rs_rank>=80?'pos':(r.rs_rank<30?'neg':'')}">${r.rs_rank}</b>/99`:'–'}</div>
+      <div><span>vs S&amp;P 500, 20d / 60d:</span> ${spct(r.rs20)} / ${spct(r.rs60)}</div>
+      <div><span>Sektor:</span> ${esc(r.sector||'–')}</div>
+      <div><span>Sektor vs S&amp;P 500, 20d:</span> <span class="${cls(r.sector_rs20)}">${spct(r.sector_rs20)}</span></div></div>
+      <div class="note">RS = jak 20–60-dniowy wzrost spółki wypada na tle całego przeskanowanego rynku (99 = najsilniejsze 1%).</div></div>
     <div class="sec"><h3>Sygnały</h3>${r.signals.length ? `<ul class="sig">${r.signals.map(s=>`<li>${esc(s)}</li>`).join('')}</ul>` : '<span class="mut">Brak wyraźnych sygnałów.</span>'}</div>
     ${r.headlines && r.headlines.length ? `<div class="sec"><h3>Ostatnie nagłówki (Yahoo Finance)</h3><ul class="sig">${r.headlines.map(s=>`<li>${esc(s)}</li>`).join('')}</ul></div>` : ''}
     <div class="sec"><h3>Metryki</h3><div class="kv">
@@ -336,40 +612,417 @@ function openDetail(t){
       <div><span>ATR(14):</span> ${num(r.atr,2)} (${pct(r.atr_pct)})</div><div><span>Obrót/d (20d):</span> ${money(r.avg_dollar_vol)} USD</div>
       <div><span>vs SMA20 / SMA50:</span> ${pct(r.sma20_dist)} / ${pct(r.sma50_dist)}</div><div><span>Do 20d szczytu:</span> ${pct(r.dist_high20)}</div>
       <div><span>Reddit:</span> ${r.reddit_mentions ?? '–'} (rank ${r.reddit_rank ?? '–'}, ×${num(r.reddit_growth,1)})</div><div><span>StockTwits:</span> ${r.st_msgs_day!=null?Math.round(r.st_msgs_day)+'/d':'–'} ${r.st_bull!=null?'· '+Math.round(r.st_bull*100)+'% bycze':''}</div>
-      <div><span>Sektor:</span> ${esc(r.sector||'–')}</div><div><span>Branża:</span> ${esc(r.industry||'–')}</div>
-      <div><span>Kapitalizacja:</span> ${r.mcap!=null?money(r.mcap)+' USD':'–'}</div><div><span>Float / Short float:</span> ${r.float!=null?money(r.float):'–'} / ${r.short_float!=null?num(r.short_float,1)+'%':'–'}</div>
-      <div><span>Wyniki kwartalne za:</span> ${r.earnings_days!=null?r.earnings_days+' d':'–'}</div><div><span>Finviz rel. vol:</span> ${r.fv_rel_vol!=null?num(r.fv_rel_vol,1)+'×':'–'}</div>
-      <div><span>Google Trends:</span> ${r.trends_ratio!=null?'×'+num(r.trends_ratio,1):'–'}</div><div><span>X (cashtag):</span> ${r.x_ratio!=null?'×'+num(r.x_ratio,1)+' ('+r.x_count_7d+'/7d)':'–'}</div>
-    </div></div>
+      <div><span>Branża:</span> ${esc(r.industry||'–')}</div><div><span>Kapitalizacja:</span> ${r.mcap!=null?money(r.mcap)+' USD':'–'}</div>
+      <div><span>Float / Short float:</span> ${r.float!=null?money(r.float):'–'} / ${r.short_float!=null?num(r.short_float,1)+'%':'–'}</div><div><span>Wyniki kwartalne za:</span> ${r.earnings_days!=null?r.earnings_days+' d':'–'}</div>
+      <div><span>Finviz rel. vol:</span> ${r.fv_rel_vol!=null?num(r.fv_rel_vol,1)+'×':'–'}</div><div><span>Google Trends:</span> ${r.trends_ratio!=null?'×'+num(r.trends_ratio,1):'–'}</div>
+      <div><span>X (cashtag):</span> ${r.x_ratio!=null?'×'+num(r.x_ratio,1)+' ('+r.x_count_7d+'/7d)':'–'}</div>
+      <div><span>Wybicie 20d / 55d:</span> ${r.brk20?'<b class="pos">tak</b>':'nie'} / ${r.brk55?'<b class="pos">tak</b>':'nie'}</div>
+      <div><span>Minimum 10d / 20d:</span> ${num(r.low10)} / ${num(r.low20)}</div>
+    </div><div class="note">Minimum 10 i 20 dni to poziomy, pod którymi w podejściu Żółwi zamyka się pozycję (jako stop kroczący).</div></div>
     <div class="sec calc"><h3>Kalkulator wielkości pozycji</h3>
-      <div class="row">Kapitał USD <input id="cAcc" type="number" value="10000" min="0"> Ryzyko % <input id="cRisk" type="number" value="1" step="0.25" min="0.1" max="10"></div>
+      <div class="row">Kapitał USD <input id="cAcc" type="number" value="${esc(localStorage.getItem('swing_acc')||10000)}" min="0"> Ryzyko % <input id="cRisk" type="number" value="1" step="0.25" min="0.1" max="10"></div>
       <div class="row">Wejście <input id="cEntry" type="number" value="${r.price}" step="0.01"> Stop = ATR × <input id="cK" type="number" value="2" step="0.5" min="0.5"></div>
       <div class="out" id="cOut"></div>
+      <div class="dbtns"><button id="btnToJ" type="button" class="pri">+ Dodaj do dziennika</button></div>
       <div class="note">Czysto arytmetyczne narzędzie: ile akcji, jeśli stop wypada ATR×k poniżej wejścia. Nie jest rekomendacją.</div>
     </div>`;
   $('#detail').classList.add('open');
+  let last = null;
   const calc = () => {
     const acc = +$('#cAcc').value, rk = +$('#cRisk').value/100, e = +$('#cEntry').value, k = +$('#cK').value;
     const stop = e - k*r.atr, risk$ = acc*rk, per = e - stop;
     const sh = per > 0 ? Math.floor(risk$/per) : 0, val = sh*e;
+    last = {t: r.ticker, en: e, st: +stop.toFixed(2), q: sh};
+    try{ localStorage.setItem('swing_acc', String(acc)); }catch(err){}
     $('#cOut').innerHTML = `Stop: <b>${stop.toFixed(2)}</b> (−${(per/e*100).toFixed(1)}%)<br>Ryzyko: <b>${risk$.toFixed(0)} USD</b><br>Liczba akcji: <b>${sh}</b> · wartość pozycji: <b>${val.toFixed(0)} USD</b> (${acc?(val/acc*100).toFixed(0):0}% kapitału)${val>acc?'<br><span class="neg">Pozycja większa niż kapitał – zmniejsz ryzyko lub poszerz stop.</span>':''}`;
   };
   ['cAcc','cRisk','cEntry','cK'].forEach(id => $('#'+id).addEventListener('input', calc));
   calc();
-  $('#closeD').onclick = closeDetail;
+  $('#btnToJ').onclick = () => { jPrefill = last; closeDetail(true); setTab('j'); };
   render();
 }
-function closeDetail(){ selected = null; $('#detail').classList.remove('open'); render(); }
+function closeDetail(noRender){ selected = null; $('#detail').classList.remove('open'); if(!noRender) renderTab(); }
 
 function csvExport(){
   const rows = filtered();
-  const cols = ['ticker','name','sector','score','pillars','price','ret_1d','ret_5d','vol_ratio_3d','days_vol_up','rsi','reddit_mentions','reddit_growth','st_msgs_day','st_bull','news_3d','trends_ratio','x_ratio','float','short_float','earnings_days','avg_dollar_vol'];
-  const q = v => { const s = Array.isArray(v) ? v.join('; ') : String(v ?? ''); return /[",\n;]/.test(s) ? '"'+s.replace(/"/g,'""')+'"' : s; };
-  const csv = '\ufeff' + [cols.join(',')].concat(rows.map(r => cols.map(c => q(r[c])).join(','))).join('\n');
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'}));
-  a.download = 'swing_widok_' + (DATA.date || 'dane') + '.csv'; a.click();
+  const cols = ['ticker','name','sector','score','pillars','rs_rank','price','ret_1d','ret_5d','vol_ratio_3d','days_vol_up','rsi','reddit_mentions','reddit_growth','st_msgs_day','st_bull','news_3d','trends_ratio','x_ratio','float','short_float','earnings_days','avg_dollar_vol'];
+  download('swing_widok_' + (DATA.date || 'dane') + '.csv', toCsv(cols, rows));
 }
+function toCsv(cols, rows){
+  const q = v => { const s = Array.isArray(v) ? v.join('; ') : String(v ?? ''); return /[",\n;]/.test(s) ? '"'+s.replace(/"/g,'""')+'"' : s; };
+  return '\ufeff' + [cols.join(',')].concat(rows.map(r => cols.map(c => q(r[c])).join(','))).join('\n');
+}
+function download(name, text){
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], {type:'text/csv'})); a.download = name; a.click();
+}
+
+// ===================== zakładka PREMARKET =====================
+let pmSort = { key: 'pm_score', dir: -1 }, pmTs = null;
+const PMCOLS = [
+  { k:'star', t:'', nosort:true, get:r=>0 },
+  { k:'ticker', t:'Spółka', l:true, get:r=>r.ticker },
+  { k:'gap', t:'Gap', get:r=>r.gap },
+  { k:'pm_price', t:'Cena pm', get:r=>r.pm_price },
+  { k:'prev_close', t:'Zamknięcie', get:r=>r.prev_close },
+  { k:'pm_vol_ratio', t:'Wol. pm (% normy)', get:r=>r.pm_vol_ratio },
+  { k:'pm_dollar', t:'Obrót pm', get:r=>r.pm_dollar },
+  { k:'base_score', t:'Score', get:r=>r.base_score ?? -1 },
+  { k:'pm_score', t:'PM score', get:r=>r.pm_score },
+  { k:'flags', t:'Flagi', l:true, get:r=>r.flags.length },
+];
+const pmFresh = () => !!PM && PM.date === todayET();
+
+function pmFiltered(){
+  if(!PM) return [];
+  const minGap = (+$('#pmGap').value) / 100, mine = $('#pmMine').checked, hide = $('#pmHideSmall').checked, up = $('#pmUp').checked;
+  let rows = PM.results.filter(r => {
+    if(Math.abs(r.gap || 0) < minGap) return false;
+    if(mine && !isMine(r.ticker)) return false;
+    if(hide && (r.pm_dollar || 0) < 1e5 && !isMine(r.ticker)) return false;
+    if(up && (r.gap || 0) <= 0) return false;
+    return true;
+  });
+  const col = PMCOLS.find(c => c.k === pmSort.key) || PMCOLS[8];
+  rows.sort((a, b) => {
+    const x = col.get(a), y = col.get(b);
+    if(typeof x === 'string') return pmSort.dir * x.localeCompare(y);
+    return pmSort.dir * ((x ?? -1e9) - (y ?? -1e9));
+  });
+  return rows;
+}
+function renderPM(){
+  const intro = $('#pmIntro'), area = $('#pmArea');
+  $('#pmGapV').textContent = (+$('#pmGap').value) + '%';
+  if(!PM){
+    intro.innerHTML = 'Premarket to czas przed otwarciem sesji USA (04:00–09:30 w Nowym Jorku, czyli 09:00–14:30 w Polsce i Wielkiej Brytanii). Tu zobaczysz, kto ma duży gap i nietypowy wolumen jeszcze przed dzwonkiem.';
+    area.innerHTML = `<div class="drop empty">${DB ? 'Brak danych premarketu. Pojawią się po pierwszym uruchomieniu trybu <b>premarket</b> (GitHub → Actions → Run workflow → premarket) albo rano, przed sesją, gdy ruszy harmonogram.' : 'Premarket działa w trybie chmurowym (GitHub + Firebase).'}</div>`;
+    return;
+  }
+  intro.innerHTML = `Skan premarketu: <b>${esc(PM.et_time)} ET</b> (${ago(PM.generated_ts)}) · sprawdzono ${PM.universe} spółek, ruch przed sesją miało ${PM.with_premarket}. `
+    + (pmFresh() ? '' : `<span class="warnc">To dane z ${esc(PM.date)}. Dzisiejszy premarket nie został jeszcze zeskanowany.</span> `)
+    + `<br><span class="mut">Gap = cena przedsesyjna względem wczorajszego zamknięcia. „Wol. pm" = wolumen przed otwarciem jako % normalnego, całego dnia. Dane przedsesyjne są rzadkie i szumne: to filtr, który mówi, na jaki wykres spojrzeć, a nie sygnał do wejścia.</span>`;
+  const rows = pmFiltered();
+  const head = PMCOLS.map(c => `<th class="${c.l ? 'l' : ''} ${c.nosort ? 'ns' : ''}" data-tbl="pm" data-k="${c.k}">${c.t}${pmSort.key === c.k ? `<span class="arr">${pmSort.dir < 0 ? '▼' : '▲'}</span>` : ''}</th>`).join('');
+  const body = rows.map(r => `<tr class="rw" data-pm="${esc(r.ticker)}">
+      <td><span class="star ${isMine(r.ticker) ? 'on' : ''}" data-star="${esc(r.ticker)}">★</span></td>
+      <td class="l"><span class="tk">${esc(r.ticker)}</span><span class="nm">${esc(r.name)}</span></td>
+      <td class="${cls(r.gap)}"><b>${spct(r.gap)}</b></td><td>${num(r.pm_price)}</td><td>${num(r.prev_close)}</td>
+      <td>${pct(r.pm_vol_ratio, 0)}</td><td>${money(r.pm_dollar)}</td>
+      <td>${r.base_score != null ? num(r.base_score, 0) : '<span class="mut">–</span>'}</td><td><b>${num(r.pm_score, 0)}</b></td>
+      <td class="l">${r.flags.map(flagHtml).join('')}</td></tr>`).join('');
+  const mcards = rows.map(r => `<div class="mcard" data-pm="${esc(r.ticker)}">
+      <div class="mtop"><span class="star ${isMine(r.ticker) ? 'on' : ''}" data-star="${esc(r.ticker)}">★</span><span class="tk">${esc(r.ticker)}</span><span class="nm2">${esc(r.name)}</span><span class="msc ${cls(r.gap)}"><b>${spct(r.gap)}</b></span></div>
+      <div class="mrow"><span>${num(r.pm_price)} <span class="mut">(zamk. ${num(r.prev_close)})</span></span><span>Wol. pm <b>${pct(r.pm_vol_ratio, 0)}</b></span><span>${money(r.pm_dollar)} $</span>${r.base_score != null ? `<span>Score ${num(r.base_score, 0)}</span>` : ''}</div>
+      ${r.flags.length ? `<div class="mflags">${r.flags.map(flagHtml).join('')}</div>` : ''}</div>`).join('');
+  area.innerHTML = `<div class="mcards">${mcards || '<div class="empty">Brak spółek spełniających filtry.</div>'}</div>
+    <div class="tablewrap tw-cards"><table class="narrow"><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${PMCOLS.length}" class="empty">Brak spółek spełniających filtry.</td></tr>`}</tbody></table></div>`;
+}
+function openPmDetail(t){
+  const r = PM && PM.results.find(x => x.ticker === t); if(!r) return;
+  const base = DATA && DATA.results.find(x => x.ticker === t);
+  $('#detail').innerHTML = `<button class="x" data-close="detail">×</button>
+    <h2>${esc(r.ticker)} <span style="font-size:15px;font-family:system-ui" class="${cls(r.gap)}">${num(r.pm_price)} (${spct(r.gap)})</span></h2>
+    <div class="sub">${esc(r.name)} · premarket ${esc(PM.et_time)} ET</div>
+    ${r.flags.length ? `<div>${r.flags.map(flagHtml).join('')}</div>` : ''}
+    <div class="dbtns"><button data-star="${esc(r.ticker)}">${isW(r.ticker) ? '★ Obserwujesz' : '☆ Obserwuj'}</button>${base ? `<button data-open="${esc(r.ticker)}">Pełna karta skanera →</button>` : ''}</div>
+    <div class="sec"><h3>Ruch przed otwarciem</h3><div class="kv">
+      <div><span>Zamknięcie:</span> ${num(r.prev_close)}</div><div><span>Cena premarket:</span> ${num(r.pm_price)}</div>
+      <div><span>Gap:</span> <b class="${cls(r.gap)}">${spct(r.gap)}</b></div><div><span>Zakres pm:</span> ${num(r.pm_low)}–${num(r.pm_high)}</div>
+      <div><span>Wolumen pm:</span> ${Number(r.pm_vol).toLocaleString('pl-PL')}</div><div><span>% normalnego dnia:</span> ${pct(r.pm_vol_ratio, 1)}</div>
+      <div><span>Obrót pm:</span> ${usd(r.pm_dollar)}</div><div><span>Świec 5-min:</span> ${r.bars}</div>
+      <div><span>Score skanera:</span> ${r.base_score != null ? num(r.base_score, 1) : '–'}</div><div><span>Wol. 3d (skaner):</span> ${r.vol_ratio_3d != null ? num(r.vol_ratio_3d, 1) + '×' : '–'}</div></div></div>
+    <div class="sec"><h3>Sygnały</h3>${r.signals.length ? `<ul class="sig">${r.signals.map(s => `<li>${esc(s)}</li>`).join('')}</ul>` : '<span class="mut">Brak wyraźnych sygnałów.</span>'}</div>
+    ${r.headlines.length ? `<div class="sec"><h3>Nagłówki, które mogą tłumaczyć ruch</h3><ul class="sig">${r.headlines.map(s => `<li>${esc(s)}</li>`).join('')}</ul></div>` : ''}
+    <div class="note">Przed otwarciem rynek jest cienki: spready są szerokie, a cena często zmienia się po pierwszych minutach sesji. Zaplanuj wejście i stop zanim zaczniesz działać.</div>`;
+  $('#detail').classList.add('open');
+}
+let pmBusy = false;
+async function pmPoll(force){
+  if(!DB || LIVE || pmBusy) return;
+  pmBusy = true;
+  try{
+    const meta = await (await fetch(`${DB}/swing/pm_meta.json`, {cache: 'no-store'})).json();
+    if(meta && (force || meta.generated_ts !== pmTs)){
+      const d = await (await fetch(`${DB}/swing/premarket.json`, {cache: 'no-store'})).json();
+      if(d && d.results){
+        pmTs = meta.generated_ts; PM = normPM(d);
+        try { localStorage.setItem('swing_pm', JSON.stringify(PM)); } catch(e) {}
+        if(tab === 'pm' || tab === 'j') renderTab();
+      }
+    }
+  }catch(e){}
+  finally{ pmBusy = false; }
+}
+
+// ===================== zakładka BACKTEST =====================
+let btLoadedAt = 0;
+async function loadBT(force){
+  if(DATA && DATA.backtest){ BT = DATA.backtest; renderBT(); return; }
+  if(!DB || LIVE) return;
+  if(!force && BT && Date.now() - btLoadedAt < 600000) return;
+  try{
+    const b = await (await fetch(`${DB}/swing/backtest.json`, {cache: 'no-store'})).json();
+    if(b){ BT = normBT(b); btLoadedAt = Date.now(); try { localStorage.setItem('swing_bt', JSON.stringify(BT)); } catch(e) {} if(tab === 'bt') renderBT(); }
+    else if(tab === 'bt') renderBT();
+  }catch(e){}
+}
+function btCell(h){
+  if(!h || h.avg == null) return '<td class="mut">–</td>';
+  return `<td><span class="${cls(h.avg)}"><b>${spct(h.avg, 2)}</b></span> <span class="mut" title="mediana">(${spct(h.med, 1)})</span><span class="winbar"><i style="width:${Math.round((h.win || 0) * 100)}%"></i></span> ${Math.round((h.win || 0) * 100)}%</td>`;
+}
+function btTable(rows, base, withEdge){
+  const hz = [3, 5, 10];
+  return `<div class="tablewrap"><table class="narrow"><thead><tr><th class="l ns">Grupa</th><th class="ns">Obserwacji</th>${hz.map(h => `<th class="ns">Po ${h} sesjach: średnio (mediana) · % wygranych</th>`).join('')}${withEdge ? '<th class="ns">Przewaga 5d vs wszystkie</th>' : ''}</tr></thead><tbody>
+    ${rows.map(r => { const edge = (r.h5 && base && r.h5.avg != null && base.h5.avg != null) ? r.h5.avg - base.h5.avg : null;
+      return `<tr><td class="l">${esc(r.label)}</td><td>${(r.n || 0).toLocaleString('pl-PL')}</td>${hz.map(h => btCell(r['h' + h])).join('')}${withEdge ? `<td class="${cls(edge)}">${edge == null || r.n < 50 ? '<span class="mut">za mało danych</span>' : '<b>' + spct(edge, 2) + '</b>'}</td>` : ''}</tr>`; }).join('')}
+    </tbody></table></div>`;
+}
+function renderBT(){
+  const area = $('#btArea');
+  if(!BT || (!BT.hist && !BT.live)){
+    area.innerHTML = `<div class="intro" style="padding-left:0">Backtest sprawdza, czy sygnały skanera w ogóle miały przewagę. Pojawi się po pierwszym pełnym skanie w wersji v6 (GitHub → Actions → Run workflow → <b>full</b>).</div><div class="drop empty">Brak danych backtestu.</div>`;
+    return;
+  }
+  const H = BT.hist, L = BT.live;
+  let out = `<div class="warnbox"><b>Jak to czytać.</b> To sprawdzian przeszłości, nie obietnica na przyszłość. Wyniki nie uwzględniają prowizji, poślizgu ani spółek, które zniknęły z giełdy (obecne spółki są „ocalałe"), a obserwacje z kolejnych dni częściowo się nakładają. Liczy się kierunek różnic między grupami, nie dokładne procenty.</div>`;
+  if(H){
+    out += `<div class="box"><h3>A. Test historyczny: część techniczna scoringu (wolumen + trend)</h3>
+      <p>Losowa próba ${H.tickers} spółek, ostatni rok notowań, sygnał co ${H.step_days} dni: <b>${(H.samples || 0).toLocaleString('pl-PL')}</b> obserwacji. Dla każdej policzono „tech score" tak samo jak w skanerze, a potem sprawdzono zwrot po 3, 5 i 10 sesjach od zamknięcia dnia sygnału. Social media nie da się cofnąć w czasie, więc tu ich nie ma.</p>
+      <p>Wiersz „Wszystkie obserwacje" to punkt odniesienia: co dawała losowa spółka. Dobry sygnał powinien dawać wyższy średni zwrot i wyższy odsetek wygranych niż ten wiersz.</p>
+      <h3 style="margin-top:12px">Tech score</h3>
+      ${btTable([Object.assign({label: 'Wszystkie obserwacje'}, H.baseline)].concat(H.buckets.map(b => Object.assign({}, b, {label: 'Tech score ' + b.label}))), H.baseline, true)}
+      <h3 style="margin-top:14px">Pojedyncze warunki</h3>
+      ${btTable(H.conditions, H.baseline, true)}
+      <p class="note">Wygenerowano: ${esc(H.generated || '')}. Odświeża się przy każdym pełnym skanie (po zamknięciu sesji).</p></div>`;
+  }
+  if(L){
+    const S = L.stats || {};
+    const groups = [['all', 'Wszystkie sygnały'], ['s70', 'Score ≥ 70'], ['s55', 'Score 55–70'], ['s_low', 'Score < 55'], ['p3', '≥ 3 filary na plus'], ['nopump', 'Bez flagi „pump / rozciągnięta"']];
+    const hz = [1, 3, 5, 10];
+    const cell = x => !x ? '<td class="mut">–</td>' : `<td><span class="${cls(x.avg)}"><b>${spct(x.avg, 2)}</b></span> <span class="mut">${Math.round((x.win || 0) * 100)}% · n=${x.n}${x.exc != null ? ' · vs SPY ' + spct(x.exc, 1) : ''}</span></td>`;
+    out += `<div class="box"><h3>B. Śledzenie na żywo: co się działo ze spółkami, które skaner wskazał</h3>
+      <p>Po każdym pełnym skanie zapamiętywane są najlepsze spółki i ich ceny. Tu widać ich późniejsze wyniki. Zapisanych skanów: <b>${L.snapshots || 0}</b>${L.first ? ` (od ${esc(L.first)})` : ''}, ocenionych sygnałów: <b>${L.n || 0}</b>. Im dłużej skaner działa, tym bardziej wiarygodna jest ta tabela, a na początku jest po prostu pusta lub bardzo mała.</p>
+      ${L.n ? `<div class="tablewrap"><table class="narrow"><thead><tr><th class="l ns">Grupa</th>${hz.map(h => `<th class="ns">Po ${h} sesji${h > 1 ? 'ach' : ''}</th>`).join('')}</tr></thead><tbody>${groups.map(([k, lab]) => `<tr><td class="l">${lab}</td>${hz.map(h => cell((S[k] || {})['h' + h])).join('')}</tr>`).join('')}</tbody></table></div>
+      <h3 style="margin-top:14px">Ostatnie ocenione sygnały</h3>
+      <div class="tablewrap"><table class="narrow"><thead><tr><th class="l ns">Dzień skanu</th><th class="l ns">Spółka</th><th class="ns">Score</th><th class="ns">+1d</th><th class="ns">+3d</th><th class="ns">+5d</th><th class="ns">+10d</th></tr></thead><tbody>
+      ${L.rows.map(r => `<tr><td class="l">${esc(r.d)}</td><td class="l tk">${esc(r.t)}</td><td>${num(r.s, 0)}</td>${[1, 3, 5, 10].map(h => `<td class="${cls(r['r' + h])}">${spct(r['r' + h])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+      : '<div class="empty" style="padding:20px">Jeszcze za wcześnie: potrzeba co najmniej jednej sesji po zapisaniu pierwszego skanu.</div>'}</div>`;
+  }
+  area.innerHTML = out;
+}
+
+// ===================== zakładka DZIENNIK =====================
+let jPrefill = null;
+function lastPrice(t){
+  const pmr = PM && pmFresh() && PM.results.find(r => r.ticker === t);
+  if(pmr) return {p: pmr.pm_price, src: 'premarket'};
+  const r = DATA && DATA.results.find(x => x.ticker === t);
+  return r ? {p: r.price, src: 'zamknięcie'} : null;
+}
+function tradeCalc(tr, price){
+  const sign = tr.sd === 'S' ? -1 : 1, risk = Math.abs(tr.en - tr.st) || null;
+  return {pl: (price - tr.en) * tr.q * sign, plp: (price / tr.en - 1) * sign, R: risk ? (price - tr.en) * sign / risk : null, risk$: risk ? risk * tr.q : null};
+}
+const daysBetween = (a, b) => Math.max(0, Math.round((new Date(b) - new Date(a)) / 864e5));
+function jStats(closed){
+  if(!closed.length) return null;
+  const rows = closed.map(t => Object.assign({t}, tradeCalc(t, t.xp)));
+  const wins = rows.filter(x => x.pl > 0), loss = rows.filter(x => x.pl <= 0);
+  const sum = a => a.reduce((s, x) => s + x.pl, 0);
+  const Rs = rows.map(x => x.R).filter(x => x != null);
+  return {n: rows.length, win: wins.length / rows.length, avgW: wins.length ? sum(wins) / wins.length : null, avgL: loss.length ? sum(loss) / loss.length : null,
+    pf: loss.length && sum(loss) < 0 ? sum(wins) / Math.abs(sum(loss)) : null, expR: Rs.length ? Rs.reduce((a, b) => a + b, 0) / Rs.length : null,
+    total: sum(rows), best: Math.max(...rows.map(x => x.pl)), worst: Math.min(...rows.map(x => x.pl)),
+    days: rows.reduce((s, x) => s + daysBetween(x.t.od, x.t.cd || x.t.od), 0) / rows.length, rows};
+}
+function renderJournal(){
+  const area = $('#jArea');
+  const opens = openTrades().sort((a, b) => (b.od || '').localeCompare(a.od || '')), closed = closedTrades().sort((a, b) => (b.cd || '').localeCompare(a.cd || ''));
+  const S = jStats(closed);
+  const openRisk = opens.reduce((s, t) => s + (Math.abs(t.en - t.st) * t.q || 0), 0);
+  const pf = jPrefill || {}; jPrefill = null;
+  const stat = (k, v, c) => `<div class="card"><div class="k">${k}</div><div class="v ${c || ''}">${v}</div></div>`;
+  const cards = S ? [stat('Zamknięte transakcje', S.n), stat('Trafność', Math.round(S.win * 100) + '%'), stat('Wynik razem', usd(S.total), cls(S.total)),
+      stat('Średni zysk / strata', `${usd(S.avgW)} / ${usd(S.avgL)}`), stat('Profit factor', S.pf != null ? num(S.pf, 2) : '–'), stat('Oczekiwanie (R)', S.expR != null ? num(S.expR, 2) + ' R' : '–', cls(S.expR)),
+      stat('Najlepsza / najgorsza', `${usd(S.best)} / ${usd(S.worst)}`), stat('Średni czas', num(S.days, 1) + ' d')].join('')
+    : `<div class="intro" style="padding:0 0 8px">Statystyki pojawią się po zamknięciu pierwszej transakcji.</div>`;
+  const curve = S && S.n >= 2 ? (() => { const sorted = S.rows.slice().sort((a, b) => (a.t.cd || '').localeCompare(b.t.cd || '')); let c = 0; const v = [0].concat(sorted.map(x => (c += x.pl))); return `<div class="box"><h3>Krzywa kapitału (zamknięte transakcje, USD)</h3>${spark(v, 700, 90, '#5aa9ff')}</div>`; })() : '';
+  const openRows = opens.map(t => { const lp = lastPrice(t.t), c = lp ? tradeCalc(t, lp.p) : null;
+    return `<tr><td class="l tk">${esc(t.t)}</td><td>${t.sd === 'S' ? 'Short' : 'Long'}</td><td>${num(t.en)}</td><td>${lp ? num(lp.p) + ` <span class="mut">(${lp.src})</span>` : '<span class="mut">brak</span>'}</td>
+      <td class="${cls(c && c.pl)}">${c ? usd(c.pl) : '–'}</td><td class="${cls(c && c.plp)}">${c ? spct(c.plp) : '–'}</td><td class="${cls(c && c.R)}">${c && c.R != null ? num(c.R, 2) + ' R' : '–'}</td>
+      <td>${num(t.st)}</td><td>${t.tg ? num(t.tg) : '–'}</td><td>${t.q}</td><td>${c ? usd(c.risk$) : '–'}</td><td>${daysBetween(t.od, todayISO())} d</td>
+      <td class="l"><button class="sm" data-jclose="${esc(t.id)}">Zamknij</button> <button class="sm" data-jstop="${esc(t.id)}">Stop</button> <button class="sm" data-jdel="${esc(t.id)}">Usuń</button></td></tr>`; }).join('');
+  const closedRows = closed.map(t => { const c = tradeCalc(t, t.xp);
+    return `<tr><td class="l tk">${esc(t.t)}</td><td>${t.sd === 'S' ? 'Short' : 'Long'}</td><td>${num(t.en)}</td><td>${num(t.xp)}</td><td class="${cls(c.pl)}"><b>${usd(c.pl)}</b></td><td class="${cls(c.plp)}">${spct(c.plp)}</td>
+      <td class="${cls(c.R)}">${c.R != null ? num(c.R, 2) + ' R' : '–'}</td><td>${esc(t.od)} → ${esc(t.cd || '')}</td><td class="l mut" style="white-space:normal;max-width:260px">${esc(t.nt || '')}</td><td class="l"><button class="sm" data-jdel="${esc(t.id)}">Usuń</button></td></tr>`; }).join('');
+  area.innerHTML = `<div class="intro" style="padding-left:0">Dziennik to jedyny sposób, żeby sprawdzić, czy Twoje transakcje faktycznie działają. Zapisuj plan przed wejściem, a po zamknięciu wynik. „R" to wynik w wielokrotnościach początkowego ryzyka (zysk równy ryzyku = +1 R).
+    ${SYNC ? '' : ' Dane są tylko w tej przeglądarce. Włącz <b>Synchronizację</b> (przycisk u góry), żeby mieć je też na drugim urządzeniu.'}</div>
+    <div class="cards" style="padding:8px 0">${cards}</div>${curve}
+    <div class="box"><h3>Nowa pozycja</h3>
+      <div class="form">
+        <label>Ticker<input id="jT" maxlength="5" style="text-transform:uppercase" value="${esc(pf.t || '')}"></label>
+        <label>Kierunek<select id="jSd"><option value="L">Long (kupno)</option><option value="S">Short (sprzedaż)</option></select></label>
+        <label>Wejście<input id="jEn" type="number" step="0.01" value="${pf.en != null ? pf.en : ''}"></label>
+        <label>Stop<input id="jSt" type="number" step="0.01" value="${pf.st != null ? pf.st : ''}"></label>
+        <label>Cel (opcjonalnie)<input id="jTg" type="number" step="0.01"></label>
+        <label>Liczba akcji<input id="jQ" type="number" step="1" min="1" value="${pf.q != null ? pf.q : ''}"></label>
+        <label>Data wejścia<input id="jOd" type="date" value="${todayISO()}"></label>
+        <label>Notatka (dlaczego?)<input id="jNt" class="w3" maxlength="200"></label>
+        <button id="jAdd" class="pri" type="button">Dodaj</button>
+      </div><div class="note" id="jErr" style="color:var(--bad)"></div></div>
+    <div class="box"><h3>Otwarte pozycje <span class="mut" style="font-weight:400;font-size:13px">· łączne ryzyko do stopów: ${usd(openRisk)}</span></h3>
+      ${opens.length ? `<div class="tablewrap"><table class="narrow" style="min-width:1000px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Kierunek</th><th class="ns">Wejście</th><th class="ns">Cena teraz</th><th class="ns">Zysk/strata</th><th class="ns">%</th><th class="ns">R</th><th class="ns">Stop</th><th class="ns">Cel</th><th class="ns">Akcji</th><th class="ns">Ryzyko</th><th class="ns">Czas</th><th class="l ns"></th></tr></thead><tbody>${openRows}</tbody></table></div><div class="note">„Cena teraz" to ostatnia znana cena ze skanera (zamknięcie sesji albo premarket), nie notowanie na żywo.</div>` : '<div class="empty" style="padding:20px">Brak otwartych pozycji.</div>'}</div>
+    <div class="box"><h3>Zamknięte transakcje</h3>
+      ${closed.length ? `<div class="tablewrap"><table class="narrow" style="min-width:900px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Kierunek</th><th class="ns">Wejście</th><th class="ns">Wyjście</th><th class="ns">Wynik</th><th class="ns">%</th><th class="ns">R</th><th class="ns">Okres</th><th class="l ns">Notatka</th><th class="l ns"></th></tr></thead><tbody>${closedRows}</tbody></table></div>
+      <div class="dbtns"><button id="jCsv" type="button">Eksport CSV</button></div>` : '<div class="empty" style="padding:20px">Brak zamkniętych transakcji.</div>'}</div>`;
+  if(pf.t){ const e = $('#jEn'); if(e) e.scrollIntoView({block: 'center'}); }
+}
+function addTrade(){
+  const g = id => $('#' + id).value.trim();
+  const t = g('jT').toUpperCase(), en = parseFloat(g('jEn')), st = parseFloat(g('jSt')), q = parseInt(g('jQ'), 10), tg = parseFloat(g('jTg')), od = g('jOd') || todayISO();
+  const err = m => { $('#jErr').textContent = m; };
+  if(!okTicker(t)) return err('Podaj ticker (1–5 liter).');
+  if(!(en > 0)) return err('Podaj cenę wejścia.');
+  if(!(st > 0)) return err('Podaj stop. Bez stopu nie da się policzyć ryzyka.');
+  if(!(q >= 1)) return err('Podaj liczbę akcji.');
+  const sd = $('#jSd').value;
+  if(sd === 'L' && st >= en) return err('Przy pozycji long stop musi być poniżej ceny wejścia.');
+  if(sd === 'S' && st <= en) return err('Przy pozycji short stop musi być powyżej ceny wejścia.');
+  const id = 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  ST.trades[id] = {t, sd, en, st, tg: tg > 0 ? tg : null, q, od, xp: null, cd: null, nt: g('jNt'), m: Date.now()};
+  changed(); renderJournal();
+}
+function jCsvExport(){
+  const rows = trades().map(t => { const c = t.xp != null ? tradeCalc(t, t.xp) : {}; return Object.assign({}, t, {wynik_usd: c.pl != null ? c.pl.toFixed(2) : '', R: c.R != null ? c.R.toFixed(2) : ''}); });
+  download('dziennik_swing.csv', toCsv(['t', 'sd', 'en', 'st', 'tg', 'q', 'od', 'xp', 'cd', 'wynik_usd', 'R', 'nt'], rows));
+}
+
+// ===================== zakładka ZASADY =====================
+const CHECK = [
+  ['plan', 'Mam plan zapisany przed wejściem: cena wejścia, stop, zasada wyjścia (cel albo stop kroczący) i liczba akcji.'],
+  ['risk', 'Ryzyko tej transakcji (odległość do stopu × liczba akcji) mieści się w moim limicie na jedną transakcję, np. 1% kapitału.'],
+  ['total', 'Łączne ryzyko wszystkich otwartych pozycji mieści się w moim limicie (nie dokładam do przegranych).'],
+  ['market', 'Rynek sprzyja albo wiem, dlaczego gram wbrew niemu i zmniejszam wielkość pozycji.'],
+  ['trend', 'Spółka jest w trendzie (cena powyżej SMA50), ma dobrą siłę względną, a jej sektor nie jest wyraźnie słaby.'],
+  ['event', 'Sprawdziłem wyniki kwartalne i najnowsze wiadomości (flaga „wyniki za X d" w skanerze).'],
+  ['liq', 'Płynność jest wystarczająca, a spółka nie wygląda na pump (flagi „ryzyko pump", „rozciągnięta", „niska płynność").'],
+  ['emo', 'Wchodzę z planu, nie z emocji: to nie jest chęć odegrania się ani strach, że uciekł mi pociąg.'],
+];
+function chkState(){ try { return JSON.parse(localStorage.getItem('swing_chk') || '{}'); } catch(e) { return {}; } }
+function renderRules(){
+  const M = DATA && DATA.market, rg = M && M.regime, ck = chkState();
+  const openRisk = openTrades().reduce((s, t) => s + (Math.abs(t.en - t.st) * t.q || 0), 0);
+  const sec = (title, items) => `<div class="box"><h3>${title}</h3><ul class="sig">${items.map(x => `<li>${x}</li>`).join('')}</ul></div>`;
+  $('#rArea').innerHTML = `<div class="intro" style="padding-left:0">Uniwersalne zasady, które powtarzają się w większości książek o tradingu. Są napisane własnymi słowami jako ściąga i punkt odniesienia, nie jako streszczenie żadnej konkretnej książki. Najwięcej da przeczytanie oryginałów. To wiedza ogólna, nie doradztwo inwestycyjne.</div>
+    <div class="box"><h3>Checklista przed transakcją</h3>
+      <p>Zaznacz wszystko, zanim klikniesz „kup". Jeśli nie możesz czegoś zaznaczyć, to najczęściej znaczy, że transakcji nie należy robić (albo trzeba ją zmniejszyć).</p>
+      <p><b>Teraz:</b> ${rg ? `rynek: <b class="${rg.label === 'sprzyjający' ? 'pos' : rg.label === 'neutralny' ? 'warnc' : 'neg'}">${esc(rg.label)}</b> (${rg.score}/100)` : 'rynek: brak danych'} · ryzyko otwartych pozycji w dzienniku: <b>${usd(openRisk)}</b></p>
+      ${CHECK.map(([k, t]) => `<label style="display:flex;gap:10px;align-items:flex-start;margin:7px 0;color:var(--text);font-size:14px"><input type="checkbox" data-chk="${k}" ${ck[k] ? 'checked' : ''} style="margin-top:3px"> <span>${esc(t)}</span></label>`).join('')}
+      <div class="dbtns"><button id="chkReset" type="button">Wyczyść checklistę</button></div></div>
+    <div class="grid2">
+    ${sec('1. Kapitał i ryzyko', [
+      'Ryzykuj z góry ustaloną, małą część kapitału na jedną transakcję (często spotykany zakres to 0,5–2%). Przy ryzyku 1% seria dziesięciu strat z rzędu to −10%, a nie koniec konta.',
+      'Najpierw zadaj sobie pytanie „ile mogę tu stracić", dopiero potem „ile mogę zarobić". Zysku nie kontrolujesz, straty możesz.',
+      'Wielkość pozycji wynika ze zmienności: im bardziej „szarpie" spółka (większy ATR), tym mniej akcji. Dzięki temu każda transakcja niesie podobne ryzyko w dolarach. Robi to kalkulator w karcie spółki.',
+      'Ustal limit łącznego ryzyka wszystkich otwartych pozycji. Spółki z tego samego sektora często ruszają razem, więc traktuj je jak jedną większą pozycję.',
+      'Nigdy nie dokładaj do przegrywającej pozycji, żeby „uśrednić" stratę. Dokładanie ma sens tylko do pozycji, która idzie zgodnie z planem.'])}
+    ${sec('2. Wejścia', [
+      'Wchodź według planu: wejście, stop, zasada wyjścia i wielkość pozycji ustalone przed kliknięciem. Plan pisany po fakcie nic nie wart.',
+      'Szukaj spółek, które już się ruszyły z rosnącym wolumenem i są w trendzie, zamiast łapać spadający nóż. Zainteresowanie bez wolumenu i trendu zwykle niczego nie znaczy.',
+      'Sprawdź kontekst: kierunek rynku (pasek na górze), sektor i siłę względną. W słabym rynku większość wybić zawodzi.',
+      'Nie goń ceny. Jeśli spółka jest „rozciągnięta" (flaga w skanerze), lepiej poczekać na wypoczynek albo odpuścić. Zawsze będzie następna okazja.',
+      'Uważaj na zdarzenia: wyniki kwartalne czy decyzje regulatora potrafią przesunąć cenę o kilkanaście procent w jedną noc, omijając każdy stop.'])}
+    ${sec('3. Wyjścia', [
+      'Stop ustawiasz w chwili wejścia i nie cofasz go w dół. Wolno go tylko podnosić (stop kroczący).',
+      'Stop powinien leżeć poza zwykłym „szumem" ceny. Częsty punkt wyjścia to odległość 1,5–3 ATR od wejścia, a nie „tyle, ile mi pasuje".',
+      'Z góry zdecyduj, jak realizujesz zysk: cel stały albo stop kroczący (np. pod ostatnim dołkiem albo pod średnią SMA20). Bez zasady zysk zwykle wyparowuje z strachu lub z chciwości.',
+      'Małe straty to normalny koszt działalności: ucinaj je szybko. Duży zysk wymaga cierpliwości, więc nie zabieraj go przedwcześnie przy pierwszym cofnięciu.'])}
+    ${sec('4. Psychologia i dyscyplina', [
+      'Jedna transakcja niczego nie dowodzi. Oceniaj system w seriach (kilkadziesiąt transakcji), korzystając z dziennika i statystyk R.',
+      'Po serii strat zmniejsz ryzyko albo zrób przerwę. Po serii zysków nie zwiększaj ryzyka lawinowo: zwyżka często kończy się właśnie wtedy.',
+      'Nie odgrywaj się na rynku. Po dużej stracie obowiązuje przerwa, a decyzje o zmianach w zasadach podejmuj na zimno, po serii transakcji, nie w trakcie jednej.',
+      'Brak pozycji też jest pozycją. Dni, w których nic nie spełnia warunków, to część strategii, nie strata czasu.',
+      'Zapisuj każdą transakcję i powód wejścia. Przegląd dziennika raz w tygodniu uczy więcej niż jakakolwiek książka.'])}
+    ${sec('5. Swing i media społecznościowe', [
+      'Szum w sieci często jest spóźniony: gdy temat trafia na Reddit i StockTwits, cena bywa już daleko. Sprawdzaj, czy skaner nie świeci flagą „rozciągnięta" albo „ryzyko pump".',
+      'Małe, mało płynne spółki mają szerokie spready i łatwo je „pompować". Mniejszy obrót = mniejsza pozycja albo rezygnacja.',
+      'Premarket jest cienki: ceny skaczą, a wolumen bywa niewielki. Ruch przed sesją to powód, by obejrzeć wykres i zaplanować wejście, a nie by klikać pierwszego dnia bez planu.',
+      'Backtest w tej aplikacji pokazuje, które sygnały miały przewagę w danych. Jeśli jakiś warunek nie wyprzedza ceny, nie opieraj na nim decyzji.'])}
+    ${sec('6. Podejście „Żółwi" (trend following) w skrócie', [
+      'To eksperyment z lat 80. XX wieku: grupę początkujących nauczono jednego, jasnego systemu podążania za trendem, a o sukcesie zdecydowała dyscyplina, nie intuicja. Opisuje go m.in. książka „Droga żółwia" Curtisa Faitha. Poniżej tylko ogólna idea, własnymi słowami.',
+      'Wejście na wybiciu: kupno, gdy cena przebija najwyższy poziom z ostatnich 20 dni (krótszy system) albo 55 dni (dłuższy). Skaner oznacza takie wybicia i sprawdza je w backteście.',
+      'Zmienność jako miara wszystkiego: wielkość pozycji i stop liczy się z ATR. Typowo pozycja jest tak dobrana, żeby ruch o 1 ATR zmieniał kapitał o ok. 1%, a stop leży ok. 2 ATR od wejścia.',
+      'Wyjście na przeciwnym wybiciu: pozycję zamyka się, gdy cena schodzi poniżej minimum z ostatnich 10 lub 20 dni, bez dyskusji i bez „a może się odbije".',
+      'Pamiętaj o uczciwej ocenie: system tego typu ma niską trafność (większość wybić nie wypala) i żyje z kilku dużych zysków, które pokrywają serię małych strat. Powstał na kontraktach terminowych, a na akcjach może zachowywać się inaczej. Dlatego w zakładce Backtest sprawdzasz to na danych, zamiast wierzyć na słowo.'])}
+    </div>`;
+}
+
+// ===================== zdarzenia =====================
+document.addEventListener('click', e => {
+  const cl = e.target.closest('[data-close]');
+  if(cl){ if(cl.dataset.close === 'modal') $('#modal').hidden = true; else closeDetail(); return; }
+  const st = e.target.closest('[data-star]');
+  if(st){ const t = st.dataset.star; setWatch(t, !isW(t)); refreshAll(); const d = $('#dStar'); if(d && st === d) d.textContent = isW(t) ? '★ Obserwujesz' : '☆ Obserwuj'; e.stopPropagation(); return; }
+  const tb = e.target.closest('#tabs button[data-tab]'); if(tb){ setTab(tb.dataset.tab); return; }
+  if(e.target.closest('#regimeBtn')){ $('#mktMore').classList.toggle('open'); return; }
+  const sc = e.target.closest('[data-sec]');
+  if(sc){ $('#fSector').value = sc.dataset.sec; setTab('scan'); render(); window.scrollTo({top: 0, behavior: 'smooth'}); return; }
+  const th = e.target.closest('th[data-k]');
+  if(th){
+    if(th.dataset.tbl === 'pm'){ const c = PMCOLS.find(x => x.k === th.dataset.k); if(c && !c.nosort){ pmSort = {key: c.k, dir: pmSort.key === c.k ? -pmSort.dir : (c.l ? 1 : -1)}; renderPM(); } }
+    else { const c = COLS.find(x => x.k === th.dataset.k); if(c && !c.nosort){ sort = {key: c.k, dir: sort.key === c.k ? -sort.dir : (c.l ? 1 : -1)}; render(); } }
+    return; }
+  const op = e.target.closest('[data-open]'); if(op){ closeDetail(true); setTab('scan'); openDetail(op.dataset.open); return; }
+  const pm = e.target.closest('[data-pm]'); if(pm){ openPmDetail(pm.dataset.pm); return; }
+  const jc = e.target.closest('[data-jclose]');
+  if(jc){ const tr = ST.trades[jc.dataset.jclose]; if(!tr) return; const lp = lastPrice(tr.t);
+    const v = parseFloat(String(prompt(`Cena wyjścia dla ${tr.t}:`, lp ? lp.p : tr.en) || '').replace(',', '.'));
+    if(v > 0){ tr.xp = v; tr.cd = todayISO(); tr.m = Date.now(); changed(); renderJournal(); } return; }
+  const js = e.target.closest('[data-jstop]');
+  if(js){ const tr = ST.trades[js.dataset.jstop]; if(!tr) return;
+    const v = parseFloat(String(prompt(`Nowy stop dla ${tr.t} (obecny ${tr.st}):`, tr.st) || '').replace(',', '.'));
+    if(v > 0){ tr.st = v; tr.m = Date.now(); changed(); renderJournal(); } return; }
+  const jd = e.target.closest('[data-jdel]');
+  if(jd){ const tr = ST.trades[jd.dataset.jdel]; if(tr && confirm(`Usunąć wpis ${tr.t} z dziennika?`)){ tr.d = true; tr.m = Date.now(); changed(); renderJournal(); } return; }
+  const id = e.target.id;
+  if(id === 'jAdd') return addTrade();
+  if(id === 'jCsv') return jCsvExport();
+  if(id === 'chkReset'){ try { localStorage.removeItem('swing_chk'); } catch(err) {} return renderRules(); }
+  if(id === 'btnSync'){ return openModal(); }
+  if(id === 'btnCopy'){ try { navigator.clipboard.writeText(SYNC); e.target.textContent = 'Skopiowano ✓'; } catch(err) {} return; }
+  if(id === 'btnSyncNow'){ return syncNow(); }
+  if(id === 'btnSyncOff'){ if(confirm('Wyłączyć synchronizację na tym urządzeniu? Dane lokalne zostaną.')){ SYNC = ''; try { localStorage.removeItem(LS_SYNC); } catch(err) {} setSync(''); renderModal(); } return; }
+  if(id === 'btnSyncNew'){ SYNC = genCode(); try { localStorage.setItem(LS_SYNC, SYNC); } catch(err) {} setSync('', ''); renderModal(); syncNow(); return; }
+  if(id === 'btnSyncUse'){ const v = $('#codeIn').value.trim(); if(!/^[A-Za-z0-9-]{20,}$/.test(v)){ $('#codeErr').textContent = 'Kod ma co najmniej 20 znaków (litery, cyfry i myślniki).'; return; }
+    SYNC = v; try { localStorage.setItem(LS_SYNC, SYNC); } catch(err) {} setSync('', ''); renderModal(); syncNow(); return; }
+  if(e.target === $('#modal')){ $('#modal').hidden = true; return; }
+  const row = e.target.closest('tbody tr[data-t], .mcard[data-t]');
+  if(row){ openDetail(row.dataset.t); }
+});
+document.addEventListener('change', e => {
+  const c = e.target.closest('input[data-chk]');
+  if(c){ const s = chkState(); s[c.dataset.chk] = c.checked; try { localStorage.setItem('swing_chk', JSON.stringify(s)); } catch(err) {} }
+});
+['q','minScore','minVol','onlySocial','hideFlag','onlyWatch','onlyRS','fSector'].forEach(id => $('#'+id).addEventListener('input', () => {
+  $('#minScoreV').textContent = $('#minScore').value; $('#minVolV').textContent = (+$('#minVol').value).toFixed(1)+'×'; render();
+}));
+['pmGap','pmMine','pmHideSmall','pmUp'].forEach(id => $('#'+id).addEventListener('input', renderPM));
+$('#pmReload').onclick = () => pmPoll(true);
+const addWatchFromInput = () => { const t = $('#addT').value.trim().toUpperCase(); if(okTicker(t)){ setWatch(t, true); $('#addT').value = ''; refreshAll(); } else { $('#addT').focus(); } };
+$('#btnAddT').onclick = addWatchFromInput;
+$('#addT').addEventListener('keydown', e => { if(e.key === 'Enter') addWatchFromInput(); });
+$('#btnCsv').onclick = () => DATA && csvExport();
+$('#btnFlt').onclick = () => { const b = $('#scanBar'); b.classList.toggle('open'); $('#btnFlt').textContent = b.classList.contains('open') ? 'Filtry ▴' : 'Filtry ▾'; };
+$('#mSort').addEventListener('change', e => { sort = { key: e.target.value, dir: -1 }; render(); });
+window.matchMedia('(max-width: 800px)').addEventListener('change', () => renderTab());
+$('#file').addEventListener('change', e => {
+  const f = e.target.files[0]; if(!f) return;
+  f.text().then(t => loadData(JSON.parse(t))).catch(() => alert('Nie udało się wczytać pliku JSON.'));
+});
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if(f) f.text().then(t => loadData(JSON.parse(t))).catch(()=>alert('Nieprawidłowy plik.')); });
+document.addEventListener('keydown', e => { if(e.key === 'Escape'){ closeDetail(); $('#modal').hidden = true; } });
 
 function loadData(d){
   d = normalize(d);
@@ -381,40 +1034,17 @@ function init(){
     b.className = 'badge ' + (DATA.mode === 'demo' ? 'demo' : 'live');
     $('#meta').textContent = (DATA.last_bar ? `Ostatnia kompletna sesja: ${DATA.last_bar} · ` : `Dane z dnia ${DATA.date} · `) + `skan: ${DATA.generated}` + (DATA.elapsed_s ? ` (${DATA.elapsed_s}s)` : '');
     $('#sources').innerHTML = Object.entries(DATA.sources || {}).map(([k,v]) => {
-      const c = v === 'ok' ? 'ok' : (String(v).startsWith('pomin') ? 'skip' : (v === 'zablokowane' || v === 'brak' ? 'bad' : 'skip'));
+      const c = v === 'ok' || String(v).startsWith('ok ') ? 'ok' : (String(v).startsWith('pomin') ? 'skip' : (v === 'zablokowane' || v === 'brak' || String(v).startsWith('błąd') ? 'bad' : 'skip'));
       return `<span class="chip ${c}">${esc(k.replace(/_/g,' '))}: ${esc(v)}</span>`;
     }).join('');
+    populateSectors();
+    if(DATA.backtest) BT = DATA.backtest;
   }
-  render();
+  renderMarket(); renderTab();
 }
-
-// zdarzenia
-document.addEventListener('click', e => {
-  const st = e.target.closest('[data-star]');
-  if(st){ const t = st.dataset.star; watch.has(t) ? watch.delete(t) : watch.add(t); saveWatch(); render(); e.stopPropagation(); return; }
-  const th = e.target.closest('th[data-k]');
-  if(th){ const c = COLS.find(x => x.k === th.dataset.k); if(c && !c.nosort){ sort = { key:c.k, dir: sort.key===c.k ? -sort.dir : (c.l?1:-1) }; render(); } return; }
-  const tr = e.target.closest('tbody tr[data-t], .mcard[data-t]');
-  if(tr){ openDetail(tr.dataset.t); }
-});
-['q','minScore','minVol','onlySocial','hideFlag','onlyWatch'].forEach(id => $('#'+id).addEventListener('input', () => {
-  $('#minScoreV').textContent = $('#minScore').value; $('#minVolV').textContent = (+$('#minVol').value).toFixed(1)+'×'; render();
-}));
-$('#btnCsv').onclick = () => DATA && csvExport();
-$('#btnFlt').onclick = () => { const b = document.querySelector('.bar'); b.classList.toggle('open'); $('#btnFlt').textContent = b.classList.contains('open') ? 'Filtry ▴' : 'Filtry ▾'; };
-$('#mSort').addEventListener('change', e => { sort = { key: e.target.value, dir: -1 }; render(); });
-window.matchMedia('(max-width: 800px)').addEventListener('change', () => render());
-$('#file').addEventListener('change', e => {
-  const f = e.target.files[0]; if(!f) return;
-  f.text().then(t => loadData(JSON.parse(t))).catch(() => alert('Nie udało się wczytać pliku JSON.'));
-});
-window.addEventListener('dragover', e => e.preventDefault());
-window.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if(f) f.text().then(t => loadData(JSON.parse(t))).catch(()=>alert('Nieprawidłowy plik.')); });
-document.addEventListener('keydown', e => { if(e.key === 'Escape') closeDetail(); });
 
 // ---- tryb na żywo (serwer lokalny) ----
 let lastFinished = null;
-const ago = ts => { const m = Math.max(0, Math.round((Date.now()/1000 - ts)/60)); return m < 1 ? 'przed chwilą' : m < 60 ? `${m} min temu` : `${Math.floor(m/60)} h ${m%60} min temu`; };
 async function pollStatus(){
   const msg = $('#liveMsg');
   try{
@@ -438,7 +1068,7 @@ if(LIVE){
   pollStatus(); setInterval(pollStatus, 4000);
 }
 
-// ---- tryb zdalny: wyniki z Firebase Realtime Database (telefon / Netlify) ----
+// ---- tryb zdalny: wyniki z Firebase Realtime Database (telefon / GitHub Pages) ----
 let remoteTs = null;
 async function remotePoll(force){
   const msg = $('#liveMsg'), btn = $('#btnRefresh');
@@ -460,18 +1090,24 @@ async function remotePoll(force){
     msg.className = 'neg'; msg.textContent = DATA ? 'Brak połączenia – pokazuję ostatnio zapisane dane.' : 'Nie udało się połączyć z bazą. Sprawdź adres bazy i reguły odczytu (/swing).';
   }finally{ btn.disabled = false; }
 }
+try{ const c = JSON.parse(localStorage.getItem('swing_pm') || 'null'); if(c && c.results) PM = normPM(c); }catch(e){}
+try{ const c = JSON.parse(localStorage.getItem('swing_bt') || 'null'); if(c) BT = normBT(c); }catch(e){}
 if(REMOTE){
   try{ const c = JSON.parse(localStorage.getItem('swing_cache') || 'null'); if(c && c.results){ DATA = normalize(c); } }catch(e){}
   $('#liveBox').style.display = 'flex';
   $('#btnRefresh').textContent = '↻ Sprawdź teraz';
-  $('#btnRefresh').onclick = () => remotePoll(true);
+  $('#btnRefresh').onclick = () => { remotePoll(true); pmPoll(true); syncNow(); };
   $('#liveNote').textContent = 'Dane odświeża skaner w chmurze co ok. 30 min w czasie sesji USA';
   remotePoll(true); setInterval(() => remotePoll(false), 60000);
-  document.addEventListener('visibilitychange', () => { if(!document.hidden) remotePoll(false); });
+  document.addEventListener('visibilitychange', () => { if(!document.hidden){ remotePoll(false); pmPoll(false); syncNow(); } });
 }
+if(DB && !LIVE){ pmPoll(true); setInterval(() => pmPoll(false), 60000); syncNow(); setInterval(syncNow, 60000); }
 if('serviceWorker' in navigator && location.protocol.startsWith('http') && !LIVE){ navigator.serviceWorker.register('sw.js').catch(() => {}); }
 
+{ const h = location.hash.slice(1); if(['pm', 'bt', 'j', 'rules'].includes(h)) tab = h; }
 init();
+setTab(tab);
+if(SYNC) setSync('', '');
 </script>
 </body>
 </html>
