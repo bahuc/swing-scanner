@@ -2,17 +2,18 @@ name: Swing Scanner
 
 on:
   schedule:
-    # Szybkie odświeżanie co 30 min w godzinach, które obejmują sesję USA (czas letni i zimowy).
-    # Skaner sam pomija uruchomienia poza sesją (--only-market-hours).
+    # Premarket (04:00-09:30 czasu nowojorskiego), co 30 min. Skaner sam pomija godziny poza tym oknem.
+    - cron: "*/30 8-14 * * 1-5"
+    # Szybkie odświeżenie co 30 min w sesji USA (czas letni i zimowy). Skaner sam pomija godziny poza sesją.
     - cron: "*/30 13-20 * * 1-5"
     # Jedno pełne skanowanie całego rynku po zamknięciu sesji (21:20 UTC).
     - cron: "20 21 * * 1-5"
   workflow_dispatch:
     inputs:
       mode:
-        description: "Tryb: full = cały rynek (kilkanaście minut), quick = szybkie odświeżenie"
+        description: "full = cały rynek (kilkanaście minut) | quick = szybkie odświeżenie | premarket = skan przedsesyjny | telegram_test = test alertów"
         type: choice
-        options: [full, quick]
+        options: [full, quick, premarket, telegram_test]
         default: full
 
 concurrency:
@@ -39,6 +40,9 @@ jobs:
         env:
           FIREBASE_DB_URL: ${{ secrets.FIREBASE_DB_URL }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SYNC_CODE: ${{ secrets.SYNC_CODE }}
           EVENT_NAME: ${{ github.event_name }}
           SCHEDULE: ${{ github.event.schedule }}
           INPUT_MODE: ${{ github.event.inputs.mode }}
@@ -47,8 +51,14 @@ jobs:
             MODE="${INPUT_MODE:-full}"; EXTRA=""
           elif [ "$SCHEDULE" = "20 21 * * 1-5" ]; then
             MODE="full"; EXTRA=""
+          elif [ "$SCHEDULE" = "*/30 8-14 * * 1-5" ]; then
+            MODE="premarket"; EXTRA="--only-premarket-hours"
           else
             MODE="quick"; EXTRA="--only-market-hours"
           fi
           echo "Tryb: $MODE $EXTRA"
-          python scanner/swing_scanner_v5.py --firebase --mode "$MODE" $EXTRA --out scan_out
+          if [ "$MODE" = "telegram_test" ]; then
+            python scanner/swing_scanner_v6.py --firebase --telegram-test
+          else
+            python scanner/swing_scanner_v6.py --firebase --mode "$MODE" $EXTRA --out scan_out
+          fi
