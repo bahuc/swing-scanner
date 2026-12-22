@@ -2,14 +2,6 @@ name: Swing Scanner
 
 on:
   schedule:
-    # Co 10 minut, pon.–sob. (UTC). GitHub i tak pomija część zaplanowanych uruchomień,
-    # dlatego w premarkecie i w czasie sesji skaner sam uruchamia swoją kolejną turę (krok na końcu).
-    # Skaner sam rozpoznaje porę handlu w USA:
-    # - premarket: pętla, skan "poza sesją" co 15 min,
-    # - sesja główna: pętla, ceny na żywo co 5 min, pełne odświeżenie co 30 min,
-    # - po 16:15 czasu nowojorskiego: dzienny pełny skan całego rynku (raz dziennie),
-    # - po sesji / noc: jeden szybki skan na uruchomienie,
-    # - przerwa, weekend i święta: kończy od razu.
     - cron: "*/10 * * * 1-6"
   workflow_dispatch:
     inputs:
@@ -38,10 +30,10 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: scanner/requirements.txt
+          cache-dependency-path: requirements.txt
 
       - name: Instalacja bibliotek
-        run: pip install -r scanner/requirements.txt
+        run: pip install -r requirements.txt
 
       - name: Skanowanie i zapis do Firebase
         env:
@@ -64,11 +56,11 @@ jobs:
           fi
           echo "Tryb: $MODE"
           if [ "$MODE" = "telegram_test" ]; then
-            python scanner/swing_scanner_v12.py --firebase --telegram-test
+            python swing_scanner_v12.py --firebase --telegram-test
           elif [ "$MODE" = "auto" ]; then
-            python scanner/swing_scanner_v12.py --firebase --mode auto --loop-minutes 330 --out scan_out
+            python swing_scanner_v12.py --firebase --mode auto --loop-minutes 330 --out scan_out
           else
-            python scanner/swing_scanner_v12.py --firebase --mode "$MODE" --out scan_out
+            python swing_scanner_v12.py --firebase --mode "$MODE" --out scan_out
           fi
 
       - name: Następna tura (premarket / sesja)
