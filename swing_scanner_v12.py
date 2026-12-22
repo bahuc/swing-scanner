@@ -2612,11 +2612,14 @@ def run_loop(args, out_dir):
         a.loop_minutes = 0
         today = dt.date.today().isoformat()
         try:
-            last_full = fb_get("swing/last_full")
-            need_full = (sess in ("after", "night") and now.time() >= dt.time(16, 15) and now.weekday() < 5
-                         and last_full != now.date().isoformat())
+            d_et = now.date().isoformat()
+            need_full = False
+            if sess in ("after", "night") and now.time() >= dt.time(16, 15) and now.weekday() < 5:
+                meta = fb_get("swing/meta") or {}
+                need_full = meta.get("last_bar") != d_et and fb_get("swing/full_try") != d_et
             if need_full and left >= 40 and not full_tried:
                 full_tried = True
+                fb_put("swing/full_try", d_et, critical=False)   # jedna próba dziennie z pętli
                 print(f"\n=== Pętla: dzienny pełny skan ({now:%H:%M} ET) ===")
                 a.mode = "full"
                 run_scan_once(a, out_dir, today)
