@@ -57,9 +57,9 @@ jobs:
           fi
           echo "Tryb: $MODE"
           if [ "$MODE" = "telegram_test" ]; then
-            python scanner/swing_scanner_v9.py --firebase --telegram-test
+            python scanner/swing_scanner_v11.py --firebase --telegram-test
           elif [ "$MODE" = "loop" ] || [ "$MODE" = "auto" ]; then
-            python scanner/swing_scanner_v9.py --firebase --mode auto --loop-minutes 50 --out scan_out
+            python scanner/swing_scanner_v11.py --firebase --mode auto --loop-minutes 50 --out scan_out
           else
-            python scanner/swing_scanner_v9.py --firebase --mode "$MODE" --out scan_out
+            python scanner/swing_scanner_v11.py --firebase --mode "$MODE" --out scan_out
           fi
