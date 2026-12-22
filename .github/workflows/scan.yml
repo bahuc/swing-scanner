@@ -2,18 +2,18 @@ name: Swing Scanner
 
 on:
   schedule:
-    # Premarket (04:00-09:30 czasu nowojorskiego), co 30 min. Skaner sam pomija godziny poza tym oknem.
-    - cron: "*/30 8-14 * * 1-5"
-    # Szybkie odświeżenie co 30 min w sesji USA (czas letni i zimowy). Skaner sam pomija godziny poza sesją.
-    - cron: "*/30 13-20 * * 1-5"
-    # Jedno pełne skanowanie całego rynku po zamknięciu sesji (21:20 UTC).
-    - cron: "20 21 * * 1-5"
+    # Co 30 minut, pon.–sob. (UTC). Skaner sam rozpoznaje porę handlu w USA (23/5):
+    # - sesja główna: pracuje w pętli ok. 50 min (ceny na żywo co 5 min, pełne odświeżenie co 30 min),
+    # - po sesji / noc / premarket: jeden szybki skan "poza sesją",
+    # - po 16:15 czasu nowojorskiego: dzienny pełny skan całego rynku (raz dziennie),
+    # - przerwa, weekend i święta: kończy od razu.
+    - cron: "7,37 * * * 1-6"
   workflow_dispatch:
     inputs:
       mode:
-        description: "full = cały rynek (kilkanaście minut) | quick = szybkie odświeżenie | premarket = skan przedsesyjny | telegram_test = test alertów"
+        description: "full = cały rynek (20-30 min) | quick = szybkie odświeżenie | ext = poza sesją | auto = wg pory (z pętlą w sesji) | telegram_test = test alertów"
         type: choice
-        options: [full, quick, premarket, telegram_test]
+        options: [full, quick, ext, auto, telegram_test]
         default: full
 
 concurrency:
@@ -23,7 +23,7 @@ concurrency:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
 
@@ -43,22 +43,23 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           SYNC_CODE: ${{ secrets.SYNC_CODE }}
+          ALERT_QUIET: ${{ secrets.ALERT_QUIET }}
+          ALERT_MIN_SCORE: ${{ secrets.ALERT_MIN_SCORE }}
+          ALERT_PM_GAP: ${{ secrets.ALERT_PM_GAP }}
+          PYTHONUNBUFFERED: "1"
           EVENT_NAME: ${{ github.event_name }}
-          SCHEDULE: ${{ github.event.schedule }}
           INPUT_MODE: ${{ github.event.inputs.mode }}
         run: |
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            MODE="${INPUT_MODE:-full}"; EXTRA=""
-          elif [ "$SCHEDULE" = "20 21 * * 1-5" ]; then
-            MODE="full"; EXTRA=""
-          elif [ "$SCHEDULE" = "*/30 8-14 * * 1-5" ]; then
-            MODE="premarket"; EXTRA="--only-premarket-hours"
+            MODE="${INPUT_MODE:-full}"
           else
-            MODE="quick"; EXTRA="--only-market-hours"
+            MODE="loop"
           fi
-          echo "Tryb: $MODE $EXTRA"
+          echo "Tryb: $MODE"
           if [ "$MODE" = "telegram_test" ]; then
-            python scanner/swing_scanner_v6.py --firebase --telegram-test
+            python scanner/swing_scanner_v9.py --firebase --telegram-test
+          elif [ "$MODE" = "loop" ] || [ "$MODE" = "auto" ]; then
+            python scanner/swing_scanner_v9.py --firebase --mode auto --loop-minutes 50 --out scan_out
           else
-            python scanner/swing_scanner_v6.py --firebase --mode "$MODE" $EXTRA --out scan_out
+            python scanner/swing_scanner_v9.py --firebase --mode "$MODE" --out scan_out
           fi
