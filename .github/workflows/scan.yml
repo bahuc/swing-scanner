@@ -2,19 +2,26 @@ name: Swing Scanner
 
 on:
   schedule:
-    # Co 30 minut, pon.–sob. (UTC). Skaner sam rozpoznaje porę handlu w USA (23/5):
-    # - sesja główna: pracuje w pętli ok. 50 min (ceny na żywo co 5 min, pełne odświeżenie co 30 min),
-    # - po sesji / noc / premarket: jeden szybki skan "poza sesją",
+    # Co 10 minut, pon.–sob. (UTC). GitHub i tak pomija część zaplanowanych uruchomień,
+    # dlatego w premarkecie i w czasie sesji skaner sam uruchamia swoją kolejną turę (krok na końcu).
+    # Skaner sam rozpoznaje porę handlu w USA:
+    # - premarket: pętla, skan "poza sesją" co 15 min,
+    # - sesja główna: pętla, ceny na żywo co 5 min, pełne odświeżenie co 30 min,
     # - po 16:15 czasu nowojorskiego: dzienny pełny skan całego rynku (raz dziennie),
+    # - po sesji / noc: jeden szybki skan na uruchomienie,
     # - przerwa, weekend i święta: kończy od razu.
-    - cron: "7,37 * * * 1-6"
+    - cron: "*/10 * * * 1-6"
   workflow_dispatch:
     inputs:
       mode:
-        description: "full = cały rynek (20-30 min) | quick = szybkie odświeżenie | ext = poza sesją | auto = wg pory (z pętlą w sesji) | telegram_test = test alertów"
+        description: "auto = wg pory, z pętlą (zalecane) | full = cały rynek (20-30 min) | quick = szybkie odświeżenie | ext = poza sesją | telegram_test = test alertów"
         type: choice
-        options: [full, quick, ext, auto, telegram_test]
-        default: full
+        options: [auto, full, quick, ext, telegram_test]
+        default: auto
+
+permissions:
+  contents: read
+  actions: write
 
 concurrency:
   group: swing-scanner
@@ -23,7 +30,7 @@ concurrency:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 100
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
 
@@ -51,15 +58,21 @@ jobs:
           INPUT_MODE: ${{ github.event.inputs.mode }}
         run: |
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            MODE="${INPUT_MODE:-full}"
+            MODE="${INPUT_MODE:-auto}"
           else
-            MODE="loop"
+            MODE="auto"
           fi
           echo "Tryb: $MODE"
           if [ "$MODE" = "telegram_test" ]; then
-            python scanner/swing_scanner_v11.py --firebase --telegram-test
-          elif [ "$MODE" = "loop" ] || [ "$MODE" = "auto" ]; then
-            python scanner/swing_scanner_v11.py --firebase --mode auto --loop-minutes 50 --out scan_out
+            python scanner/swing_scanner_v12.py --firebase --telegram-test
+          elif [ "$MODE" = "auto" ]; then
+            python scanner/swing_scanner_v12.py --firebase --mode auto --loop-minutes 330 --out scan_out
           else
-            python scanner/swing_scanner_v11.py --firebase --mode "$MODE" --out scan_out
+            python scanner/swing_scanner_v12.py --firebase --mode "$MODE" --out scan_out
           fi
+
+      - name: Następna tura (premarket / sesja)
+        if: always() && hashFiles('scan_out/.continue') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run scan.yml --repo "${{ github.repository }}" --ref "${{ github.ref_name }}" -f mode=auto
