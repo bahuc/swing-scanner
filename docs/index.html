@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v6</title>
+<title>Swing Scanner v9</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -66,6 +66,7 @@
   .dots{letter-spacing:2px;color:var(--accent)} .dots span{color:#2b3548}
   .flag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:5px;background:#2a2314;color:var(--warn);border:1px solid #5a4a26;margin-right:4px}
   .flag.red{background:#2c1718;color:var(--bad);border-color:#5e2b2c}
+  .livedot{color:var(--good);font-size:9px;margin-left:4px;vertical-align:middle}
   .flag.blue{background:#13233a;color:var(--accent2);border-color:#264769}
   .star{color:#3a465c;font-size:16px;cursor:pointer} .star.on{color:var(--warn)}
   .empty{padding:50px 24px;text-align:center;color:var(--muted)}
@@ -163,7 +164,7 @@
 <body>
 <header>
   <div>
-    <h1>Swing Scanner<small>v6</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v9</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -177,7 +178,7 @@
 
 <nav id="tabs" class="tabs">
   <button data-tab="scan" class="on">Skaner</button>
-  <button data-tab="pm">Premarket</button>
+  <button data-tab="pm">Poza sesją</button>
   <button data-tab="bt">Backtest</button>
   <button data-tab="j">Dziennik</button>
   <button data-tab="rules">Zasady</button>
@@ -190,6 +191,7 @@
     <label class="flt">Min. score <input type="range" id="minScore" min="0" max="90" value="0"><b id="minScoreV" style="color:var(--text);width:24px">0</b></label>
     <label class="flt">Min. wolumen 3d <input type="range" id="minVol" min="1" max="3" step="0.1" value="1"><b id="minVolV" style="color:var(--text);width:34px">1.0×</b></label>
     <label class="flt">Sektor <select id="fSector"><option value="">wszystkie</option></select></label>
+    <label class="flt"><input type="checkbox" id="onlyMF"> <b>Mój filtr</b> (jak w Finviz)</label>
     <label class="flt"><input type="checkbox" id="onlyRS"> tylko silni (RS ≥ 70)</label>
     <label class="flt"><input type="checkbox" id="onlySocial"> tylko z danymi social</label>
     <label class="flt"><input type="checkbox" id="hideFlag"> ukryj „ryzyko pump" i „rozciągnięte"</label>
@@ -217,10 +219,10 @@
 <section id="tabPM" class="tab" hidden>
   <div class="intro" id="pmIntro"></div>
   <div class="bar" id="pmBar">
-    <label>Min. |gap| <input type="range" id="pmGap" min="0" max="15" step="0.5" value="2"><b id="pmGapV" style="color:var(--text);width:38px">2%</b></label>
+    <label>Min. zmiana <input type="range" id="pmGap" min="0" max="15" step="0.5" value="2"><b id="pmGapV" style="color:var(--text);width:38px">2%</b></label>
     <label><input type="checkbox" id="pmMine"> tylko ★ i moje pozycje</label>
     <label><input type="checkbox" id="pmHideSmall" checked> ukryj mały obrót (&lt; 100 tys. USD)</label>
-    <label><input type="checkbox" id="pmUp"> tylko gap w górę</label>
+    <label><input type="checkbox" id="pmUp"> tylko wzrosty</label>
     <span class="spacer"></span>
     <button id="pmReload" type="button">↻ Sprawdź teraz</button>
   </div>
@@ -271,7 +273,7 @@ function normalize(d){
 function normPM(d){
   if(!d || !d.results) return d;
   d.results = arr(d.results);
-  d.results.forEach(r => { ['flags','signals','headlines'].forEach(k => { r[k] = arr(r[k]); }); });
+  d.results.forEach(r => { ['flags','signals','headlines'].forEach(k => { r[k] = arr(r[k]); }); r.ses = r.ses || {}; });
   return d;
 }
 function normBT(b){
@@ -442,7 +444,9 @@ const COLS = [
   { k:'score', t:'Score', get:r=>r.score },
   { k:'pillars', t:'Filary', get:r=>r.pillars },
   { k:'rs', t:'RS', get:r=>r.rs_rank ?? -1 },
-  { k:'price', t:'Cena', get:r=>r.price },
+  { k:'price', t:'Cena', get:r=>curPrice(r) },
+  { k:'today', t:'Dziś', get:r=>liveOk(r) ? r.live.chg : null },
+  { k:'rvol', t:'Wol. dziś', get:r=>liveOk(r) ? r.live.rvol : null },
   { k:'ret_1d', t:'1d', get:r=>r.ret_1d },
   { k:'ret_5d', t:'5d', get:r=>r.ret_5d },
   { k:'vol_ratio_3d', t:'Wol. 3d', get:r=>r.vol_ratio_3d },
@@ -464,6 +468,28 @@ function spark(vals, w=90, h=24, color){
   const up = vals[vals.length-1] >= vals[0];
   return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><polyline fill="none" stroke="${color || (up?'#4cc2a0':'#ef6f6c')}" stroke-width="1.5" points="${pts}"/></svg>`;
 }
+function mfSec(r){
+  if(r.avg_vol == null && r.vol_last == null) return '';
+  const ok = b => b ? '<b class="pos">✓</b>' : '<b class="neg">✗</b>';
+  const n = x => x == null ? '–' : Number(x).toLocaleString('pl-PL');
+  const L = liveOk(r), lv = r.live || {};
+  const rows = [
+    ['Giełda Nasdaq lub NYSE', ['NASDAQ', 'NYSE'].includes(r.exch), r.exch || 'nieznana'],
+    ['Cena powyżej $5', curPrice(r) > 5, num(curPrice(r))],
+    ['Średni wolumen > 500 tys.', (r.avg_vol || 0) > 5e5, n(r.avg_vol)],
+    ['Średni obrót > $10 mln', (r.avg_dollar_vol || 0) > 1e7, money(r.avg_dollar_vol) + ' $'],
+    L ? ['Wolumen względny dziś ≥ 1,5', (lv.rvol || 0) >= 1.5, num(lv.rvol, 2) + '×']
+      : ['Wolumen względny ≥ 1,5', (r.vol_ratio_1d || 0) >= 1.5, num(r.vol_ratio_1d, 2) + '×'],
+    L ? ['Wolumen dziś > 500 tys.', (lv.vol || 0) > 5e5, n(lv.vol)]
+      : ['Wolumen ostatniej sesji > 500 tys.', (r.vol_last || 0) > 5e5, n(r.vol_last)],
+  ];
+  return `<div class="sec"><h3>Mój filtr ${isMF(r) ? '<span class="flag blue">spełnia</span>' : '<span class="flag">nie spełnia</span>'}</h3><div class="kv">${rows.map(([l, b, v]) => `<div><span>${ok(b)} ${l}:</span> ${v}</div>`).join('')}</div>
+    <div class="note">Te same warunki co w Twoim screenerze Finviz. ${L ? `W trakcie sesji liczone na żywo (dane z ${liveTime(r)}). Wolumen względny dziś = wolumen od otwarcia porównany z typowym wolumenem o tej porze dnia.` : 'Liczone z ostatniej pełnej sesji.'} Średnie są z 20 sesji.</div></div>`;
+}
+const liveOk = r => !!(r && r.live && r.live.p != null && (Date.now() / 1000 - (r.live.ts || 0)) < 6 * 3600);
+const curPrice = r => liveOk(r) ? r.live.p : r.price;
+const isMF = r => (liveOk(r) && r.mf_live != null) ? !!r.mf_live : !!r.mf;
+const liveTime = r => liveOk(r) ? new Date(r.live.ts * 1000).toLocaleTimeString('pl-PL', {hour: '2-digit', minute: '2-digit'}) : '';
 const flagHtml = f => `<span class="flag ${(f==='ryzyko pump'||f==='wysoki short')?'red':((f==='poza listą skanera'||f==='★ / pozycja')?'blue':'')}">${esc(f)}</span>`;
 
 function sectorName(etf){
@@ -482,13 +508,14 @@ function filtered(){
   if(!DATA) return [];
   const q = $('#q').value.trim().toLowerCase();
   const minS = +$('#minScore').value, minV = +$('#minVol').value, sec = $('#fSector').value;
-  const onlySocial = $('#onlySocial').checked, hideFlag = $('#hideFlag').checked, onlyWatch = $('#onlyWatch').checked, onlyRS = $('#onlyRS').checked;
+  const onlySocial = $('#onlySocial').checked, hideFlag = $('#hideFlag').checked, onlyWatch = $('#onlyWatch').checked, onlyRS = $('#onlyRS').checked, onlyMF = $('#onlyMF').checked;
   let rows = DATA.results.filter(r => {
     if(q && !(r.ticker.toLowerCase().includes(q) || (r.name||'').toLowerCase().includes(q))) return false;
     if(r.score < minS) return false;
     if((r.vol_ratio_3d ?? 0) < minV) return false;
     if(sec && r.sector_etf !== sec) return false;
     if(onlyRS && (r.rs_rank ?? 0) < 70) return false;
+    if(onlyMF && !isMF(r)) return false;
     if(onlySocial && r.scores.social == null) return false;
     if(hideFlag && (r.flags.includes('ryzyko pump') || r.flags.includes('rozciągnięta'))) return false;
     if(onlyWatch && !isMine(r.ticker)) return false;
@@ -512,7 +539,7 @@ function render(){
       return; }
     if(REMOTE){ area.innerHTML = `<div class="drop empty"><b>Ładuję dane z bazy…</b><br>Jeśli to trwa długo: baza jest pusta (uruchom skaner w GitHub: Actions → Run workflow) albo adres bazy jest błędny.</div>`; return; }
     if(LIVE){ area.innerHTML = `<div class="drop empty"><b>Trwa pierwsze skanowanie rynku…</b><br>To potrwa od kilku do kilkunastu minut (pobieranie notowań tysięcy spółek). Strona sama się odświeży, gdy wyniki będą gotowe.</div>`; return; }
-    area.innerHTML = `<div class="drop empty"><b>Brak danych.</b><br>Uruchom skaner (<code>python swing_scanner_v6.py</code>), a raport pojawi się w <code>swing_out/swing_report.html</code>,<br>albo wczytaj plik <code>results.json</code> przyciskiem u góry (można też przeciągnąć go na tę stronę).</div>`;
+    area.innerHTML = `<div class="drop empty"><b>Brak danych.</b><br>Uruchom skaner (<code>python swing_scanner_v9.py</code>), a raport pojawi się w <code>swing_out/swing_report.html</code>,<br>albo wczytaj plik <code>results.json</code> przyciskiem u góry (można też przeciągnąć go na tę stronę).</div>`;
     return;
   }
   const rows = filtered();
@@ -524,13 +551,14 @@ function render(){
     ['Widoczne po filtrach', rows.length],
     ['≥3 filary „na plus"', hot],
     ['Silne social (≥0.5)', soc],
+    ['Mój filtr', all.filter(isMF).length],
     ['Silni (RS ≥ 80)', all.filter(r => (r.rs_rank ?? 0) >= 80).length],
     ['Z flagą ryzyka', all.filter(r=>r.flags.includes('ryzyko pump')||r.flags.includes('rozciągnięta')).length],
   ].map(([k,v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
 
   const head = COLS.map(c => `<th class="${c.l?'l':''}" data-tbl="scan" data-k="${c.k}">${c.t}${sort.key===c.k?`<span class="arr">${sort.dir<0?'▼':'▲'}</span>`:''}</th>`).join('');
   const body = rows.map(r => {
-    const flags = r.flags.map(flagHtml).join('');
+    const flags = (isMF(r) ? '<span class="flag blue">Mój filtr</span>' : '') + r.flags.map(flagHtml).join('');
     const dots = '●'.repeat(r.days_vol_up) + `<span>${'●'.repeat(5-r.days_vol_up)}</span>`;
     const reddit = r.reddit_mentions == null ? '<span class="mut">–</span>'
       : `${r.reddit_mentions} <span class="${(r.reddit_growth||0)>=1.5?'pos':'mut'}">×${num(r.reddit_growth,1)}</span>`;
@@ -543,7 +571,9 @@ function render(){
       <td class="l"><span class="tk">${esc(r.ticker)}</span><span class="nm">${esc(r.name)}${r.sector?` · ${esc(r.sector)}`:''}</span></td>
       <td><b>${num(r.score,1)}</b><span class="scorebar"><i style="width:${r.score}%"></i></span></td>
       <td>${r.pillars}/4</td><td>${rs}</td>
-      <td>${num(r.price)}</td>
+      <td>${num(curPrice(r))}${liveOk(r) ? '<span class="livedot" title="na żywo">●</span>' : ''}</td>
+      <td class="${liveOk(r) ? cls(r.live.chg) : ''}">${liveOk(r) ? '<b>' + pct(r.live.chg) + '</b>' : '<span class="mut">–</span>'}</td>
+      <td>${liveOk(r) && r.live.rvol != null ? `<b class="${r.live.rvol >= 1.5 ? 'pos' : ''}">${num(r.live.rvol, 1)}×</b>` : '<span class="mut">–</span>'}</td>
       <td class="${cls(r.ret_1d)}">${pct(r.ret_1d)}</td>
       <td class="${cls(r.ret_5d)}">${pct(r.ret_5d)}</td>
       <td><b>${num(r.vol_ratio_3d,1)}×</b></td>
@@ -556,13 +586,13 @@ function render(){
       <td>${spark(r.spark_close)}</td></tr>`;
   }).join('');
   const mcards = rows.map(r => {
-    const flags = r.flags.map(flagHtml).join('');
+    const flags = (isMF(r) ? '<span class="flag blue">Mój filtr</span>' : '') + r.flags.map(flagHtml).join('');
     const soc = [r.reddit_mentions!=null?`Reddit ${r.reddit_mentions} <span class="${(r.reddit_growth||0)>=1.5?'pos':''}">×${num(r.reddit_growth,1)}</span>`:null,
                  r.st_msgs_day!=null?`ST ${Math.round(r.st_msgs_day)}/d${r.st_trending?' 🔥':''}`:null,
                  r.news_3d!=null?`${r.news_3d} news`:null].filter(Boolean).join(' · ');
     return `<div class="mcard" data-t="${esc(r.ticker)}">
       <div class="mtop"><span class="star ${isMine(r.ticker)?'on':''}" data-star="${esc(r.ticker)}">★</span><span class="tk">${esc(r.ticker)}</span><span class="nm2">${esc(r.name)}${r.sector?` · ${esc(r.sector)}`:''}</span><span class="msc"><b>${num(r.score,1)}</b></span></div>
-      <div class="mrow"><span>${num(r.price)}</span><span class="${cls(r.ret_1d)}">1d ${pct(r.ret_1d)}</span><span class="${cls(r.ret_5d)}">5d ${pct(r.ret_5d)}</span><span>Wol <b>${num(r.vol_ratio_3d,1)}×</b></span><span class="${r.rsi>75?'neg':''}">RSI ${num(r.rsi,0)}</span>${r.rs_rank!=null?`<span class="${r.rs_rank>=80?'pos':(r.rs_rank<30?'neg':'')}">RS ${r.rs_rank}</span>`:''}</div>
+      <div class="mrow"><span>${num(curPrice(r))}${liveOk(r) ? '<span class="livedot">●</span>' : ''}</span>${liveOk(r) ? `<span class="${cls(r.live.chg)}">dziś <b>${pct(r.live.chg)}</b></span>${r.live.rvol != null ? `<span>wol. dziś <b class="${r.live.rvol >= 1.5 ? 'pos' : ''}">${num(r.live.rvol, 1)}×</b></span>` : ''}` : ''}<span class="${cls(r.ret_1d)}">1d ${pct(r.ret_1d)}</span><span class="${cls(r.ret_5d)}">5d ${pct(r.ret_5d)}</span><span>Wol <b>${num(r.vol_ratio_3d,1)}×</b></span><span class="${r.rsi>75?'neg':''}">RSI ${num(r.rsi,0)}</span>${r.rs_rank!=null?`<span class="${r.rs_rank>=80?'pos':(r.rs_rank<30?'neg':'')}">RS ${r.rs_rank}</span>`:''}</div>
       <div class="mrow mut"><span>${soc || 'brak danych social'}</span></div>
       ${flags ? `<div class="mflags">${flags}</div>` : ''}</div>`;
   }).join('');
@@ -591,13 +621,19 @@ function openDetail(t){
   const sc = r.scores;
   $('#detail').innerHTML = `
     <button class="x" data-close="detail">×</button>
-    <h2>${esc(r.ticker)} <span style="font-size:15px;font-family:system-ui" class="${cls(r.ret_1d)}">${num(r.price)} (${pct(r.ret_1d)})</span></h2>
+    <h2>${esc(r.ticker)} ${liveOk(r) ? `<span style="font-size:15px;font-family:system-ui" class="${cls(r.live.chg)}">${num(r.live.p)} (${pct(r.live.chg)} dziś)</span>` : `<span style="font-size:15px;font-family:system-ui" class="${cls(r.ret_1d)}">${num(r.price)} (${pct(r.ret_1d)})</span>`}</h2>
     <div class="sub">${esc(r.name)} · Score <b style="color:var(--text)">${num(r.score,1)}</b> · filary ${r.pillars}/4</div>
     ${r.flags.length ? `<div>${r.flags.map(flagHtml).join('')}</div>` : ''}
     <div class="dbtns"><button data-star="${esc(r.ticker)}" id="dStar">${isW(r.ticker)?'★ Obserwujesz':'☆ Obserwuj'}</button></div>
+    ${liveOk(r) ? `<div class="sec"><h3>Bieżąca sesja <span class="livedot">●</span> <span class="mut" style="font-weight:400">dane z ${liveTime(r)}</span></h3><div class="kv">
+      <div><span>Cena:</span> <b>${num(r.live.p)}</b></div><div><span>Zmiana dziś:</span> <b class="${cls(r.live.chg)}">${pct(r.live.chg)}</b></div>
+      <div><span>Wczorajsze zamknięcie:</span> ${num(r.live.prev)}</div><div><span>Zakres dziś:</span> ${num(r.live.lo)}–${num(r.live.hi)}</div>
+      <div><span>Wolumen dziś:</span> ${Number(r.live.vol || 0).toLocaleString('pl-PL')}</div><div><span>Wolumen względny dziś:</span> ${r.live.rvol != null ? num(r.live.rvol, 2) + '×' : '–'}</div></div>
+      <div class="note">Score i sygnały liczone są z pełnych sesji dziennych. Ceny z Yahoo mogą mieć do 15 minut opóźnienia.</div></div>` : ''}
     <div class="sec"><h3>Cena – 30 dni</h3>${spark(r.spark_close, 420, 80)}</div>
     <div class="sec"><h3>Wolumen – 30 dni (niebieskie = ostatnie 5 dni, linia = średnia bazowa)</h3>${volBars(r.spark_vol)}</div>
     <div class="sec"><h3>Filary scoringu</h3>${P('Wolumen',sc.vol)}${P('Trend',sc.trend)}${P('Social',sc.social)}${P('Media',sc.media)}</div>
+    ${mfSec(r)}
     <div class="sec"><h3>Siła względna i sektor</h3><div class="kv">
       <div><span>RS (percentyl rynku):</span> ${r.rs_rank!=null?`<b class="${r.rs_rank>=80?'pos':(r.rs_rank<30?'neg':'')}">${r.rs_rank}</b>/99`:'–'}</div>
       <div><span>vs S&amp;P 500, 20d / 60d:</span> ${spct(r.rs20)} / ${spct(r.rs60)}</div>
@@ -657,21 +693,26 @@ function download(name, text){
   a.href = URL.createObjectURL(new Blob([text], {type:'text/csv'})); a.download = name; a.click();
 }
 
-// ===================== zakładka PREMARKET =====================
+// ===================== zakładka POZA SESJĄ (after-hours, noc, premarket) =====================
 let pmSort = { key: 'pm_score', dir: -1 }, pmTs = null;
 const PMCOLS = [
   { k:'star', t:'', nosort:true, get:r=>0 },
   { k:'ticker', t:'Spółka', l:true, get:r=>r.ticker },
-  { k:'gap', t:'Gap', get:r=>r.gap },
-  { k:'pm_price', t:'Cena pm', get:r=>r.pm_price },
+  { k:'gap', t:'Zmiana', get:r=>r.gap },
+  { k:'pm_price', t:'Cena', get:r=>r.pm_price },
   { k:'prev_close', t:'Zamknięcie', get:r=>r.prev_close },
-  { k:'pm_vol_ratio', t:'Wol. pm (% normy)', get:r=>r.pm_vol_ratio },
-  { k:'pm_dollar', t:'Obrót pm', get:r=>r.pm_dollar },
+  { k:'ses', t:'Po sesji · noc · pre', nosort:true, get:r=>0 },
+  { k:'pm_vol_ratio', t:'Wol. (% normy)', get:r=>r.pm_vol_ratio },
+  { k:'pm_dollar', t:'Obrót', get:r=>r.pm_dollar },
+  { k:'last_ts', t:'Ost. transakcja', get:r=>r.last_ts },
   { k:'base_score', t:'Score', get:r=>r.base_score ?? -1 },
-  { k:'pm_score', t:'PM score', get:r=>r.pm_score },
+  { k:'pm_score', t:'Wynik', get:r=>r.pm_score },
   { k:'flags', t:'Flagi', l:true, get:r=>r.flags.length },
 ];
-const pmFresh = () => !!PM && PM.date === todayET();
+const pmFresh = () => !!PM && (PM.generated_ts ? (Date.now() / 1000 - PM.generated_ts) < 90 * 60 : PM.date === todayET());
+const lt = ts => ts ? new Date(ts * 1000).toLocaleString('pl-PL', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'}) : '';
+const SESPL = {night: 'sesja nocna', pre: 'premarket', after: 'po sesji', regular: 'sesja główna', closed: 'przerwa'};
+const sesCell = r => ['after', 'night', 'pre'].map(k => r.ses[k] ? `<span class="${cls(r.ses[k].chg)}">${spct(r.ses[k].chg)}</span>` : '<span class="mut">·</span>').join(' <span class="mut">→</span> ');
 
 function pmFiltered(){
   if(!PM) return [];
@@ -683,7 +724,7 @@ function pmFiltered(){
     if(up && (r.gap || 0) <= 0) return false;
     return true;
   });
-  const col = PMCOLS.find(c => c.k === pmSort.key) || PMCOLS[8];
+  const col = PMCOLS.find(c => c.k === pmSort.key) || PMCOLS.find(c => c.k === 'pm_score');
   rows.sort((a, b) => {
     const x = col.get(a), y = col.get(b);
     if(typeof x === 'string') return pmSort.dir * x.localeCompare(y);
@@ -695,25 +736,28 @@ function renderPM(){
   const intro = $('#pmIntro'), area = $('#pmArea');
   $('#pmGapV').textContent = (+$('#pmGap').value) + '%';
   if(!PM){
-    intro.innerHTML = 'Premarket to czas przed otwarciem sesji USA (04:00–09:30 w Nowym Jorku, czyli 09:00–14:30 w Polsce i Wielkiej Brytanii). Tu zobaczysz, kto ma duży gap i nietypowy wolumen jeszcze przed dzwonkiem.';
-    area.innerHTML = `<div class="drop empty">${DB ? 'Brak danych premarketu. Pojawią się po pierwszym uruchomieniu trybu <b>premarket</b> (GitHub → Actions → Run workflow → premarket) albo rano, przed sesją, gdy ruszy harmonogram.' : 'Premarket działa w trybie chmurowym (GitHub + Firebase).'}</div>`;
+    intro.innerHTML = 'Ruch poza sesją główną: po sesji (after-hours), w sesji nocnej i w premarkecie. Giełdy USA handlują teraz 23 godziny na dobę, a skaner sprawdza to co 30 minut.';
+    area.innerHTML = `<div class="drop empty">${DB ? 'Brak danych. Pojawią się po pierwszym automatycznym skanie poza sesją albo po ręcznym uruchomieniu (GitHub → Actions → Run workflow → <b>ext</b>).' : 'Ta zakładka działa w trybie chmurowym (GitHub + Firebase).'}</div>`;
     return;
   }
-  intro.innerHTML = `Skan premarketu: <b>${esc(PM.et_time)} ET</b> (${ago(PM.generated_ts)}) · sprawdzono ${PM.universe} spółek, ruch przed sesją miało ${PM.with_premarket}. `
-    + (pmFresh() ? '' : `<span class="warnc">To dane z ${esc(PM.date)}. Dzisiejszy premarket nie został jeszcze zeskanowany.</span> `)
-    + `<br><span class="mut">Gap = cena przedsesyjna względem wczorajszego zamknięcia. „Wol. pm" = wolumen przed otwarciem jako % normalnego, całego dnia. Dane przedsesyjne są rzadkie i szumne: to filtr, który mówi, na jaki wykres spojrzeć, a nie sygnał do wejścia.</span>`;
+  const sp = PM.session_pl || SESPL[PM.session] || 'premarket';
+  intro.innerHTML = `Skan: <b>${esc(sp)}</b>, ${esc(lt(PM.generated_ts))} (${ago(PM.generated_ts)}) · sprawdzono ${PM.universe} spółek, ruch poza sesją miało ${PM.with_premarket}. `
+    + (pmFresh() ? '' : `<span class="warnc">Dane mają ponad 1,5 godziny. W czasie sesji głównej i przerwy ta zakładka pokazuje ostatni stan sprzed otwarcia.</span> `)
+    + (PM.sources && PM.sources.yahoo_noc && /brak/.test(PM.sources.yahoo_noc) ? `<span class="warnc">Yahoo nie podało danych z sesji nocnej.</span> ` : '')
+    + `<br><span class="mut">Zmiana = ostatnia cena względem zamknięcia ostatniej sesji głównej. Kolumna „Po sesji · noc · pre" pokazuje, gdzie była cena na koniec każdej części (też względem zamknięcia). „Wol." = wolumen poza sesją jako % normalnego, całego dnia. Handel poza sesją jest cienki: to filtr, który mówi, na jaki wykres spojrzeć, a nie sygnał do wejścia. Godziny (czas UK, zimą): po sesji 21:00–01:00, noc 02:00–09:00, premarket 09:00–14:30.</span>`;
   const rows = pmFiltered();
   const head = PMCOLS.map(c => `<th class="${c.l ? 'l' : ''} ${c.nosort ? 'ns' : ''}" data-tbl="pm" data-k="${c.k}">${c.t}${pmSort.key === c.k ? `<span class="arr">${pmSort.dir < 0 ? '▼' : '▲'}</span>` : ''}</th>`).join('');
   const body = rows.map(r => `<tr class="rw" data-pm="${esc(r.ticker)}">
       <td><span class="star ${isMine(r.ticker) ? 'on' : ''}" data-star="${esc(r.ticker)}">★</span></td>
       <td class="l"><span class="tk">${esc(r.ticker)}</span><span class="nm">${esc(r.name)}</span></td>
       <td class="${cls(r.gap)}"><b>${spct(r.gap)}</b></td><td>${num(r.pm_price)}</td><td>${num(r.prev_close)}</td>
-      <td>${pct(r.pm_vol_ratio, 0)}</td><td>${money(r.pm_dollar)}</td>
+      <td style="white-space:nowrap">${sesCell(r)}</td><td>${pct(r.pm_vol_ratio, 0)}</td><td>${money(r.pm_dollar)}</td><td class="mut">${esc(lt(r.last_ts))}</td>
       <td>${r.base_score != null ? num(r.base_score, 0) : '<span class="mut">–</span>'}</td><td><b>${num(r.pm_score, 0)}</b></td>
       <td class="l">${r.flags.map(flagHtml).join('')}</td></tr>`).join('');
   const mcards = rows.map(r => `<div class="mcard" data-pm="${esc(r.ticker)}">
       <div class="mtop"><span class="star ${isMine(r.ticker) ? 'on' : ''}" data-star="${esc(r.ticker)}">★</span><span class="tk">${esc(r.ticker)}</span><span class="nm2">${esc(r.name)}</span><span class="msc ${cls(r.gap)}"><b>${spct(r.gap)}</b></span></div>
-      <div class="mrow"><span>${num(r.pm_price)} <span class="mut">(zamk. ${num(r.prev_close)})</span></span><span>Wol. pm <b>${pct(r.pm_vol_ratio, 0)}</b></span><span>${money(r.pm_dollar)} $</span>${r.base_score != null ? `<span>Score ${num(r.base_score, 0)}</span>` : ''}</div>
+      <div class="mrow"><span>${num(r.pm_price)} <span class="mut">(zamk. ${num(r.prev_close)})</span></span><span>Wol. <b>${pct(r.pm_vol_ratio, 0)}</b></span><span>${money(r.pm_dollar)} $</span>${r.base_score != null ? `<span>Score ${num(r.base_score, 0)}</span>` : ''}</div>
+      <div class="mrow"><span class="mut">po sesji · noc · pre:</span><span>${sesCell(r)}</span>${r.last_ts ? `<span class="mut">ost. transakcja ${esc(lt(r.last_ts))}</span>` : ''}</div>
       ${r.flags.length ? `<div class="mflags">${r.flags.map(flagHtml).join('')}</div>` : ''}</div>`).join('');
   area.innerHTML = `<div class="mcards">${mcards || '<div class="empty">Brak spółek spełniających filtry.</div>'}</div>
     <div class="tablewrap tw-cards"><table class="narrow"><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${PMCOLS.length}" class="empty">Brak spółek spełniających filtry.</td></tr>`}</tbody></table></div>`;
@@ -723,18 +767,20 @@ function openPmDetail(t){
   const base = DATA && DATA.results.find(x => x.ticker === t);
   $('#detail').innerHTML = `<button class="x" data-close="detail">×</button>
     <h2>${esc(r.ticker)} <span style="font-size:15px;font-family:system-ui" class="${cls(r.gap)}">${num(r.pm_price)} (${spct(r.gap)})</span></h2>
-    <div class="sub">${esc(r.name)} · premarket ${esc(PM.et_time)} ET</div>
+    <div class="sub">${esc(r.name)} · ${esc(PM.session_pl || 'poza sesją')} · skan ${esc(lt(PM.generated_ts))}</div>
     ${r.flags.length ? `<div>${r.flags.map(flagHtml).join('')}</div>` : ''}
     <div class="dbtns"><button data-star="${esc(r.ticker)}">${isW(r.ticker) ? '★ Obserwujesz' : '☆ Obserwuj'}</button>${base ? `<button data-open="${esc(r.ticker)}">Pełna karta skanera →</button>` : ''}</div>
-    <div class="sec"><h3>Ruch przed otwarciem</h3><div class="kv">
-      <div><span>Zamknięcie:</span> ${num(r.prev_close)}</div><div><span>Cena premarket:</span> ${num(r.pm_price)}</div>
-      <div><span>Gap:</span> <b class="${cls(r.gap)}">${spct(r.gap)}</b></div><div><span>Zakres pm:</span> ${num(r.pm_low)}–${num(r.pm_high)}</div>
-      <div><span>Wolumen pm:</span> ${Number(r.pm_vol).toLocaleString('pl-PL')}</div><div><span>% normalnego dnia:</span> ${pct(r.pm_vol_ratio, 1)}</div>
-      <div><span>Obrót pm:</span> ${usd(r.pm_dollar)}</div><div><span>Świec 5-min:</span> ${r.bars}</div>
+    <div class="sec"><h3>Ruch od zamknięcia sesji ${esc(r.ref_date || '')}</h3><div class="kv">
+      <div><span>Zamknięcie:</span> ${num(r.prev_close)}</div><div><span>Ostatnia cena:</span> ${num(r.pm_price)} <span class="mut">(${esc(lt(r.last_ts))} u Ciebie)</span></div>
+      <div><span>Zmiana:</span> <b class="${cls(r.gap)}">${spct(r.gap)}</b></div><div><span>Zakres poza sesją:</span> ${num(r.pm_low)}–${num(r.pm_high)}</div>
+      <div><span>Wolumen poza sesją:</span> ${Number(r.pm_vol).toLocaleString('pl-PL')}</div><div><span>% normalnego dnia:</span> ${pct(r.pm_vol_ratio, 1)}</div>
+      <div><span>Obrót:</span> ${usd(r.pm_dollar)}</div><div><span>Świec 5-min:</span> ${r.bars}</div></div></div>
+    <div class="sec"><h3>Po kolei</h3><div class="kv">
+      ${[['after', 'Po sesji'], ['night', 'Sesja nocna'], ['pre', 'Premarket']].map(([k, l]) => `<div><span>${l}:</span> ${r.ses[k] ? `<b class="${cls(r.ses[k].chg)}">${spct(r.ses[k].chg)}</b> · cena ${num(r.ses[k].p)} · wol. ${pct(r.ses[k].vr, 1)} normy` : '<span class="mut">brak transakcji</span>'}</div>`).join('')}
       <div><span>Score skanera:</span> ${r.base_score != null ? num(r.base_score, 1) : '–'}</div><div><span>Wol. 3d (skaner):</span> ${r.vol_ratio_3d != null ? num(r.vol_ratio_3d, 1) + '×' : '–'}</div></div></div>
     <div class="sec"><h3>Sygnały</h3>${r.signals.length ? `<ul class="sig">${r.signals.map(s => `<li>${esc(s)}</li>`).join('')}</ul>` : '<span class="mut">Brak wyraźnych sygnałów.</span>'}</div>
     ${r.headlines.length ? `<div class="sec"><h3>Nagłówki, które mogą tłumaczyć ruch</h3><ul class="sig">${r.headlines.map(s => `<li>${esc(s)}</li>`).join('')}</ul></div>` : ''}
-    <div class="note">Przed otwarciem rynek jest cienki: spready są szerokie, a cena często zmienia się po pierwszych minutach sesji. Zaplanuj wejście i stop zanim zaczniesz działać.</div>`;
+    <div class="note">Poza sesją główną rynek jest cienki: spready są szerokie, w nocy przyjmowane są tylko zlecenia z limitem ceny, a cena często zmienia się po pierwszych minutach sesji. Zaplanuj wejście i stop zanim zaczniesz działać.</div>`;
   $('#detail').classList.add('open');
 }
 let pmBusy = false;
@@ -781,7 +827,7 @@ function btTable(rows, base, withEdge){
 function renderBT(){
   const area = $('#btArea');
   if(!BT || (!BT.hist && !BT.live)){
-    area.innerHTML = `<div class="intro" style="padding-left:0">Backtest sprawdza, czy sygnały skanera w ogóle miały przewagę. Pojawi się po pierwszym pełnym skanie w wersji v6 (GitHub → Actions → Run workflow → <b>full</b>).</div><div class="drop empty">Brak danych backtestu.</div>`;
+    area.innerHTML = `<div class="intro" style="padding-left:0">Backtest sprawdza, czy sygnały skanera w ogóle miały przewagę. Pojawi się po pierwszym pełnym skanie (od wersji v6) (GitHub → Actions → Run workflow → <b>full</b>).</div><div class="drop empty">Brak danych backtestu.</div>`;
     return;
   }
   const H = BT.hist, L = BT.live;
@@ -815,9 +861,10 @@ function renderBT(){
 // ===================== zakładka DZIENNIK =====================
 let jPrefill = null;
 function lastPrice(t){
-  const pmr = PM && pmFresh() && PM.results.find(r => r.ticker === t);
-  if(pmr) return {p: pmr.pm_price, src: 'premarket'};
   const r = DATA && DATA.results.find(x => x.ticker === t);
+  if(r && liveOk(r)) return {p: r.live.p, src: 'na żywo'};
+  const pmr = PM && pmFresh() && PM.results.find(x => x.ticker === t);
+  if(pmr) return {p: pmr.pm_price, src: 'poza sesją'};
   return r ? {p: r.price, src: 'zamknięcie'} : null;
 }
 function tradeCalc(tr, price){
@@ -872,7 +919,7 @@ function renderJournal(){
         <button id="jAdd" class="pri" type="button">Dodaj</button>
       </div><div class="note" id="jErr" style="color:var(--bad)"></div></div>
     <div class="box"><h3>Otwarte pozycje <span class="mut" style="font-weight:400;font-size:13px">· łączne ryzyko do stopów: ${usd(openRisk)}</span></h3>
-      ${opens.length ? `<div class="tablewrap"><table class="narrow" style="min-width:1000px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Kierunek</th><th class="ns">Wejście</th><th class="ns">Cena teraz</th><th class="ns">Zysk/strata</th><th class="ns">%</th><th class="ns">R</th><th class="ns">Stop</th><th class="ns">Cel</th><th class="ns">Akcji</th><th class="ns">Ryzyko</th><th class="ns">Czas</th><th class="l ns"></th></tr></thead><tbody>${openRows}</tbody></table></div><div class="note">„Cena teraz" to ostatnia znana cena ze skanera (zamknięcie sesji albo premarket), nie notowanie na żywo.</div>` : '<div class="empty" style="padding:20px">Brak otwartych pozycji.</div>'}</div>
+      ${opens.length ? `<div class="tablewrap"><table class="narrow" style="min-width:1000px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Kierunek</th><th class="ns">Wejście</th><th class="ns">Cena teraz</th><th class="ns">Zysk/strata</th><th class="ns">%</th><th class="ns">R</th><th class="ns">Stop</th><th class="ns">Cel</th><th class="ns">Akcji</th><th class="ns">Ryzyko</th><th class="ns">Czas</th><th class="l ns"></th></tr></thead><tbody>${openRows}</tbody></table></div><div class="note">„Cena teraz" to ostatnia znana cena ze skanera (zamknięcie sesji albo handel poza sesją), nie notowanie na żywo.</div>` : '<div class="empty" style="padding:20px">Brak otwartych pozycji.</div>'}</div>
     <div class="box"><h3>Zamknięte transakcje</h3>
       ${closed.length ? `<div class="tablewrap"><table class="narrow" style="min-width:900px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Kierunek</th><th class="ns">Wejście</th><th class="ns">Wyjście</th><th class="ns">Wynik</th><th class="ns">%</th><th class="ns">R</th><th class="ns">Okres</th><th class="l ns">Notatka</th><th class="l ns"></th></tr></thead><tbody>${closedRows}</tbody></table></div>
       <div class="dbtns"><button id="jCsv" type="button">Eksport CSV</button></div>` : '<div class="empty" style="padding:20px">Brak zamkniętych transakcji.</div>'}</div>`;
@@ -947,7 +994,7 @@ function renderRules(){
     ${sec('5. Swing i media społecznościowe', [
       'Szum w sieci często jest spóźniony: gdy temat trafia na Reddit i StockTwits, cena bywa już daleko. Sprawdzaj, czy skaner nie świeci flagą „rozciągnięta" albo „ryzyko pump".',
       'Małe, mało płynne spółki mają szerokie spready i łatwo je „pompować". Mniejszy obrót = mniejsza pozycja albo rezygnacja.',
-      'Premarket jest cienki: ceny skaczą, a wolumen bywa niewielki. Ruch przed sesją to powód, by obejrzeć wykres i zaplanować wejście, a nie by klikać pierwszego dnia bez planu.',
+      'Handel poza sesją główną (po sesji, w nocy, w premarkecie) jest cienki: ceny skaczą, a wolumen bywa niewielki. Ruch poza sesją to powód, by obejrzeć wykres i zaplanować wejście, a nie by klikać bez planu.',
       'Backtest w tej aplikacji pokazuje, które sygnały miały przewagę w danych. Jeśli jakiś warunek nie wyprzedza ceny, nie opieraj na nim decyzji.'])}
     ${sec('6. Podejście „Żółwi" (trend following) w skrócie', [
       'To eksperyment z lat 80. XX wieku: grupę początkujących nauczono jednego, jasnego systemu podążania za trendem, a o sukcesie zdecydowała dyscyplina, nie intuicja. Opisuje go m.in. książka „Droga żółwia" Curtisa Faitha. Poniżej tylko ogólna idea, własnymi słowami.',
@@ -1004,7 +1051,9 @@ document.addEventListener('change', e => {
   const c = e.target.closest('input[data-chk]');
   if(c){ const s = chkState(); s[c.dataset.chk] = c.checked; try { localStorage.setItem('swing_chk', JSON.stringify(s)); } catch(err) {} }
 });
-['q','minScore','minVol','onlySocial','hideFlag','onlyWatch','onlyRS','fSector'].forEach(id => $('#'+id).addEventListener('input', () => {
+try { $('#onlyMF').checked = localStorage.getItem('swing_mf') === '1'; } catch(e) {}
+$('#onlyMF').addEventListener('change', () => { try { localStorage.setItem('swing_mf', $('#onlyMF').checked ? '1' : '0'); } catch(e) {} });
+['q','minScore','minVol','onlySocial','hideFlag','onlyWatch','onlyRS','onlyMF','fSector'].forEach(id => $('#'+id).addEventListener('input', () => {
   $('#minScoreV').textContent = $('#minScore').value; $('#minVolV').textContent = (+$('#minVol').value).toFixed(1)+'×'; render();
 }));
 ['pmGap','pmMine','pmHideSmall','pmUp'].forEach(id => $('#'+id).addEventListener('input', renderPM));
@@ -1077,11 +1126,13 @@ async function remotePoll(force){
     const meta = await (await fetch(`${DB}/swing/meta.json`, {cache:'no-store'})).json();
     if(!meta){ msg.className = 'neg'; msg.textContent = 'Baza jest pusta – uruchom skaner w GitHub (Actions → Run workflow).'; return; }
     msg.className = 'mut';
-    msg.textContent = `Dane: ${ago(meta.generated_ts)} · ostatnia kompletna sesja: ${meta.last_bar || '?'}${meta.scan_mode ? ' · skan ' + (meta.scan_mode === 'quick' ? 'szybki' : 'pełny') : ''}`;
-    if(force || meta.generated_ts !== remoteTs){
+    const lvAge = meta.live_ts && (Date.now() / 1000 - meta.live_ts) < 6 * 3600;
+    msg.textContent = `Skan: ${ago(meta.generated_ts)}${lvAge ? ' · ceny na żywo: ' + ago(meta.live_ts) : ''} · ostatnia kompletna sesja: ${meta.last_bar || '?'}${meta.scan_mode ? ' · skan ' + (meta.scan_mode === 'quick' ? 'szybki' : 'pełny') : ''}`;
+    const key = meta.generated_ts + '|' + (meta.live_ts || '');
+    if(force || key !== remoteTs){
       const d = normalize(await (await fetch(`${DB}/swing/latest.json`, {cache:'no-store'})).json());
       if(d && d.results){
-        remoteTs = meta.generated_ts;
+        remoteTs = key;
         try{ localStorage.setItem('swing_cache', JSON.stringify(d)); }catch(e){}
         const keep = selected; DATA = d; init(); if(keep && DATA.results.find(r => r.ticker === keep)) openDetail(keep);
       }
@@ -1097,11 +1148,11 @@ if(REMOTE){
   $('#liveBox').style.display = 'flex';
   $('#btnRefresh').textContent = '↻ Sprawdź teraz';
   $('#btnRefresh').onclick = () => { remotePoll(true); pmPoll(true); syncNow(); };
-  $('#liveNote').textContent = 'Dane odświeża skaner w chmurze co ok. 30 min w czasie sesji USA';
-  remotePoll(true); setInterval(() => remotePoll(false), 60000);
+  $('#liveNote').textContent = 'W czasie sesji USA ceny odświeżają się co ok. 5 min, pełne przeliczenie co 30 min, poza sesją co 15 min';
+  remotePoll(true); setInterval(() => remotePoll(false), 30000);
   document.addEventListener('visibilitychange', () => { if(!document.hidden){ remotePoll(false); pmPoll(false); syncNow(); } });
 }
-if(DB && !LIVE){ pmPoll(true); setInterval(() => pmPoll(false), 60000); syncNow(); setInterval(syncNow, 60000); }
+if(DB && !LIVE){ pmPoll(true); setInterval(() => pmPoll(false), 30000); syncNow(); setInterval(syncNow, 60000); }
 if('serviceWorker' in navigator && location.protocol.startsWith('http') && !LIVE){ navigator.serviceWorker.register('sw.js').catch(() => {}); }
 
 { const h = location.hash.slice(1); if(['pm', 'bt', 'j', 'rules'].includes(h)) tab = h; }
