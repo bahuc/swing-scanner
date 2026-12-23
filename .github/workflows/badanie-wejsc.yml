@@ -1,0 +1,18 @@
+name: Test Telegrama (jednorazowy)
+on:
+  push:
+    branches: [claude/vigilant-ride-irsx6f]
+    paths: ["badania/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -u badania/tg.py
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          MA_SYNC: ${{ secrets.SYNC_CODE != '' }}
+          MA_CHAT: ${{ secrets.TELEGRAM_CHAT_ID != '' }}
