@@ -1026,7 +1026,7 @@ function lesSec(r){          // karta spółki: jak kończyły się podobne sytu
   const L = DATA && DATA.lessons, k = lesKind(moment(r)); if(!L || !k || !L.base[k]) return '';
   const b = L.base[k], hit = arr(r.lf).filter(f => (L[k] || {})[f]).map(f => L[k][f]);
   return `<div class="les"><b>Podobne sytuacje w latach 2021–2026</b>
-    <div>${LK[k]}: ${b[4].toLocaleString('pl-PL')} przypadków. Zysk 2N przed stopem 2N: <b>${rng2(b[0], b[1], x => Math.round(x) + '%')}</b>. Wobec rynku po 10 sesjach: <b class="${cls(b[2] + b[3])}">${rng2(b[2], b[3], x => spct(x / 100))}</b>.</div>
+    <div>${LK[k]}: ${b[4].toLocaleString('pl-PL')} przypadków. Zysk 2N przed stopem 2N: <b>${rng2(b[0], b[1], x => Math.round(x) + '%')}</b>. Wobec rynku po 10 sesjach: <b class="${Math.abs(b[2] + b[3]) < .2 ? '' : cls(b[2] + b[3])}">${rng2(b[2], b[3], x => spct(x / 100))}</b>.</div>
     ${hit.map(([g, t, a, c]) => `<div class="${g > 0 ? 'pos' : 'neg'}">${g > 0 ? '✔ na plus' : '✖ na minus'}: ${esc(t)} <span class="mut">(${rng2(a, c, x => spct(x / 100))} wobec rynku)</span></div>`).join('') || '<div class="mut">Ta spółka nie ma żadnej z cech, które w badaniu wyraźnie pomagały albo szkodziły.</div>'}
     <div class="note">Dwie liczby to dwa okresy: do 06.2024 i od 07.2024. To średnie z przeszłości, pojedyncza spółka może zachować się zupełnie inaczej.</div></div>`;
 }
@@ -1084,7 +1084,7 @@ function sgDetail(e){
     <div style="margin:6px 0"><span class="flag ${SK[e.k][0]}">${SK[e.k][1]}</span> <span class="flag ${s[0]}">${s[1]}</span></div>
     <div class="kv"><div><span>Wysłano:</span> ${sgWhen(e)}</div><div><span>Cena sygnału:</span> <b>${num(e.p, e.p < 1 ? 4 : 2)}</b>${e.a ? ' (przybliżona)' : ''}</div>
       <div><span>${e.end ? 'Na koniec' : 'Teraz'}:</span> <b>${num(x.p, x.p < 1 ? 4 : 2)}</b> <b class="${cls(x.r)}">${spct(x.r)}</b></div><div><span>Stop loss (2N):</span> ${e.stop ? num(e.stop, e.p < 1 ? 4 : 2) : '–'}</div>
-      <div><span>Najwyżej / najniżej:</span> <span class="pos">${spct(x.hi)}</span> / <span class="neg">${spct(x.lo)}</span></div><div><span>Wobec S&amp;P 500:</span> ${e.x != null ? `<b class="${cls(e.x)}">${spct(e.x)}</b>` : '–'}</div>
+      <div><span>Najwyżej / najniżej:</span> <b class="${cls(x.hi)}">${spct(x.hi)}</b> / <b class="${cls(x.lo)}">${spct(x.lo)}</b></div><div><span>Wobec S&amp;P 500:</span> ${e.x != null ? `<b class="${cls(e.x)}">${spct(e.x)}</b>` : '–'}</div>
       ${e.m ? `<div><span>Wpisy na Reddicie:</span> ${e.m} (dobę wcześniej ${e.mp || 0})</div>` : ''}${e.s != null ? `<div><span>Score przy sygnale:</span> ${num(e.s, 0)}</div>` : ''}</div>
     ${chartBox(e.t, null, [['sygnał', e.p], ...(e.stop ? [['stop', e.stop]] : [])])}
     <div class="dbtns">${r ? `<button type="button" data-open="${esc(e.t)}">Pełna karta skanera →</button> ` : ''}<button type="button" data-star="${esc(e.t)}">${isW(e.t) ? '★ Obserwujesz' : '☆ Obserwuj'}</button></div></div>`;

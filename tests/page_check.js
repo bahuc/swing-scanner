@@ -175,6 +175,7 @@ srv.listen(0, '127.0.0.1', async () => {
       await new Promise(f => setTimeout(f, 400)); r.none = b.textContent.includes('Tego wykresu jeszcze nie ma'); b.remove(); closeDetail(); return r; }));
     // wysłane sygnały
     await page.evaluate(async () => { sgTs = 0; await sgPoll(); setTab('sg'); });
+    await page.waitForTimeout(400);
     await page.screenshot({path: path.join(shots, 'sg.png')});
     out.sig = await page.evaluate(async () => {
       const r = {}, A = $('#sgArea'), tr = () => [...A.querySelectorAll('tr[data-sg]')]; r.rows = tr().length === SG.length && SG.length > 1;
