@@ -114,3 +114,17 @@ def test_blad_przebiegu_nie_konczy_petli_w_sesji(loop, sc, monkeypatch, clock, t
 def test_pelny_skan_po_skroconej_sesji(loop, db):
     db.put("swing/meta", {"last_bar": "2026-12-23"})
     assert loop(2026, 12, 24, 13, 20, 0)[0] == [("full", "13:20")]
+
+
+@pytest.mark.parametrize("day, start, ext, full", [(23, (15, 50), "16:0", "16:15"), (24, (12, 50), "13:0", "13:15")])
+def test_po_zamknieciu_sesji_petla_czeka_na_pelny_skan(loop, db, day, start, ext, full):   # błąd z 23.12: skan zależał od harmonogramu
+    db.put("swing/meta", {"last_bar": "2026-12-22"})
+    runs, cont = loop(2026, 12, day, *start, 0)
+    after = [x for x in runs if x[0] in ("ext", "full")]
+    assert [k for k, _ in after] == ["ext", "full"] and after[0][1].startswith(ext) and after[1][1] == full and not cont
+
+
+def test_po_zamknieciu_bez_czasu_na_pelny_skan_rusza_nastepna_tura(loop, db):
+    db.put("swing/meta", {"last_bar": "2026-12-22"})
+    runs, cont = loop(2026, 12, 23, 15, 50, 0, minutes=30)
+    assert cont and [k for k, _ in runs if k == "full"] == []

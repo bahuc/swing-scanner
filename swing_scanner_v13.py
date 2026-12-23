@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v15.5"
+VERSION = "v15.6"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -3712,6 +3712,17 @@ def run_loop(args, out_dir):
                 print(f"\n=== Pętla: poza sesją – {SESSION_PL[sess]} ({now:%H:%M} ET) ===")
                 a.mode = "ext"
                 run_scan_once(a, out_dir, today)
+                n2 = now_eastern()
+                full_at = n2.replace(hour=session_close(n2.date(), 15).hour, minute=15, second=5, microsecond=0)
+                pause = (full_at - n2).total_seconds()
+                if sess == "after" and pause > 0:       # sesja właśnie się skończyła: zaczekaj na pełny skan, nie na harmonogram GitHuba
+                    if t_end - time.time() - pause < 41 * 60:
+                        (out_dir / ".continue").write_text("1")
+                        print("Za mało czasu na pełny skan – zrobi go następna tura, uruchomiona od razu.")
+                        break
+                    print(f"Czekam {pause / 60:.0f} min na dzienny pełny skan.")
+                    time.sleep(pause)
+                    continue
                 break                                   # noc / po sesji: jeden przebieg na uruchomienie
             else:
                 print("Przerwa w handlu USA – kończę pętlę.")
