@@ -219,15 +219,15 @@ def test_alert_dobry_czas_ze_stopem(sc, clock):
     clock.set(2026, 12, 23, 11, 0)
     f = lambda **ch: sc.moment_alerts([dict(GOOD, **ch)], set())
     key, text = f()[0]
-    assert key == "moment:ok:AAA" and "stop 18.00 (−10.0%) · kapitał 1000 $: 10 akcji za 200 $, strata na stopie ok. 20 $" in text
+    assert key == "moment:ok:AAA" and "🟢 Wejście: 20.00 $\n   🔴 Jak się nie uda, wyjdź po: 18.00 $ (−10.0%)\n   Masz 1000 $: kup 10 szt. za 200 $, strata na stopie ok. 20 $\n   Przy kupnie za całe 1000 $: strata ok. 100 $\n" in text
     assert f(moment="dip", score=20)[0][0] == "moment:dip:AAA" and f(score=49.0) == [] and f(moment="far") == []
     live = lambda p, **k: {"p": p, "prev": 20, "hi": p, "ts": clock.t, **k}
-    assert "cena 20.40" in f(live=live(20.4))[0][1]                                       # wybicie na żywo, cena blisko
+    assert "Wejście: 20.40 $" in f(live=live(20.4))[0][1]                                       # wybicie na żywo, cena blisko
     assert f(live=live(21.5)) == [] and f(live=live(26.0)) == []                         # uciekła / za późno
     assert f(live=live(20.4), earnings_days=3) == []
     risky = dict(moment_why="wybicie, a cena jest blisko", lf=["hivol"])
     assert f(**risky) == [] and "✔ historia na plus: duży obrót" in f(**dict(risky, lf=["hivol", "big"]))[0][1]
-    assert "brak sensownego" in sc.plan_text(1.0, 0.6) and "0.2 akcji za 400 $, strata na stopie ok. 20 $ (ułamek akcji)" in sc.plan_text(2000, 50)
+    assert "brak sensownego" in sc.plan_text(1.0, 0.6) and "kup 0.2 szt. za 400 $, strata na stopie ok. 20 $ (ułamek akcji)" in sc.plan_text(2000, 50)
     assert [k for k, _ in sc.moment_alerts([dict(GOOD, score=10.0)], {"AAA"})] == ["moment:ok:AAA"]
 
 
@@ -399,4 +399,22 @@ def test_kapital_i_straty_jak_u_zolwi(sc, db, clock, monkeypatch):
     db.put("user/abc/state", json.dumps({"watch": {}, "trades": tr, "cfg": {"acc": {"v": 500, "m": 1}, "risk": {"v": 99, "m": 1}}}))
     sc.load_user_state()
     assert (sc.USER_STATE["acc"], sc.USER_STATE["risk"], sc.USER_STATE["closed"]) == (500, None, [("2026-12-01", -100)])
-    assert sc.plan_text(10, 0.5) == "stop 9.00 (−10.0%) · kapitał 500 $: 6 akcji za 60 $, strata na stopie ok. 6 $\n   po stratach liczę od 320 $"
+    assert sc.plan_text(10, 0.5) == ("   🟢 Wejście: 10.00 $\n   🔴 Jak się nie uda, wyjdź po: 9.00 $ (−10.0%)\n   Masz 500 $: kup 6 szt. za 60 $, strata na stopie ok. 6 $\n"
+                                    "   Przy kupnie za całe 500 $: strata ok. 50 $\n   Po stratach liczę od 320 $")
+
+
+def test_plan_w_kazdym_alercie_o_spolce(sc, clock):
+    clock.set(2026, 12, 23, 11, 0)
+    text = sc.build_alerts("full", {"results": [dict(REC, price=20.0, atr=1.0)]}, {"results": [dict(REC, score=10)]}, 70, 0.04, set(), {})[0][1]
+    assert "Przy kupnie teraz:\n   🟢 Wejście: 20.00 $\n   🔴 Jak się nie uda, wyjdź po: 18.00 $" in text
+    assert "Wejście: 0.4000 $\n   🔴 Jak się nie uda, wyjdź po: 0.3600 $" in sc.plan_text(0.4, 0.02)
+
+
+def test_dluga_wiadomosc_idzie_w_czesciach(sc, monkeypatch):
+    got = []
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setattr(sc, "tg_chat_id", lambda: "1")
+    monkeypatch.setattr(sc.requests, "post", lambda url, json=None, **k: got.append(json["text"]) or type("R", (), {"ok": True})())
+    parts = [f"{i} " + "x" * 700 for i in range(12)]
+    assert sc.tg_send("\n\n".join(parts)) and len(got) == 3 and max(map(len, got)) <= 3900
+    assert "\n\n".join(got).split("\n\n") == parts

@@ -299,6 +299,24 @@ srv.listen(0, '127.0.0.1', async () => {
     await page.click('[data-ttv="hist"]');
     for(const v of ['filled', 'open', 'closed', 'pending', 'nofill', 'all']) await page.selectOption('#ttHS', v);
     await see('hist', '#tArea');
+    out.tth = await page.evaluate(() => {
+      const was = [LQ, DATA.last_bar, ST], now = Date.now() / 1000; ST = {watch: {}, trades: {}, cfg: {}}; DATA.last_bar = etDay(now - 86400 * 2);
+      const f = (tt, q) => { LQ = {QQQ: q}; const x = tthNow({t: 'QQQ', p: 90, tt}); return [x.st, x.r == null ? null : +x.r.toFixed(3), x.R == null ? null : +x.R.toFixed(2), x.usd == null ? null : Math.round(x.usd), tthState(tt, x)[1]]; }, q = (p, hi) => ({p, hi: hi || p, ts: now});
+      const o = {st: 'open', fill: 100, stop0: 90, now: 104, mfe: .05, sys: 'S1'}, r = {live: f(o, q(110)), eve: f(o, null), hit: f(o, q(89)), old: f({st: 'open', fill: 42.44, now: 40.83, R: -.29, sys: 'S1'}, null), closed: f({st: 'exit', fill: 100, stop0: 90, exit: 120, sys: 'S2'}, q(50)), wait: f({st: 'pending', entry_lvl: 100, now: 95, sys: 'S1'}, q(97)), today: f({st: 'pending', entry_lvl: 100, now: 95, sys: 'S1'}, q(98, 101))};
+      DATA.last_bar = etDay(now); r.same = f({st: 'pending', entry_lvl: 100, now: 95, sys: 'S1'}, q(98, 101))[0]; [LQ, DATA.last_bar, ST] = was;
+      renderTurtle(); const c = [...document.querySelectorAll('tr[data-tth]')].map(x => x.cells[1].querySelector('b')).filter(Boolean); r.col = c.length > 0 && c.every(b => b.className === (b.textContent.startsWith('-') ? 'neg' : 'pos') || /^[+-]0\.0%/.test(b.textContent));
+      r.arr = [arrP({fill: 42.44, p: 40.83}), arrP({fill: 40, p: 41}), arrP({p: 41}), arrP({fill: 41, p: 41})].map(h => (h.match(/pos|neg/) || [''])[0] + h.replace(/<[^>]+>/g, ''));
+      document.querySelector('tr[data-tth]').click(); r.det = !!$('#tthDet .box'); return r;
+    });
+    await page.waitForTimeout(900);
+    await page.evaluate(() => window.scrollTo(0, 0)); await page.screenshot({path: path.join(shots, 'tth.png')});
+    await page.evaluate(() => { TTH.sel = null; renderTurtle(); document.querySelector('[data-s=tthist]').scrollIntoView(); }); await page.screenshot({path: path.join(shots, 'tth_tab.png')});
+    out.ttp = await page.evaluate(() => {
+      const was = DATA.last_bar, now = Date.now() / 1000, T = (st, live) => ({ticker: 'QQQ', price: 104, live, turtle: {st, n: 4, hi20: 106, hi55: 106, prior20: 101, prior55: 101, lo10: 90, lo20: 88}}), f = r => { const P = ttPlan(r, 'S1'), F = ttFrom(r); return [P.lvl, P.entry, P.broke, F && F.l]; };
+      DATA.last_bar = etDay(now); const r = {eve: f(T('s1', null)), eveLive: f(T('s1', {p: 104, hi: 106, ts: now}))}; DATA.last_bar = etDay(now - 86400 * 2);
+      r.next = f(T('near', {p: 107, hi: 108, ts: now})); r.near = f(T('near', {p: 105, hi: 105.5, ts: now})); DATA.last_bar = was; return r; });
+    out.brk = await page.evaluate(() => { ttView = 'now'; renderTurtle(); const g = document.querySelector('table[data-s=tt]'); g.scrollIntoView(); return g.rows[0].cells[2].textContent + '|' + [...g.rows].slice(1).some(x => x.cells[2].querySelector('b.pos,b.neg')); }); await page.screenshot({path: path.join(shots, 'tt_now.png')});
+    await page.evaluate(() => { ttView = 'hist'; renderTurtle(); });
     await checkTables('#tArea');
     console.log(JSON.stringify(out));
   } catch(e) { console.error(e); process.exitCode = 1; }

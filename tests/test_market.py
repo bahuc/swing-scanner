@@ -79,6 +79,19 @@ def test_zolw_n_jak_w_oryginale(sc):
     assert sc.turtle_info(df)["n"] == pytest.approx(n)
 
 
+@pytest.mark.parametrize("opened, fill", [(100.5, 101.0), (102.0, 102.0)])
+def test_historia_zolwia_wejscie_na_poziomie_wybicia(sc, opened, fill):
+    """Wejście to poziom wybicia (albo otwarcie przy luce), a nie szczyt dnia; stare zapisy z błędną ceną też się poprawiają."""
+    df = daily([100.0] * 60 + [103.0, 104.0])
+    df["High"], df["Low"] = df["Close"] + 1, df["Close"] - 1
+    df.iloc[60, df.columns.get_loc("Open")], df.iloc[60, df.columns.get_loc("High")] = opened, 106.0
+    sim = sc._sim_turtle(df, {"d": df.index[60].date().isoformat(), "sys": "S2", "n": 2.0, "entry": 106.0, "broke": 1})
+    assert (sim["st"], sim["fill"], sim["stop0"], sim["pct"]) == ("open", fill, fill - 4, round(104 / fill - 1, 4))
+    t = sc.turtle_info(df.iloc[:61])
+    tp = sc.turtle_plan_from({"turtle": t, "price": 103.0}, "2026-01-01")
+    assert (tp["sys"], tp["broke"], tp["entry"], tp["lvl"]) == ("S2", 1, 101.0, 101.0)
+
+
 def test_moj_filtr(sc):
     ok = {"price": 20.0, "avg_vol20": 1e6, "avg_dollar_vol": 2e7, "vol_ratio_1d": 1.5, "vol_last": 1.5e6}
     sc.EXCH.update(AAA="NASDAQ", BBB="NYSE American")

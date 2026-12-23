@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v15.3"
+VERSION = "v15.4"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -1994,9 +1994,10 @@ def turtle_plan_from(r, d):
     if st not in ("s1", "s2", "near") or not t.get("n"):
         return None
     sys_ = "S2" if st == "s2" else "S1"
-    lvl = t["hi55"] if sys_ == "S2" else t["hi20"]
     broke = st in ("s1", "s2")
-    entry = max(r["price"], lvl) if broke else lvl + 0.01
+    # wybicie: poziom to maksimum SPRZED dnia sygnału (hi20/hi55 zawiera już szczyt tego dnia); cenę otwarcia uwzględnia _sim_turtle
+    lvl = t[("prior55" if broke else "hi55") if sys_ == "S2" else ("prior20" if broke else "hi20")]
+    entry = lvl if broke else lvl + 0.01
     return {"d": d, "sys": sys_, "lvl": r2(lvl), "n": r2(t["n"], 4), "entry": r2(entry), "broke": 1 if broke else 0}
 
 
@@ -2049,7 +2050,9 @@ def _sim_turtle(df, tp):
     i = dates.index(tp["d"])
     H, L, C, O = (df[k].astype(float).values for k in ("High", "Low", "Close", "Open"))
     N, entry, look = float(tp["n"]), float(tp["entry"]), (20 if tp["sys"] == "S2" else 10)
-    last = float(C[-1])
+    last, w = float(C[-1]), 55 if tp["sys"] == "S2" else 20
+    if tp.get("broke") and i >= w:                  # zlecenie czeka na poziomie wybicia; luka w górę = kupno po cenie otwarcia
+        entry = max(float(H[i - w:i].max()), float(O[i]))
     base = {"sig_d": tp["d"], "entry_lvl": r2(entry), "now": r2(last), "stop0": None}
     if tp.get("broke"):
         fill, jf = entry, i
@@ -2725,9 +2728,12 @@ def tg_send(text, silent=False):
     if not chat:
         SOURCE_STATUS["telegram"] = "brak czatu (uruchom test Telegrama)"
         return False
+    if len(text) > 3900:                               # limit Telegrama: dziel między spółkami zamiast ucinać koniec
+        cut = max(text.rfind("\n\n", 0, 3900), 0) or 3900
+        return tg_send(text[:cut], silent) and tg_send(text[cut:].lstrip("\n"), silent)
     try:
         r = requests.post(f"https://api.telegram.org/bot{tok}/sendMessage",
-                          json={"chat_id": chat, "text": text[:3900], "disable_web_page_preview": True,
+                          json={"chat_id": chat, "text": text, "disable_web_page_preview": True,
                                 "disable_notification": bool(silent)}, timeout=20)
         if not r.ok:
             SOURCE_STATUS["telegram"] = f"błąd {r.status_code}"
@@ -2823,16 +2829,20 @@ def risk_base(acc, closed, year):
 
 
 def plan_text(price, n):
-    """Stop według Żółwi (2N) i liczba akcji, przy której strata na stopie to najwyżej 2% kapitału."""
+    """Plan do wiadomości: wejście, cena wyjścia gdy się nie uda (stop 2N), ile kupić przy ryzyku 2% kapitału i strata, gdyby włożyć całość."""
+    d = 4 if price < 1 else 2
     stop = price - 2 * n
+    buy = f"   🟢 Wejście: {price:.{d}f} $\n"
     if not n or stop <= 0:
-        return "stop: zbyt duże wahania, brak sensownego poziomu"
+        return buy + "   🔴 Stop: zbyt duże wahania, brak sensownego poziomu"
     acc, risk = USER_STATE.get("acc") or CAPITAL, USER_STATE.get("risk") or RISK_1N
     base = risk_base(acc, USER_STATE.get("closed") or [], now_eastern().year)
     q = min(base * risk / 100 / n, acc / price)
     q = math.floor(q + 1e-9) if q >= 1 else math.floor(q * 1000) / 1000
-    return (f"stop {stop:.2f} (−{2 * n / price * 100:.1f}%) · kapitał {acc:.0f} $: {q:g} akcji za {q * price:.0f} $, strata na stopie ok. {q * 2 * n:.0f} $"
-            + (" (ułamek akcji)" if q < 1 else "") + (f"\n   po stratach liczę od {base:.0f} $" if base < acc else ""))
+    return (f"{buy}   🔴 Jak się nie uda, wyjdź po: {stop:.{d}f} $ (−{2 * n / price * 100:.1f}%)\n"
+            f"   Masz {acc:.0f} $: kup {q:g} szt. za {q * price:.0f} $, strata na stopie ok. {q * 2 * n:.0f} $" + (" (ułamek akcji)" if q < 1 else "")
+            + f"\n   Przy kupnie za całe {acc:.0f} $: strata ok. {acc * 2 * n / price:.0f} $"
+            + (f"\n   Po stratach liczę od {base:.0f} $" if base < acc else ""))
 
 
 def moment_alerts(res, watch):
@@ -2847,8 +2857,8 @@ def moment_alerts(res, watch):
         p = (r.get("live") or {}).get("p") or r["price"]
         n = (r.get("turtle") or {}).get("n") or r.get("atr") or 0
         hist = "".join(f"\n   {'✔ historia na plus' if g > 0 else '✖ historia na minus'}: {txt}" for g, txt in les)
-        out.append((f"moment:{k}:{r['ticker']}", f"{'⭐' if k == 'dip' else '✅'} {r['ticker']}: {'najlepszy' if k == 'dip' else 'dobry'} czas · cena {p:.2f}\n"
-                                                 f"   {plan_text(p, n)}\n   {why}{hist}"))
+        out.append((f"moment:{k}:{r['ticker']}", f"{'⭐' if k == 'dip' else '✅'} {r['ticker']}: {'najlepszy' if k == 'dip' else 'dobry'} czas\n"
+                                                 f"{plan_text(p, n)}\n   {why}{hist}"))
     return sorted(out, key=lambda x: not x[0].startswith("moment:dip"))
 
 
@@ -2866,7 +2876,8 @@ def buzz_alerts(rows):
         tags = ", ".join(n for n, _ in r.get("tags") or [])
         out.append((f"buzz:{r['ticker']}", f"🔥 {r['ticker']}: {'możliwy squeeze' if r['k'] == 'squeeze' else 'szum rośnie, kurs stoi'} · cena {lv.get('p') or r['price']}"
                                            + (f" (dziś {_pct(lv['chg'])})" if lv.get("chg") is not None else "") + "\n   " + " · ".join(info)
-                                           + (f"\n   newsy: {tags}" if tags else "")))
+                                           + (f"\n   newsy: {tags}" if tags else "")
+                                           + (f"\n   To nie jest sygnał kupna. Przy kupnie teraz:\n{plan_text(lv.get('p') or r['price'], r['n'])}" if r.get("n") else "")))
     return out
 
 
@@ -2895,7 +2906,9 @@ def build_alerts(kind, payload, prev_latest, min_score, pm_gap, watch, opens):
             sig = (r.get("signals") or [""])[0]
             if prev_sc and sc >= min_score and (p is None or p < min_score) and "ryzyko pump" not in r["flags"] and live_moment(r)[0] not in ("late", "far"):
                 out.append((f"new:{t}", f"🔔 {t} score {sc:.0f} (było {('%.0f' % p) if p is not None else '–'}) · wol. 3d {r['vol_ratio_3d']:.1f}× · 5d {_pct(r['ret_5d'], 0)}"
-                                        + (f"\n   {sig}" if sig else "")))
+                                        + (f"\n   {sig}" if sig else "")
+                                        + (f"\n   Przy kupnie teraz:\n{plan_text((r.get('live') or {}).get('p') or r['price'], (r.get('turtle') or {}).get('n') or r['atr'])}"
+                                           if r.get("price") and ((r.get("turtle") or {}).get("n") or r.get("atr")) else "")))
             if t in watch:
                 if p is not None and sc - p >= 10:
                     out.append((f"wjump:{t}", f"⭐ {t} (★) score {p:.0f} → {sc:.0f}"))
@@ -2986,7 +2999,7 @@ def run_alerts(kind, payload):
     head = {"premarket": "Premarket", "full": "Skan po sesji", "quick": "Skan w trakcie sesji", "live": "W trakcie sesji", "buzz": "Głośno na Reddicie"}.get(kind, kind)
     if kind == "ext":
         head = "Poza sesją: " + payload.get("session_pl", "")
-    ok = tg_send(f"Swing Scanner · {head}\n\n" + "\n".join(x[1] for x in lines[:12])
+    ok = tg_send(f"Swing Scanner · {head}\n\n" + "\n\n".join(x[1] for x in lines[:12])
                  + (f"\n…i jeszcze {more} na stronie" if more else "") + f"\n\n{SITE}" + ("#bz" if kind == "buzz" else ""), silent=quiet_now())
     if ok:
         fb_put("private/alert_state", {"date": today_et, "keys": sorted(sent), "seen": seen, "seeded": True}, critical=False)

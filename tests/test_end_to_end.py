@@ -123,7 +123,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     t = out["text"]
     assert re.search(r"Teraz w filtrze: [1-9]\d* ", t["mf"]) and "Weszła do filtra" in t["mf"]
     assert "Sygnały teraz i plan transakcji" in t["tt"]
-    assert "Wejście nastąpiło" in t["hist"] and "✓" in t["hist"]
+    assert "Średnio od wejścia" in t["hist"] and "▲" in t["hist"] and "▼" in t["hist"]
     assert out["filtered"] and out["detail"]
     assert out["badSort"] == []
     assert out["earn"] == {"cell": "⚠ 4 d", "hidden": True, "first": True}
@@ -137,6 +137,12 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert out["moment"] == {"only": True, "good": True, "live": ["dip", "", "late"], "text": True, "study": True,
                              "zone": ["ok", "", "far", "earn", "wait", "ok", ""], "verdict": ["na razie się sprawdza", "za mało danych (5 z 30)", "bez różnicy", "na razie się nie sprawdza"]}
     assert out["live"] == {"price": True, "scroll": 120, "form": "NVDA,12.5,S", "typing": True, "after": True, "detail": "true,3,150"}
+    assert out["tth"] == {"live": ["open", 0.1, 1, 20, "otwarta"], "eve": ["open", 0.04, 0.4, 8, "otwarta"], "hit": ["open", -0.11, -1.1, -22, "spadła do stopu"],
+                          "old": ["open", -0.038, -0.29, None, "otwarta"], "closed": ["exit", 0.2, 2, 40, "zamknięta z zyskiem"], "wait": ["pending", None, None, None, "czeka na wejście"],
+                          "today": ["open", -0.02, None, None, "wejście dziś"], "same": "pending", "col": True, "det": True,
+                          "arr": ["neg▼ 40.83", "pos▲ 41.00", "41.00", "41.00"]}
+    assert out["ttp"] == {"eve": [101, 104, True, 101], "eveLive": [101, 104, True, 101], "next": [106, 107, True, 106], "near": [106, 106.01, False, None]}
+    assert out["brk"].startswith("Od wybicia") and out["brk"].endswith("|true")
     assert {"mfnow", "mfhist", "trk", "trkgrp", "btlast", "jopen", "jclosed", "tt", "tthist"} <= {k for k, n in out["sorted"].items() if n > 1}
     assert out["keep"] == {"mf": True, "trk": True, "vis": 60, "all": out["keep"]["all"]} and out["keep"]["all"] > 60
     assert {"price", "today", "ret_1d", "atr"} <= set(out["cards"]["scan"]) and {"pm_price", "gap"} <= set(out["cards"]["pm"])

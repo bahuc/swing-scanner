@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v15.3</title>
+<title>Swing Scanner v15.4</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -184,7 +184,7 @@
 <body>
 <header>
   <div>
-    <h1>Swing Scanner<small>v15.3</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v15.4</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -1515,11 +1515,20 @@ function ttStatus(r){
   }
   return t.st;
 }
+function ttFrom(r){          // ile kurs zrobił od wybicia; przy trwającym trendzie od wejścia z historii
+  const t = r.turtle, st = ttStatus(r), p = curPrice(r);
+  let l = null;
+  if(st === 's2') l = t.st === 's2' ? t.prior55 : t.hi55; else if(st === 's1') l = t.st === 's1' ? t.prior20 : t.hi20;
+  else if(st === 'trend'){ const k = BT && BT.track && BT.track.rows.find(x => x.t === r.ticker && x.tt && x.tt.st === 'open'); l = k && k.tt.fill; }
+  return l > 0 ? {l, r: p / l - 1} : null;
+}
+const bigPct = x => `<b class="${cls(x)}">${spct(x)}</b>`;
 function ttPlan(r, sys){
   const t = r.turtle, N = t.n, S2 = sys === 'S2';
-  const lvl = S2 ? t.hi55 : t.hi20;                // poziom wybicia (najwyższe maksimum okresu)
-  const st = ttStatus(r), p = curPrice(r);
-  const broke = liveOk(r) ? r.live.hi > lvl : (S2 ? st === 's2' : (st === 's1' || st === 's2'));
+  const p = curPrice(r), was = S2 ? t.st === 's2' : (t.st === 's1' || t.st === 's2');          // was = wybicie w ostatniej zamkniętej sesji
+  const fresh = liveOk(r) && (!DATA || !DATA.last_bar || etDay(r.live.ts) > DATA.last_bar);          // trwa nowa sesja
+  const lvl = !fresh && was ? (S2 ? t.prior55 : t.prior20) : S2 ? t.hi55 : t.hi20;                // poziom wybicia: maksimum sprzed dnia wybicia
+  const broke = fresh ? r.live.hi > lvl : was;
   let entry = +(lvl + 0.01).toFixed(2), late = false;
   if(broke){ entry = +Math.max(p, lvl).toFixed(2); late = p > lvl + 0.5 * N; }   // cena wróciła pod poziom: zlecenie i tak wypełniłoby się na poziomie wybicia
   const C = capInfo(), risk$ = C.usd1N, q = qty(risk$ / N), capByCash = qty(C.free / entry), tooBig = q * entry > C.free;
@@ -1537,16 +1546,17 @@ function ttPlan(r, sys){
 }
 function renderTurtle(){
   const area = $('#tArea');
-  if(ttView === 'hist'){ area.innerHTML = ttViewBar() + ttHistHtml(); const hs = $('#ttHS'); if(hs) hs.onchange = e => { TTH.st = e.target.value; renderTurtle(); }; ttViewBind(); return; }
+  if(ttView === 'hist'){ area.innerHTML = ttViewBar() + ttHistHtml(); const hs = $('#ttHS'); if(hs) hs.onchange = e => { TTH.st = e.target.value; renderTurtle(); };
+    area.querySelectorAll('tr[data-tth]').forEach(tr => tr.addEventListener('click', () => { TTH.sel = TTH.sel === tr.dataset.tth ? null : tr.dataset.tth; renderTurtle(); if(TTH.sel) $('#tthDet').scrollIntoView({behavior: 'smooth', block: 'start'}); })); ttViewBind(); return; }
   const all = DATA ? DATA.results.filter(r => r.turtle) : [];
   if(!all.length){ area.innerHTML = ttViewBar() + `<div class="intro" style="padding-left:0">${ttIntro()}</div><div class="drop empty">Brak danych Żółwia. Pojawią się po pierwszym pełnym skanie w wersji v10 (GitHub → Actions → Run workflow → <b>full</b>).</div>`; ttViewBind(); return; }
   const filt = all.filter(r => { const st = ttStatus(r); return TT.show === 'all' ? ['s1', 's2', 'near'].includes(st) : st === TT.show; });
   const ord = {s2: 0, s1: 1, near: 2, trend: 3, none: 4};
   filt.sort((a, b) => (ord[ttStatus(a)] - ord[ttStatus(b)]) || ((b.rs_rank ?? 0) - (a.rs_rank ?? 0)));
   const cnt = k => all.filter(r => ttStatus(r) === k).length;
-  const rows = filt.map(r => { const t = r.turtle, st = ttStatus(r), P = ttPlan(r, TT.sys);
+  const rows = filt.map(r => { const t = r.turtle, st = ttStatus(r), P = ttPlan(r, TT.sys), F = ttFrom(r);
     return `<tr data-tt="${esc(r.ticker)}" class="${ttSel === r.ticker ? 'sel' : ''}"><td class="l"><span class="tk">${esc(r.ticker)}</span>${isW(r.ticker) ? ' ★' : ''}<div class="mut" style="font-size:11px">${esc((r.name || '').slice(0, 26))}</div></td>
-      <td class="${TTST[st][1]}" data-v="${4 - ord[st]}"><b>${TTST[st][0]}</b>${liveOk(r) && (st === 's1' || st === 's2') && t.st !== st ? ' <span class="livedot">●</span>' : ''}</td>
+      <td class="${TTST[st][1]}" data-v="${4 - ord[st]}"><b>${TTST[st][0]}</b>${liveOk(r) && (st === 's1' || st === 's2') && t.st !== st ? ' <span class="livedot">●</span>' : ''}</td><td data-v="${F ? F.r : ''}">${F ? bigPct(F.r) : '<span class="mut">–</span>'}</td>
       <td>${num(curPrice(r))}</td>${momentCell(r)}${dayCell(r)}<td data-v="${t.n / curPrice(r)}">${num(t.n)} <span class="mut">(${pct(t.n / curPrice(r), 1)})</span></td>
       <td>${num(P.lvl)}</td><td>${st === 'near' ? num(t.dist, 2) + ' N' : '–'}</td>
       <td><b>${num(P.entry)}</b>${P.late ? ' <span class="warnc">za daleko</span>' : ''}</td><td>${num(P.stop)}</td><td>${P.q}</td><td>${num(P.exit)}</td>
@@ -1561,7 +1571,7 @@ function renderTurtle(){
       <label>Pokaż<select id="ttShow">${[['all', 'wybicia + blisko wybicia'], ['s2', 'tylko wybicia 55 dni'], ['s1', 'tylko wybicia 20 dni'], ['near', 'tylko blisko wybicia'], ['trend', 'trend trwa']].map(([v, l]) => `<option value="${v}"${TT.show === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
     </div><div class="note">Jedna jednostka = tyle akcji, żeby ruch ceny o 1N zmieniał wartość pozycji o ${num(TT.risk, 1)}% kapitału (${usd(TT.acc * TT.risk / 100)}). Ze stopem 2N ryzyko jednej jednostki wynosi ok. ${num(TT.risk * 2, 1)}% kapitału. To samo ustawienie działa w planach na kartach spółek i w alertach na Telegramie (gdy włączona jest Synchronizacja).</div>${capNote(capInfo())}${ttLimits()}</div>
     <div class="cards" style="padding:4px 0 8px">${[['Wybicie 55 dni', cnt('s2')], ['Wybicie 20 dni', cnt('s1')], ['Blisko wybicia (≤ 0,5 N)', cnt('near')], ['Trend trwa', cnt('trend')]].map(([k, v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('')}</div>
-    ${filt.length ? `<div class="tablewrap"><table data-s="tt" style="min-width:1120px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Status</th><th class="ns">Cena</th><th class="ns">Moment</th><th class="ns">Dziś</th><th class="ns">N (zmienność)</th><th class="ns">Poziom wybicia</th><th class="ns">Do wybicia</th><th class="ns">Wejście</th><th class="ns">Stop 2N</th><th class="ns">Akcji / jedn.</th><th class="ns">Wyjście</th><th class="ns">Filtr S1</th><th class="ns">RS</th><th class="ns">Wyniki za</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    ${filt.length ? `<div class="tablewrap"><table data-s="tt" style="min-width:1120px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Status</th><th class="ns">Od wybicia</th><th class="ns">Cena</th><th class="ns">Moment</th><th class="ns">Dziś</th><th class="ns">N (zmienność)</th><th class="ns">Poziom wybicia</th><th class="ns">Do wybicia</th><th class="ns">Wejście</th><th class="ns">Stop 2N</th><th class="ns">Akcji / jedn.</th><th class="ns">Wyjście</th><th class="ns">Filtr S1</th><th class="ns">RS</th><th class="ns">Wyniki za</th></tr></thead><tbody>${rows}</tbody></table></div>`
       : '<div class="empty" style="padding:24px">Brak spółek w tym widoku.</div>'}
     <div id="ttDet">${ttSel ? ttDetail(ttSel) : '<div class="note" style="padding:10px 0">Kliknij spółkę, żeby zobaczyć pełny plan: wejście, dokładki, stopy i wyjście.</div>'}</div>`;
   ttViewBind();
@@ -1574,41 +1584,50 @@ function renderTurtle(){
     jPrefill = {t: r.ticker, en: P.entry, st: P.stop, q: P.q, nt: `Żółw ${TT.sys}: jednostka 1/${TT.units}, N ${num(P.N)}, dokładka przy ${num(P.units[1] ? P.units[1].px : P.entry)}, wyjście poniżej ${num(P.exit)}`}; setTab('j'); };
 }
 // ----- historia sygnałów Żółwia: czy było wejście i ile od niego zarobiłbyś -----
-const TTH = {st: 'all'};
+const TTH = {st: 'all', sel: null};
 const dmy = d => d ? d.slice(8, 10) + '.' + d.slice(5, 7) : '';
+const etDay = ts => new Date(ts * 1000).toLocaleDateString('en-CA', {timeZone: 'America/New_York'});
+function tthNow(r){          // wynik od wejścia: otwarte z ceny na żywo, zamknięte z ceny wyjścia
+  const t = r.tt, q = LQ[r.t], ok = ['open', 'pending'].includes(t.st) && q && q.p != null && Date.now() / 1000 - q.ts < 4 * 86400 && (!DATA || !DATA.last_bar || etDay(q.ts) >= DATA.last_bar);
+  let st = t.st, fill = t.fill, p = t.exit ?? (ok ? q.p : t.now ?? r.p), today = false;
+  if(st === 'pending' && ok && t.entry_lvl && DATA && DATA.last_bar && etDay(q.ts) > DATA.last_bar && (q.hi || q.p) >= t.entry_lvl){ st = 'open'; fill = t.entry_lvl; today = true; }
+  if(fill == null) return {st, p, live: ok};
+  const stop = t.stop0 ?? null, N = stop != null ? (fill - stop) / 2 : null, x = p / fill - 1, C = capInfo(), c = N > 0 ? planCalc(fill, N, {...C, free: C.acc}) : null;
+  return {st, p, fill, today, stop, live: ok && Date.now() / 1000 - q.ts < 1200, r: x, R: N > 0 ? (p - fill) / (2 * N) : t.R, hi: Math.max(t.mfe ?? 0, x, 0), usd: c ? c.q * (p - fill) : null, hit: st === 'open' && stop != null && p <= stop};
+}
+const tthState = (t, x) => x.hit ? ['red', 'spadła do stopu'] : x.today ? ['green', 'wejście dziś'] : x.st === 'open' ? ['blue', 'otwarta'] : x.st === 'stop' ? ['red', 'zamknięta: stop'] : x.st === 'exit' ? [x.r > 0 ? 'green' : 'red', x.r > 0 ? 'zamknięta z zyskiem' : 'zamknięta ze stratą'] : x.st === 'pending' ? ['', 'czeka na wejście'] : ['', 'cena nie doszła'];
+const arrP = x => { const d = x.fill == null ? 0 : x.p - x.fill; return Math.abs(d) < .005 ? num(x.p) : `<b class="${cls(d)}">${d > 0 ? '▲' : '▼'} ${num(x.p)}</b>`; };          // cena teraz: wyżej czy niżej niż wejście
+const usdS = x => x == null ? '–' : `<span class="${cls(x)}">${x > 0 ? '+' : ''}${usd(x)}</span>`;
+const tthKind = t => t.broke == null ? t.sys : t.broke ? (t.sys === 'S2' ? 'wybicie 55 dni' : 'wybicie 20 dni') : 'blisko wybicia';
+function tthDetail(r){
+  const t = r.tt, x = tthNow(r), s = tthState(t, x), lv = x.fill != null ? [['wejście', x.fill], ...(x.stop > 0 ? [['stop', x.stop]] : [])] : t.entry_lvl ? [['wejście', t.entry_lvl]] : [];
+  return `<div class="box"><h3>${esc(r.t)} ${x.r != null ? bigPct(x.r) : ''}</h3><div style="margin:6px 0"><span class="flag ${s[0]}">${s[1]}</span></div>
+    <div class="kv"><div><span>Sygnał:</span> ${dmy(t.sig_d || r.d)} · ${esc(tthKind(t))}</div><div><span>Wejście:</span> ${x.fill != null ? `<b>${num(x.fill)}</b> ${x.today ? 'dziś' : dmy(t.fill_d)}` : t.entry_lvl ? `czeka na ${num(t.entry_lvl)}` : '–'}</div>
+      <div><span>${t.exit != null ? 'Wyjście' : 'Teraz'}:</span> <b>${arrP(x)}</b> ${t.exit != null ? dmy(t.exit_d) : ''}</div><div><span>Stop loss (2N):</span> ${x.stop > 0 ? num(x.stop) : '–'}</div>
+      ${x.fill != null ? `<div><span>Zysk albo strata przy kapitale ${usd(ACC())}:</span> <b>${usdS(x.usd)}</b></div><div><span>Wynik w R:</span> ${x.R != null ? `<b class="${cls(x.R)}">${num(x.R, 2)} R</b>` : '–'}</div><div><span>Najwyżej po drodze:</span> <b class="${cls(x.hi)}">${spct(x.hi)}</b></div>` : ''}
+      ${x.st === 'open' && t.exit_lvl ? `<div><span>Wyjście, gdy spadnie poniżej:</span> ${num(t.exit_lvl)}</div>` : ''}</div>
+    ${chartBox(r.t, null, lv)}</div>`;
+}
 function ttHistHtml(){
   const K = BT && BT.track;
   if(!K) return `<div class="box" style="margin-top:14px"><h3>Historia sygnałów Żółwia</h3><div class="empty" style="padding:14px">Ładuję historię… Jeśli się nie pojawi, wypełni się po najbliższym wieczornym pełnym skanie.</div></div>`;
-  const all = K.rows.filter(r => r.tt);
-  const T = r => r.tt;
-  const filled = all.filter(r => T(r).fill != null), open = all.filter(r => T(r).st === 'open'), closed = all.filter(r => ['stop', 'exit'].includes(T(r).st));
-  const wins = closed.filter(r => T(r).R > 0), pend = all.filter(r => T(r).st === 'pending'), nofill = all.filter(r => T(r).st === 'nofill');
-  const avg = (a, f) => a.length ? a.reduce((s, x) => s + f(x), 0) / a.length : null;
-  const avgR = avg(closed, r => T(r).R), avgOpen = avg(open, r => T(r).pct || 0);
-  const pick = {all: all, open: open, closed: closed, pending: pend, nofill: nofill, filled: filled}[TTH.st] || all;
-  const rows = pick.slice().sort((a, b) => (T(b).sig_d || '').localeCompare(T(a).sig_d || ''));
-  const kind = r => r.tt.broke ? (r.tt.sys === 'S2' ? 'Wybicie 55 dni' : 'Wybicie 20 dni') : 'Blisko wybicia';
-  const entryCell = t => t.fill != null ? `<span class="pos">✓ ${dmy(t.fill_d)}</span> po <b>${num(t.fill)}</b>`
-    : t.st === 'pending' ? `<span class="warnc">⏳ czeka</span> <span class="mut">brakuje ${spct(t.to_entry, 1)}</span>` : '<span class="mut">✗ cena nie doszła</span>';
-  const statusCell = t => t.st === 'open' ? `<span class="pos">otwarta</span> <span class="mut">· wyjście poniżej ${num(t.exit_lvl)}</span>`
-    : t.st === 'stop' ? `<span class="neg">zamknięta: stop</span> <span class="mut">${dmy(t.exit_d)} po ${num(t.exit)}</span>`
-    : t.st === 'exit' ? `<span class="${cls(t.R)}">zamknięta: wyjście na minimum</span> <span class="mut">${dmy(t.exit_d)} po ${num(t.exit)}</span>`
-    : t.st === 'pending' ? '<span class="mut">czeka na wejście (do 10 sesji)</span>' : '<span class="mut">bez transakcji</span>';
-  const card = (k, v, c) => `<div class="card"><div class="k">${k}</div><div class="v ${c || ''}">${v}</div></div>`;
+  const all = K.rows.filter(r => r.tt).map(r => ({r, t: r.tt, x: tthNow(r)})), is = (...k) => all.filter(z => k.includes(z.x.st));
+  const filled = all.filter(z => z.x.fill != null), open = is('open'), closed = is('stop', 'exit'), pend = is('pending'), nofill = is('nofill');
+  const avg = a => a.length ? a.reduce((s, z) => s + z.x.r, 0) / a.length : null, up = a => a.length ? `${a.filter(z => z.x.r > 0).length} z ${a.length}` : '–';
+  const pick = {all, open, closed, pending: pend, nofill, filled}[TTH.st] || all, day = z => z.t.sig_d || z.r.d || '';
+  const rows = pick.slice().sort((a, b) => day(b).localeCompare(day(a))), sel = all.find(z => z.r.t === TTH.sel);
+  const card = (k, v) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`;
   return `<div class="box" style="margin-top:14px"><h3>Historia sygnałów Żółwia</h3>
-    <p>Każda spółka, która dała sygnał (wybicie albo „blisko wybicia”), jest tu sprawdzana dzień po dniu według zasad: czy cena doszła do poziomu wejścia, czy wybiło stop 2N, czy było wyjście na minimum. Ceny z zamknięć sesji, aktualizacja co wieczór.</p>
-    <div class="cards" style="padding:4px 0 8px">
-      ${card('Sygnałów', all.length)}${card('Wejście nastąpiło', filled.length)}${card('Czeka na wejście', pend.length)}${card('Cena nie doszła', nofill.length)}
-      ${card('Otwarte teraz · średnio', open.length ? `${open.length} · ${spct(avgOpen, 1)}` : '0', cls(avgOpen))}
-      ${card('Zamknięte · wygrane', closed.length ? `${closed.length} · ${Math.round(wins.length / closed.length * 100)}%` : '0')}
-      ${card('Zamknięte · średnio', avgR != null ? num(avgR, 2) + ' R' : '–', cls(avgR))}
-    </div>
+    <p>Każda spółka, która dała sygnał (wybicie albo „blisko wybicia”), sprawdzana według zasad: czy było wejście, ile jest od niego na plusie albo minusie i czy wybiło stop 2N.</p>
+    <div class="cards" style="padding:4px 0 8px">${card('Na plusie', up(filled))}${card('Średnio od wejścia', filled.length ? bigPct(avg(filled)) : '–')}${card('Otwarte · średnio', open.length ? `${open.length} · ${bigPct(avg(open))}` : '0')}${card('Zamknięte · średnio', closed.length ? `${closed.length} · ${bigPct(avg(closed))}` : '0')}${card('Czeka na wejście', pend.length)}${card('Cena nie doszła', nofill.length)}</div>
     <div class="form"><label>Pokaż<select id="ttHS">${[['all', 'wszystkie sygnały'], ['filled', 'tylko z wejściem'], ['open', 'otwarte teraz'], ['closed', 'zamknięte'], ['pending', 'czekają na wejście'], ['nofill', 'cena nie doszła']].map(([v, l]) => `<option value="${v}"${TTH.st === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
-    ${rows.length ? `<div class="tablewrap"><table class="narrow" data-s="tthist" style="min-width:1000px"><thead><tr><th class="l ns">Spółka</th><th class="l ns">Sygnał</th><th class="ns">Poziom wejścia</th><th class="l ns">Wejście</th><th class="ns">Cena teraz</th><th class="ns">Zmiana od wejścia</th><th class="ns">Najwyżej po drodze</th><th class="l ns">Status</th></tr></thead><tbody>
-      ${rows.map(r => { const t = r.tt; return `<tr><td class="l tk">${esc(r.t)}</td><td class="l" data-v="${esc(t.sig_d || '')}">${dmy(t.sig_d)} · ${kind(r)} <span class="mut">(${esc(t.sys)})</span></td><td>${num(t.entry_lvl)}</td><td class="l" data-v="${esc(t.fill_d || '')}">${entryCell(t)}</td><td>${num(t.now)}</td>
-        <td>${t.pct != null ? `<b class="${cls(t.pct)}">${spct(t.pct, 1)}</b> <span class="mut">(${num(t.R, 2)} R)</span>` : '<span class="mut">–</span>'}</td><td>${t.mfe != null ? `<span class="pos">${spct(t.mfe, 1)}</span>` : '–'}</td><td class="l">${statusCell(t)}</td></tr>`; }).join('')}
+    <div id="tthDet">${sel ? tthDetail(sel.r) : ''}</div>
+    ${rows.length ? `<div class="tablewrap"><table class="narrow" data-s="tthist" style="min-width:860px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Od wejścia</th><th class="ns">Wejście</th><th class="ns">Teraz</th><th class="l ns">Stan</th><th class="ns">Przy ${usd(ACC())}</th><th class="ns">Wynik w R</th><th class="ns">Najwyżej</th><th class="l ns">Sygnał</th><th class="ns">Dzień sygnału</th></tr></thead><tbody>
+      ${rows.map(z => { const {r, t, x} = z, s = tthState(t, x), has = x.fill != null; return `<tr data-tth="${esc(r.t)}" class="${TTH.sel === r.t ? 'sel' : ''}" style="cursor:pointer"><td class="l tk">${esc(r.t)}${isW(r.t) ? ' ★' : ''}</td><td data-v="${has ? x.r : ''}">${has ? bigPct(x.r) : '<span class="mut">–</span>'}</td>
+        <td data-v="${x.fill ?? t.entry_lvl ?? ''}">${has ? num(x.fill) : t.entry_lvl ? `<span class="mut">od ${num(t.entry_lvl)}</span>` : '–'}</td><td data-v="${x.p ?? ''}">${arrP(x)}${x.live ? '<span class="livedot">●</span>' : ''}</td><td class="l"><span class="flag ${s[0]}">${s[1]}</span></td>
+        <td data-v="${x.usd ?? ''}">${usdS(x.usd)}</td><td data-v="${x.R ?? ''}" class="${cls(x.R)}">${x.R != null ? num(x.R, 2) + ' R' : '–'}</td><td data-v="${has ? x.hi : ''}" class="${cls(x.hi)}">${has ? spct(x.hi) : '–'}</td><td class="l">${esc(tthKind(t))}</td><td data-v="${esc(day(z))}">${dmy(day(z))}</td></tr>`; }).join('')}
     </tbody></table></div>` : '<div class="empty" style="padding:16px">Brak sygnałów w tym widoku. Historia zbiera się od pierwszego pełnego skanu v11, więc na początku będzie krótka.</div>'}
-    <div class="note">„Zmiana od wejścia” liczona jest od ceny wejścia do dzisiejszego zamknięcia (otwarte) albo do ceny wyjścia (zamknięte). R = wynik w jednostkach ryzyka: −1 R to pełny stop, +2 R to dwa razy tyle zysku, ile ryzykowałeś.</div></div>`;
+    <div class="note">Dotknij spółki, żeby zobaczyć wykres z wejściem i stopem. <span class="pos">▲ zielone</span> = cena wyżej niż wejście, <span class="neg">▼ czerwone</span> = niżej. „Teraz” w sesji odświeża się co minutę, a przy zamkniętych to cena wyjścia. „Przy ${usd(ACC())}” = wynik jednej jednostki, dobranej tak, żeby na stopie stracić ok. ${num(RISK1N() * 2, 1)}% kapitału. −1 R to pełna strata na stopie.</div></div>`;
 }
 
 // ===================== zakładka MÓJ FILTR =====================
@@ -1662,7 +1681,7 @@ function ttIntro(){
 function ttDetail(tk){
   const r = DATA && DATA.results.find(x => x.ticker === tk); if(!r || !r.turtle) return '';
   const t = r.turtle, P = ttPlan(r, TT.sys), st = ttStatus(r);
-  const uRows = P.units.map(u => `<tr><td>${u.k}</td><td>${num(u.px)}</td><td>${u.q}</td><td>${u.cum}</td><td><b>${num(u.stop)}</b></td><td>${usd(u.totalRisk)} <span class="mut">(${pct(u.totalRisk / P.C.acc, 1)})</span></td><td>${usd(u.cum * u.px)}</td></tr>`).join('');
+  const F = ttFrom(r), uRows = P.units.map(u => `<tr><td>${u.k}</td><td>${num(u.px)}</td><td>${u.q}</td><td>${u.cum}</td><td><b>${num(u.stop)}</b></td><td>${usd(u.totalRisk)} <span class="mut">(${pct(u.totalRisk / P.C.acc, 1)})</span></td><td>${usd(u.cum * u.px)}</td></tr>`).join('');
   return `<div class="box"><h3>${esc(r.ticker)} · plan ${TT.sys} <span class="${TTST[st][1]}" style="font-weight:400">(${TTST[st][0]})</span></h3>
     ${P.skipS1 ? `<div class="note warnc" style="margin:0 0 8px">Filtr S1: poprzednie 20-dniowe wybicie tej spółki (w górę albo w dół) zakończyło się zyskiem. W oryginalnych zasadach takie kolejne wybicie S1 się pomija i wchodzi dopiero przy wybiciu 55 dni (S2), żeby nie przegapić dużego trendu.</div>` : ''}
     ${P.late ? `<div class="note warnc" style="margin:0 0 8px">Cena jest już ponad 0,5N powyżej poziomu wybicia. Wejście „po każdej cenie” zwiększa ryzyko. Rozważ poczekanie na kolejne wybicie albo traktuj obecną cenę jak poziom dokładki.</div>` : ''}
@@ -1671,6 +1690,7 @@ function ttDetail(tk){
     <div class="kv">
       <div><span>N (20-dniowa zmienność):</span> ${num(P.N)} USD na akcję (${pct(P.N / curPrice(r), 1)} ceny)</div>
       <div><span>Poziom wybicia ${TT.sys === 'S2' ? '55' : '20'} dni:</span> ${num(P.lvl)}</div>
+      ${F ? `<div><span>${st === 'trend' ? 'Od wejścia' : 'Od wybicia'} (${num(F.l)}):</span> ${bigPct(F.r)}</div>` : ''}
       <div><span>Wejście:</span> <b>${num(P.entry)}</b> ${P.broke ? (curPrice(r) > P.lvl ? '(wybicie już nastąpiło, liczę od bieżącej ceny)' : '(wybicie było w trakcie sesji, cena wróciła pod poziom, liczę od poziomu wybicia)') : '(zlecenie stop-buy tuż nad poziomem wybicia)'}</div>
       <div><span>Jednostka:</span> <b>${P.q} akcji</b> (${usd(P.q * P.entry)}) · ruch o 1N = ${usd(P.q * P.N)}</div>
       <div><span>Stop początkowy (2N):</span> <b>${num(P.stop)}</b> · ryzyko ${usd(P.q * 2 * P.N)}</div>

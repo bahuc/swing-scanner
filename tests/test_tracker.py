@@ -12,6 +12,8 @@ def sim(sc, after, broke=0, entry=102.0, opens=None):
     if opens:
         for i, o in opens.items():
             df.iloc[30 + i, df.columns.get_loc("Open")] = o
+    if broke:                                      # wybicie w dniu sygnału: kupno po cenie otwarcia równej entry
+        df.iloc[29, df.columns.get_loc("Open")] = entry
     d = df.index[29].date().isoformat()
     return sc._sim_turtle(df, {"d": d, "sys": "S1", "n": 2.0, "entry": entry, "broke": broke}), df
 
