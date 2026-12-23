@@ -136,6 +136,29 @@ srv.listen(0, '127.0.0.1', async () => {
       openDetail(mf.ticker); r.card = $('#detail .why').textContent.includes('Mój filtr') && !!document.querySelector('.mcard .why'); closeDetail();
       setMinScore(was); render(); setTab('mf'); return r;
     });
+    // Głośno: lista z Reddita, szczegóły, cena na żywo i filtr wielkości
+    await page.evaluate(async () => { await bzPoll(); setTab('bz'); });
+    await page.screenshot({path: path.join(shots, 'bz.png')});
+    out.buzz = await page.evaluate(() => {
+      const r = {}, A = $('#bzArea'), tr = () => [...A.querySelectorAll('tr[data-bz]')], t = tr()[0].dataset.bz;
+      r.rows = tr().length; r.xss = !A.querySelector('td b b') && A.textContent.includes('<b>x</b>'); r.tag = tr()[0].textContent.includes('kontrakt / umowa');
+      tr()[0].click(); r.det = $('#bzDet').textContent.includes('Ryzyko pump & dump') && $('#bzDet a').href.includes('reddit.com/search');
+      r.plan = $('#bzDet .plan').textContent.includes('To tylko wyliczenie');
+      const was = LQ; LQ = {[t]: {p: 77.77, chg: .1, ts: Date.now() / 1000}}; renderBZ(); r.live = tr()[0].textContent.includes('77.77'); LQ = was;
+      $('#bzSize').value = 'penny'; $('#bzSize').onchange({target: $('#bzSize')}); r.size = tr().length;
+      $('#bzSize').value = 'small'; $('#bzSize').onchange({target: $('#bzSize')}); return r;
+    });
+    await page.waitForTimeout(500);
+    await page.screenshot({path: path.join(shots, 'bz_det.png')});
+    // plan na 1000 $: liczba akcji, stop 2N, strata, kwota i dziennik
+    out.plan = await page.evaluate(() => {
+      const r = {}, c = planCalc(120, 5, 1000); r.calc = [c.q, c.cost, c.stop, c.loss]; r.frac = planCalc(2000, 50, 1000).q;
+      const b = document.createElement('div'); b.innerHTML = planBox({t: 'ZZZ', entry: 120, N: 5, why: 'dobry czas', exit: 'x'}); $('#rArea').append(b);
+      const i = b.querySelector('.planAmt'); i.value = 2400; i.dispatchEvent(new Event('change', {bubbles: true})); r.amt = b.textContent.includes('(2400 $)'); 
+      b.querySelector('[data-planj]').click(); r.journal = [$('#jEn').value, $('#jSt').value].join(); b.remove(); planAmt = 1000; localStorage.removeItem('swing_amt');
+      const g = DATA.results.find(isGood), n = DATA.results.find(isLate) || DATA.results.find(x => !moment(x).k);
+      r.line = planLine(g).includes('stop') && !!planFor(g); r.none = planLine(n) === '' && planFor(n) === null; return r;
+    });
     // moment wejścia: filtr, opis na karcie, „za późno” liczone na żywo
     out.moment = await page.evaluate(() => {
       const d = DATA.results.find(r => r.moment === 'dip'), was = d.live, L = d.spark_close, k = L.length, now = Date.now() / 1000, r = {};

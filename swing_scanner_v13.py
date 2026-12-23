@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v13.5"
+VERSION = "v14"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -619,11 +619,11 @@ def download_prices(tickers, chunk=300, period="6mo", drop_today=False, track=Tr
 # --------------------------------------------------------------------------- #
 # Źródła social / media
 # --------------------------------------------------------------------------- #
-def fetch_apewisdom(pages=6):
-    """Reddit (WSB, r/stocks itd.) – agregat ApeWisdom, darmowe API."""
+def fetch_apewisdom(pages=6, sub="all-stocks"):
+    """Reddit (WSB, r/stocks itd.) – agregat ApeWisdom, darmowe API. sub: 'all-stocks' albo nazwa jednego subreddita."""
     res = {}
     for p in range(1, pages + 1):
-        j = get_json(f"https://apewisdom.io/api/v1.0/filter/all-stocks/page/{p}", source="apewisdom")
+        j = get_json(f"https://apewisdom.io/api/v1.0/filter/{sub}/page/{p}", source="apewisdom")
         if not j or "results" not in j:
             break
         for r in j["results"]:
@@ -641,6 +641,8 @@ def fetch_apewisdom(pages=6):
         if p >= int(j.get("pages") or 1):
             break
         time.sleep(0.5)
+    if sub != "all-stocks":
+        return res
     SOURCE_STATUS["reddit_apewisdom"] = "ok" if res else SOURCE_STATUS.get("apewisdom", "brak")
     return res
 
@@ -711,9 +713,9 @@ def yahoo_news(sym):
         title = c.get("title") or it.get("title")
         if ts and now - ts <= 3 * 86400:
             cnt += 1
-            if title and len(heads) < 3:
+            if title:
                 heads.append(title[:140])
-    return {"count": cnt, "headlines": heads}
+    return {"count": cnt, "headlines": heads[:3], "titles": heads[:12]}
 
 
 def google_trends(symbols, sleep=2.0):
@@ -1470,8 +1472,10 @@ def live_refresh(args):
                 r[k] = list(v.values()) if isinstance(v, dict) else (v or [])
         LIVE["base"] = base
     log(f"Ceny na żywo dla {len(recs)} spółek...")
-    quotes = live_quotes(sorted(r["ticker"] for r in recs))
-    LIVE["ok"] = len(quotes) >= len(recs) / 2
+    have = {r["ticker"] for r in recs}
+    extra = [r for r in BUZZ["rows"] if r["ticker"] not in have]
+    quotes = live_quotes(sorted(have | {r["ticker"] for r in extra}))
+    LIVE["ok"] = sum(t in quotes for t in have) >= len(recs) / 2
     if not quotes:
         print("  brak danych bieżącej sesji – pomijam")
         return True
@@ -1480,9 +1484,10 @@ def live_refresh(args):
     for r in recs:                                  # chwilowy brak odpowiedzi: zostaje ostatnia znana cena (z jej godziną)
         if r["ticker"] not in quotes and before[r["ticker"]][0]:
             r["live"], r["mf_live"] = before[r["ticker"]]
+    apply_live(extra, quotes)
     ts = base["live_ts"] = time.time()
     base["sources"] = dict(base.get("sources") or {}, ceny_na_zywo=SOURCE_STATUS.get("ceny_na_zywo", ""))
-    small = {r["ticker"]: dict(r["live"], mf=r.get("mf_live")) for r in recs if r.get("live")}
+    small = {r["ticker"]: dict(r["live"], mf=r.get("mf_live")) for r in recs + extra if r.get("live")}
     saved = fb_put("swing/live", {"ts": ts, "q": small}, critical=False)
     if ts - LIVE["full_ts"] >= LIVE_FULL_EVERY - 10:
         fb_upload(base)
@@ -1516,7 +1521,7 @@ def run_premarket(args, out_dir, today):
     user = USER_STATE
     watch = set(user.get("watch", [])) | {x["t"] for x in user.get("open_trades", [])}
     names = {t: sv(r.get("name")) for t, r in prev_res.items()}
-    ape = fetch_apewisdom(pages=3) if not args.no_social else {}
+    ape = EXTRA["ape"] = fetch_apewisdom(pages=6) if not args.no_social else {}
     st_tr = fetch_stocktwits_trending() if not args.no_social else {}
     yh_tr = fetch_yahoo_trending() if not args.no_social else {}
     for t in sorted(ape, key=lambda x: -ape[x].get("mentions", 0))[:100]:
@@ -1925,6 +1930,249 @@ def _perf(df, d, spy_c, spy_dates):
     return out
 
 
+# --------------------------------------------------------------------------- #
+# Zakładka „Głośno”: małe spółki, o których nagle więcej piszą na Reddicie i w newsach
+# --------------------------------------------------------------------------- #
+BUZZ = {"rows": [], "ts": 0.0}  # ostatnia lista (dla cen na żywo co minutę) i czas jej zrobienia
+BUZZ_MAX, BUZZ_NEWS, BUZZ_DAYS, BUZZ_EVERY = 130, 60, 14, 10 * 60
+WORDS = set("A AA AI ALL AN AND ANY ARE AS AT BE BIG BY CAN CAR CASH CEO DD DO EU EV FOR FUN GO GOOD HAS HE HOLD HOPE IT KEY LIFE "
+            "LOVE LOW MAN ME MOM MOVE NEXT NICE NOW OI ON ONE OPEN OR OUT PAY PLAY PR REAL RUN SAFE SEE SHE SO TELL THE TRUE TWO UP USA "
+            "VERY WAY WELL YOU".split())          # tickery, które są zwykłymi słowami: licznik wpisów bywa zawyżony
+
+
+def buzz_growth(m, prev):
+    """Wzrost liczby wpisów doba do doby; +3 tłumi szum przy pojedynczych wpisach."""
+    return (m + 3) / ((prev or 0) + 3)
+
+
+# Proste słowa kluczowe w nagłówkach newsów (po angielsku): etykieta, czy ostrzeżenie, wzorzec. To dopasowanie słów, nie rozumienie tekstu.
+NEWS_TAGS = [
+    ("emisja akcji", 1, r"(public|direct|registered|stock|share|private|secondary)\s+(offering|placement)|at-the-market|\bATM (program|offering)|dilut|prices .*offering|million share (plan|sale)"),
+    ("reverse split", 1, r"reverse (stock )?split"),
+    ("bankructwo", 1, r"bankrupt|chapter 11|going concern|insolven|default(s|ed)? on"),
+    ("groźba wycofania z giełdy", 1, r"delist|nasdaq (notice|notification|deficiency)|non-?compliance|minimum bid"),
+    ("pozew / śledztwo", 1, r"lawsuit|class action|investigat|fraud|subpoena|\bprobe\b|SEC charges|short[- ]seller|short report"),
+    ("zwolnienia", 1, r"layoffs?|job cuts|slash(es|ed)? .*jobs|jobs are slashed"),
+    ("FDA / badania leku", 0, r"\bFDA\b|phase (1|2|3|i{1,3})\b|clinical trial|topline|clearance|breakthrough (therapy|designation)|regulatory filing"),
+    ("przejęcie / fuzja", 0, r"acqui(re|res|red|sition)|merger|buyout|takeover|go(ing)? private|tender offer|to be bought"),
+    ("kontrakt / umowa", 0, r"contract|agreement|partner(s|ed|ship)?\b|\bdeal\b|\blease\b|purchase order|awarded|collaborat"),
+    ("wyniki / prognoza", 0, r"(beats?|tops?|miss(es)?|raises?|cuts?|lowers?) .*(estimates|guidance|forecast|expectations)|record (revenue|sales)|quarter(ly)? results|\bQ[1-4]\b .*(results|earnings|revenue)"),
+]
+NEWS_TAGS = [(n, w, re.compile(p, re.I)) for n, w, p in NEWS_TAGS]
+GENERIC = {"the", "new", "american", "first", "united", "global", "national", "general", "advanced", "digital", "us", "u.s."}
+
+
+def about_company(title, sym, name):
+    """Czy nagłówek jest o tej spółce, a nie tylko podpięty pod jej ticker (Yahoo często tak robi)."""
+    if re.search(rf"(?<![A-Za-z]){re.escape(sym)}(?![A-Za-z])", title):
+        return True
+    w = re.findall(r"[A-Za-z0-9.&'-]+", name or "")
+    key = " ".join(w[:2] if w and w[0].lower() in GENERIC else w[:1])
+    return len(key) >= 3 and key.lower() in title.lower()
+
+
+def news_tags(titles, sym, name):
+    """Tematy ważnych newsów o spółce: [(etykieta, 1 = ostrzeżenie)]"""
+    out = {}
+    for t in titles or []:
+        if about_company(t, sym, name):
+            for n, warn, rx in NEWS_TAGS:
+                if rx.search(t):
+                    out.setdefault(n, warn)
+    return sorted(out.items(), key=lambda x: -x[1])
+
+
+def buzz_moves(r):
+    """(zmiana 1 dzień, zmiana 5 dni) razem z trwającą sesją."""
+    r1, r5, live = r.get("ret_1d") or 0, r.get("ret_5d") or 0, r.get("live") or {}
+    if live.get("chg") is not None and r.get("base5"):
+        return live["chg"], live["p"] / r["base5"] - 1
+    return r1, r5
+
+
+def pump_risk(r):
+    """(0 niskie | 1 średnie | 2 wysokie, powody). Punkty za typowe cechy pump & dump."""
+    r1, r5 = buzz_moves(r)
+    price, mcap = (r.get("live") or {}).get("p") or r.get("price") or 99, r.get("mcap") or 1e12
+    tags = r.get("tags") or []
+    pts, why = 0, []
+
+    def add(cond, n, text):
+        nonlocal pts
+        if cond:
+            pts += n
+            why.append(text)
+    add(price < 1 or mcap < 5e7, 2, "bardzo mała spółka albo cena poniżej 1 $")
+    add(not (price < 1 or mcap < 5e7) and (price < 5 or mcap < 3e8), 1, "mała spółka albo cena poniżej 5 $")
+    add(r5 > 0.30 or r1 > 0.20, 2, "gwałtowny wzrost kursu")
+    add(buzz_growth(r["m"], r.get("prev")) >= 2.5, 1, "nagły skok liczby wpisów")
+    add(r.get("news") is not None and not any(not w for _, w in tags), 1, "brak ważnego newsa, który by to tłumaczył")
+    add(any(n in ("emisja akcji", "reverse split", "groźba wycofania z giełdy") for n, _ in tags), 1, "news o emisji akcji, splicie lub delistingu")
+    add(r["m"] >= 5 and r.get("up") is not None and r["up"] / r["m"] < 1, 1, "dużo wpisów, a prawie bez plusów (może spam)")
+    add((r.get("avg_dollar_vol") or 0) < 2e6, 1, "mały obrót, łatwo poruszyć kursem")
+    return (2 if pts >= 5 else 1 if pts >= 3 else 0), why
+
+
+def buzz_kind(r):
+    """Sytuacja: pump (ryzyko pump & dump) | flew (już wystrzeliła) | squeeze (możliwy) | early (szum rośnie, kurs stoi) | None"""
+    r1, r5 = buzz_moves(r)
+    up = buzz_growth(r["m"], r.get("prev"))
+    if (r5 > 0.30 or r1 > 0.20) and r.get("risk") == 2:
+        return "pump"
+    if r5 > 0.25 or r1 > 0.15:
+        return "flew"
+    if (r.get("short") or 0) >= 0.20 and up >= 1.5 and r["m"] >= 5:
+        return "squeeze"
+    if up >= 1.5 and r["m"] >= 5 and abs(r5) < 0.10:
+        return "early"
+    return None
+
+
+def buzz_info(tickers, cache, budget_s=60):
+    """Wielkość spółki, akcje w obrocie i % sprzedanych na krótko (Yahoo), raz dziennie na spółkę."""
+    import yfinance as yf
+    today, t0, fails = now_eastern().date().isoformat(), time.time(), 0
+    for t in tickers:
+        if (cache.get(t) or {}).get("c") == today:
+            continue
+        if fails >= 6 or time.time() - t0 > budget_s:
+            break
+        try:
+            i = yf.Ticker(t).info or {}
+            cache[t] = {"c": today, "mcap": i.get("marketCap"), "float": i.get("floatShares"), "short": i.get("shortPercentOfFloat")}
+            fails = 0
+        except Exception:
+            fails += 1
+        time.sleep(0.05)
+    return cache
+
+
+def buzz_track(tr, rows, d):
+    """Zapamiętuje dzień, w którym mała spółka pierwszy raz dostała daną etykietę (ponownie najwcześniej po 30 dniach)."""
+    for r in rows:
+        if not r.get("k") or not r.get("price") or not r.get("small"):
+            continue
+        key = f"{r['ticker']}_{r['k']}"
+        old = tr.get(key)
+        if not old or (dt.date.fromisoformat(d) - dt.date.fromisoformat(old["d"])).days > 30:
+            tr[key] = {"t": r["ticker"], "k": r["k"], "d": d, "p": r["price"]}
+    cut = (dt.date.fromisoformat(d) - dt.timedelta(days=150)).isoformat()
+    return {k: e for k, e in tr.items() if e.get("d", "") >= cut}
+
+
+def buzz_eval(tr, prices, spy_df):
+    """Co działo się potem: średnia i mediana po 5/10 sesjach, też względem S&P 500."""
+    spy_c = spy_df["Close"].dropna() if spy_df is not None and not spy_df.empty else None
+    spy_dates = [x.date().isoformat() for x in spy_c.index] if spy_c is not None else []
+    out = {}
+    for k in ("early", "squeeze", "flew", "pump"):
+        E = [e for e in tr.values() if e["k"] == k]
+        P = [p for p in (_perf(prices[e["t"]].dropna(subset=["Close"]), e["d"], spy_c, spy_dates) for e in E if prices.get(e["t"]) is not None) if p]
+        out[k] = {"n": len(E)}
+        for hz in (5, 10):
+            st = _stats([p.get(f"r{hz}") for p in P if p.get(f"r{hz}") is not None])
+            xs = [p[f"x{hz}"] for p in P if p.get(f"x{hz}") is not None]
+            if st.get("n"):
+                out[k][f"h{hz}"] = dict(st, exc=float(np.mean(xs)) if xs else None)
+    return out
+
+
+def run_buzz(ape, full=False):
+    """Buduje i zapisuje swing/buzz. Awaria nie może zepsuć głównego skanu (wywołanie w try)."""
+    t0 = time.time()
+    if not EXCH:
+        load_universe()
+    penny, sq = fetch_apewisdom(2, "pennystocks"), fetch_apewisdom(1, "Shortsqueeze")
+    n = {}
+    for src in (ape, penny, sq):
+        for t, v in src.items():
+            if t in EXCH and v["mentions"] > n.get(t, {"mentions": -1})["mentions"]:
+                n[t] = v
+    pick = sorted((t for t, v in n.items() if v["mentions"] >= 3 or (v["mentions"] >= 2 and (t in penny or t in sq))),
+                  key=lambda t: -n[t]["mentions"])[:BUZZ_MAX]
+    if not pick:
+        return None
+    log(f"Głośno na Reddicie: {len(pick)} spółek...")
+    hist = fb_get("swing/buzz_hist") or {}
+    today = now_eastern().date().isoformat()
+    past = {d: h for d, h in sorted(hist.items()) if d < today and isinstance(h, dict)}
+    info = buzz_info(pick, fb_get("swing/buzz_info") or {})
+    prices = download_prices(pick + ["SPY"], period="6mo" if full else "3mo", track=False)
+    rows = []
+    for t in pick:
+        df = prices.get(t)
+        df = df.dropna(subset=["Close", "Volume"]) if df is not None else None
+        if df is None or len(df) < 22:
+            continue
+        c, v, i, a = df["Close"].astype(float), df["Volume"].astype(float), info.get(t) or {}, n[t]
+        pc = c.shift(1)
+        N = pd.concat([df["High"] - df["Low"], (df["High"] - pc).abs(), (df["Low"] - pc).abs()], axis=1).max(axis=1).ewm(alpha=1 / 20, adjust=False).mean()
+        avg = float(v.iloc[-21:-1].mean())
+        price, mcap = float(c.iloc[-1]), i.get("mcap")
+        days = [((past[d].get(t) or {}).get("m") or 0) for d in list(past)[-9:]]
+        rows.append({"ticker": t, "name": a.get("name") or "", "exch": EXCH.get(t, ""), "m": a["mentions"], "prev": a.get("mentions_24h") or 0,
+                     "up": a.get("upvotes"), "penny": (penny.get(t) or {}).get("mentions"), "sq": (sq.get(t) or {}).get("mentions"),
+                     "hist": days + [a["mentions"]], "price": r2(price, 4 if price < 1 else 2), "ret_1d": r2(price / float(c.iloc[-2]) - 1, 4),
+                     "ret_5d": r2(price / float(c.iloc[-6]) - 1, 4), "ret_20d": r2(price / float(c.iloc[-21]) - 1, 4),
+                     "vr": r2(float(v.iloc[-1]) / avg) if avg else None, "avg_vol": r2(avg, 0), "avg_dollar_vol": r2(float((c * v).tail(20).mean()), 0),
+                     "n": r2(float(N.iloc[-1]), 4), "base5": r2(float(c.iloc[-5]), 4), "mcap": mcap, "float": i.get("float"), "short": r2(i.get("short"), 4),
+                     "small": 1 if price < 5 or (mcap or 1e12) < 2e9 else 0, "word": 1 if t in WORDS else 0})
+    if not rows:
+        return None
+    # newsy: najpierw małe spółki z największym wzrostem liczby wpisów
+    rows.sort(key=lambda r: (-r["small"], -buzz_growth(r["m"], r["prev"])))
+    yday = past[max(past)] if past else {}
+    for r in rows[:BUZZ_NEWS]:
+        nw = yahoo_news(r["ticker"])
+        if nw:
+            mine = [x for x in nw["titles"] if about_company(x, r["ticker"], r["name"])]
+            r.update(news=nw["count"], heads=(mine + [x for x in nw["titles"] if x not in mine])[:4], about=len(mine),
+                     tags=news_tags(nw["titles"], r["ticker"], r["name"]), news_prev=(yday.get(r["ticker"]) or {}).get("n"))
+    if us_session() == "regular":
+        apply_live(rows, live_quotes(sorted(r["ticker"] for r in rows)))
+    for r in rows:
+        g = buzz_growth(r["m"], r["prev"])
+        r["risk"], r["risk_why"] = pump_risk(r)
+        r["k"] = buzz_kind(r)
+        r["heat"] = r2(50 * scale(math.log2(g), 0, 3) + 20 * scale(math.log10(r["m"]), 0.4, 2)
+                       + 15 * scale((r.get("up") or 0) / r["m"], 1, 10) + 15 * nz(scale(r.get("news"), 0, 8)), 0)
+    rows.sort(key=lambda r: -r["heat"])
+    past[today] = {r["ticker"]: {"m": r["m"], "n": r.get("news")} for r in rows}
+    out = {"generated_ts": time.time(), "generated": now_eastern().strftime("%Y-%m-%d %H:%M"), "rows": rows}
+    if full:
+        tr = buzz_track(fb_get("swing/buzz_track") or {}, rows, LAST_BAR["date"] or today)
+        miss = sorted({e["t"] for e in tr.values()} - set(prices))
+        if miss:
+            prices.update(download_prices(miss, period="6mo", track=False))
+        out["stats"] = buzz_eval(tr, prices, prices.get("SPY"))
+        fb_put("swing/buzz_track", tr, critical=False)
+    else:
+        out["stats"] = fb_get("swing/buzz/stats")
+    fb_put("swing/buzz", out, critical=False)
+    fb_put("swing/buzz_hist", {d: past[d] for d in sorted(past)[-BUZZ_DAYS:]}, critical=False)
+    fb_put("swing/buzz_info", {t: info[t] for t in pick if t in info}, critical=False)
+    BUZZ.update(rows=rows, ts=time.time())
+    print(f"Głośno: zapisano {len(rows)} spółek, w tym małych {sum(r['small'] for r in rows)} ({time.time() - t0:.0f} s).")
+    return out
+
+
+def buzz_safe(mode):
+    """mode: full/quick po skanie; live i ext (w sesji i poza nią) najwyżej co BUZZ_EVERY sekund."""
+    try:
+        if not FB["url"]:
+            return
+        if mode in ("live", "ext"):
+            last = max(BUZZ["ts"], (fb_get("swing/buzz/generated_ts") or 0) if mode == "ext" else 0)
+            if time.time() - last < BUZZ_EVERY - 20:
+                return
+            BUZZ["ts"] = time.time()                       # także po nieudanej próbie: nie ponawiamy co minutę
+        ape = fetch_apewisdom(2) if mode == "live" else EXTRA.get("ape")
+        if ape:
+            run_buzz(ape, full=mode == "full")
+    except Exception as e:
+        print(f"  ! zakładka Głośno pominięta: {e.__class__.__name__}: {e}")
+
+
 def evaluate_tracker(tr, prices, spy_df, on_list, mf_now=None):
     rows = []
     gperf = {k: [] for k, _ in TRACK_GROUPS}
@@ -2263,7 +2511,7 @@ def run_live(args, out_dir, today):
     prev = load_prev_latest() if FB["url"] else None
     if not args.no_social:
         log("[1/5] Pobieram trendy social (Reddit/ApeWisdom, StockTwits, Yahoo)...")
-        ape = fetch_apewisdom()
+        ape = EXTRA["ape"] = fetch_apewisdom()
         st_trend = fetch_stocktwits_trending()
         yh_trend = fetch_yahoo_trending()
         SOURCE_STATUS.setdefault("stocktwits", "ok" if st_trend else "brak")
@@ -2925,7 +3173,10 @@ def run_loop(args, out_dir):
                         a.mode = "quick"
                         run_scan_once(a, out_dir, today)
                         last_quick = time.time()
-                    elif not LIVE["ok"]:
+                    elif LIVE["ok"]:
+                        if not getattr(a, "no_social", False):
+                            buzz_safe("live")
+                    else:
                         print("  ! Yahoo oddało mniej niż połowę cen – następna próba za 5 minut")
                 if a.mode == "quick":
                     LIVE.update(base=None, full_ts=time.time(), ok=True)      # nowy skan = nowa lista spółek
@@ -3051,6 +3302,7 @@ def run_scan_once(args, out_dir, today):
         payload, el = run_premarket(args, out_dir, today)
         (out_dir / "premarket.json").write_text(json.dumps(clean(payload), ensure_ascii=False, default=str), encoding="utf-8")
         fb_upload_premarket(payload)
+        buzz_safe("ext")
         if not args.no_alerts:
             run_alerts("ext", payload)
         print(f"Poza sesją ({payload['session_pl']}) zapisane do Firebase ({payload['count']} spółek, {payload['with_premarket']} z ruchem poza sesją).")
@@ -3074,6 +3326,7 @@ def run_scan_once(args, out_dir, today):
     if args.firebase:
         fb_upload(LAST_PAYLOAD["obj"])
         fb_upload_extras()
+        buzz_safe(LAST_PAYLOAD.get("scan_mode", "full"))
         print(f"Wyniki zapisane do Firebase ({len(recs)} spółek).")
         if not args.no_alerts:
             run_alerts(LAST_PAYLOAD.get("scan_mode", "full"), LAST_PAYLOAD["obj"])

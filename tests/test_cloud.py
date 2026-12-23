@@ -1,4 +1,6 @@
 """Zapis do bazy, synchronizacja, alerty Telegram i spójność plików w repo."""
+import types
+import sys
 import argparse
 import json
 import re
@@ -129,3 +131,80 @@ def test_logi_nie_zdradzaja_kluczy(sc):
 def test_workflow_uruchamia_istniejacy_najnowszy_skaner():
     yml = (ROOT / ".github/workflows/scan.yml").read_text(encoding="utf-8")
     assert set(re.findall(r"swing_scanner_v\d+\.py", yml)) == {newest_scanner().name}
+
+
+BASE = {"ticker": "ABCD", "m": 20, "prev": 2, "up": 100, "price": 2.0, "mcap": 1e8, "short": 0.05, "ret_1d": 0.0, "ret_5d": 0.0,
+        "avg_dollar_vol": 1e7, "news": 0, "tags": []}
+
+
+def test_ryzyko_pump_i_sytuacja(sc):
+    def f(**ch):
+        r = dict(BASE, **ch)
+        r["risk"], r["risk_why"] = sc.pump_risk(r)
+        return r["risk"], sc.buzz_kind(r)
+    assert f() == (1, "early")
+    assert f(ret_5d=0.5) == (2, "pump")
+    assert f(ret_5d=0.5, mcap=5e9, price=40, news=4, tags=[("kontrakt / umowa", 0)]) == (1, "flew")
+    assert f(short=0.3, news=3, tags=[("wyniki / prognoza", 0)]) == (0, "squeeze")
+    assert f(live={"p": 2.9, "chg": 0.45}, base5=2.0) == (2, "pump")                    # skok w trakcie sesji
+    assert f(m=20, prev=20)[1] is None
+    assert "spam" in " ".join(sc.pump_risk(dict(BASE, up=3))[1])
+
+
+@pytest.mark.parametrize("title, tags", [
+    ("NUAI Stock Rallies After New Era Energy Signs $5.2B AI Data Center Lease", ["kontrakt / umowa"]),
+    ("New Era Energy announces pricing of $50 million public offering", ["emisja akcji"]),
+    ("New Era Energy announces 1-for-20 reverse stock split", ["reverse split"]),
+    ("FDA grants clearance to New Era device", ["FDA / badania leku"]),
+    ("New Era to be acquired by Exxon in all-cash merger", ["przejęcie / fuzja"]),
+    ("Exxon agrees to merger with Chevron", []),                                        # newsy o kimś innym
+    ("Can You Still Justify Buying New Era Stock Today?", []),
+])
+def test_slowa_kluczowe_w_newsach(sc, title, tags):
+    assert [n for n, _ in sc.news_tags([title], "NUAI", "New Era Energy & Digital")] == tags
+
+
+def test_zakladka_glosno(sc, db, clock, monkeypatch):
+    clock.set(2026, 12, 23, 10, 0)
+    sc.EXCH.update({t: "NASDAQ" for t in ("ABCD", "BIGG", "NOW", "LOWW")})
+    ape = {t: {"mentions": m, "mentions_24h": p, "upvotes": m * 6, "name": n} for t, m, p, n in
+           (("ABCD", 20, 2, "Abcd Labs"), ("BIGG", 30, 29, "Bigg Inc"), ("NOW", 8, 1, "ServiceNow"), ("LOWW", 2, 0, "Loww"), ("SPY", 200, 100, "ETF"))}
+    days = pd.bdate_range("2026-09-01", "2026-12-22")
+    px = {"ABCD": 2.0, "BIGG": 90.0, "NOW": 800.0, "LOWW": 3.0, "SPY": 700.0, "ZZZZ": 1.0}
+    frame = lambda t: pd.DataFrame({k: px[t] for k in ("Open", "High", "Low", "Close")} | {"Volume": 1e6}, index=days)
+    monkeypatch.setattr(sc, "fetch_apewisdom", lambda pages=6, sub="all-stocks": {} if sub != "all-stocks" else ape)
+    monkeypatch.setattr(sc, "download_prices", lambda ts, **k: {t: frame(t) for t in ts})
+    monkeypatch.setattr(sc, "yahoo_news", lambda t: {"count": 2, "headlines": [], "titles": [f"{t} announces public offering", "Inny news"]})
+    monkeypatch.setattr(sc, "live_quotes", lambda ts, **k: {t: {"p": px[t] * 1.1, "prev": px[t], "vol": 5e5, "hi": px[t], "lo": px[t], "ts": clock.t} for t in ts})
+    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(Ticker=lambda t: types.SimpleNamespace(
+        info={"marketCap": 5e7 if t == "ABCD" else 5e10, "floatShares": 1e7, "shortPercentOfFloat": 0.25})))
+    db.put("swing/buzz_hist", {"2026-12-22": {"ABCD": {"m": 2, "n": 0}}})
+    sc.EXTRA["ape"] = ape
+    sc.buzz_safe("full")
+    rows = {r["ticker"]: r for r in db.get("swing/buzz/rows")}
+    assert set(rows) == {"ABCD", "BIGG", "NOW"}                                         # bez ETF-ów i pojedynczych wpisów
+    a = rows["ABCD"]
+    assert (a["k"], a["small"], a["hist"], a["news_prev"], a["tags"]) == ("squeeze", 1, [2, 20], 0, [["emisja akcji", 1]])
+    assert rows["NOW"]["word"] == 1 and rows["BIGG"]["small"] == 0 and a["heat"] > rows["BIGG"]["heat"]
+    assert a["live"]["p"] == pytest.approx(2.2) and a["heads"][0].startswith("ABCD")
+    assert list(db.get("swing/buzz_track")) == ["ABCD_squeeze"]
+    db.puts.clear()                                                                     # w sesji: co 10 minut, nie częściej
+    clock.advance(300)
+    sc.buzz_safe("live")
+    assert db.puts == []
+    clock.advance(300)
+    sc.buzz_safe("live")
+    assert "/swing/buzz" in db.puts and "/swing/buzz_track" not in db.puts
+    monkeypatch.setattr(sc, "fetch_apewisdom", lambda *a, **k: 1 / 0)                   # awaria źródła nie psuje skanu
+    clock.advance(600)
+    sc.buzz_safe("live")
+
+
+def test_glosno_co_bylo_potem(sc):
+    d = pd.bdate_range("2026-12-01", periods=12)
+    df = lambda step: pd.DataFrame({"Close": [100 + step * i for i in range(12)]}, index=d, dtype=float)
+    rows = [{"ticker": "AAA", "k": "early", "price": 100, "small": 1}, {"ticker": "BBB", "k": "early", "price": 9, "small": 0}]
+    tr = sc.buzz_track({}, rows, "2026-12-01")
+    assert list(tr) == ["AAA_early"] and sc.buzz_track(tr, rows, "2026-12-10")["AAA_early"]["d"] == "2026-12-01"
+    st = sc.buzz_eval(tr, {"AAA": df(2)}, df(1))
+    assert st["early"]["h5"]["med"] == 0.1 and st["early"]["h10"]["exc"] == pytest.approx(0.1) and st["pump"] == {"n": 0}

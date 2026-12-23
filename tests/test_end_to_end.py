@@ -61,10 +61,13 @@ class FakeYahoo:
 def scanned(sc, db, clock, monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(
         download=FakeYahoo(clock).download,
-        Ticker=lambda t: types.SimpleNamespace(calendar={"Earnings Date": [datetime.date(2026, 12, 28)]} if t[:2] == "AA" else {})))
+        Ticker=lambda t: types.SimpleNamespace(
+            info={"marketCap": 2e8, "floatShares": 9e6, "shortPercentOfFloat": 0.3},
+            news=[{"title": f"{t} signs major contract", "providerPublishTime": clock.t - 3600}], calendar={"Earnings Date": [datetime.date(2026, 12, 28)]} if t[:2] == "AA" else {})))
     monkeypatch.setattr(sc, "load_universe", lambda: (sc.EXCH.update({t: "NYSE" for t in NAMES}), {t: f"Spółka {t}" for t in NAMES})[1])
     monkeypatch.setattr(sc, "fetch_sectors", lambda *a, **k: False)
-    monkeypatch.setattr(sc, "fetch_apewisdom", lambda **k: {"AAA": {"mentions": 50, "mentions_24h_ago": 10, "rank": 1, "name": "<b>x</b>"}})
+    monkeypatch.setattr(sc, "fetch_apewisdom", lambda *a, **k: {
+        t: {"mentions": m, "mentions_24h": 10, "upvotes": 5 * m, "rank": 1, "name": "<b>x</b>"} for t, m in (("AAA", 50), ("AAB", 25), ("ACC", 9))})
     full_bt = sc.hist_backtest                    # sztuczny zegar nie odmierza limitu czasu, więc mniejsza próba
     monkeypatch.setattr(sc, "hist_backtest", lambda *a, **k: full_bt(*a, **dict(k, max_tickers=6, step=10)))
 
@@ -92,6 +95,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     dips = [r for r in recs.values() if r.get("moment") == "dip"]
     assert dips and set(r["ticker"] for r in dips) <= set(scanned.get("swing/strong"))
     assert {"dip", "ok"} <= {g["key"] for g in bt["track"]["groups"] if g["n"]}
+    assert [r["ticker"] for r in scanned.get("swing/buzz/rows")] == ["AAA", "AAB", "ACC"] and scanned.get("swing/buzz/stats")
     rows = bt["track"]["rows"]
     assert any(r.get("mfp", {}).get("days") for r in rows), "brak historii Mojego filtra"
     assert any(r.get("tt", {}).get("fill") for r in rows), "brak wejść Żółwia"
@@ -114,6 +118,8 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert out["badSort"] == []
     assert out["earn"] == {"cell": "⚠ 4 d", "hidden": True, "first": True}
     assert out["low"] == {"def": 40, "ok": True, "search": True, "all": True, "saved": "0", "back": True, "why": True, "card": True}
+    assert out["buzz"] == {"rows": 3, "xss": True, "tag": True, "det": True, "live": True, "size": 0, "plan": True}
+    assert out["plan"] == {"calc": [8, 960, 110, 80], "frac": 0.5, "amt": True, "journal": "120,110", "line": True, "none": True}
     assert out["moment"] == {"only": True, "good": True, "live": ["dip", "", "late"], "text": True, "study": True,
                              "zone": ["ok", "", "far", "earn", "wait", "ok", ""], "verdict": ["na razie się sprawdza", "za mało danych (5 z 30)", "bez różnicy", "na razie się nie sprawdza"]}
     assert out["live"] == {"price": True, "scroll": 120, "form": "NVDA,12.5,S", "typing": True, "after": True, "detail": "true,3,150"}
