@@ -1937,7 +1937,7 @@ BUZZ = {"rows": [], "ts": 0.0}  # ostatnia lista (dla cen na żywo co minutę) i
 BUZZ_MAX, BUZZ_NEWS, BUZZ_DAYS, BUZZ_EVERY = 130, 60, 14, 10 * 60
 WORDS = set("A AA AI ALL AN AND ANY ARE AS AT BE BIG BY CAN CAR CASH CEO DD DO EU EV FOR FUN GO GOOD HAS HE HOLD HOPE IT KEY LIFE "
             "LOVE LOW MAN ME MOM MOVE NEXT NICE NOW OI ON ONE OPEN OR OUT PAY PLAY PR REAL RUN SAFE SEE SHE SO TELL THE TRUE TWO UP USA "
-            "VERY WAY WELL YOU".split())          # tickery, które są zwykłymi słowami: licznik wpisów bywa zawyżony
+            "VERY WAY WELL YOU PUMP CC CD".split())          # tickery, które są zwykłymi słowami: licznik wpisów bywa zawyżony
 
 
 def buzz_growth(m, prev):
@@ -2126,6 +2126,7 @@ def run_buzz(ape, full=False):
         nw = yahoo_news(r["ticker"])
         if nw:
             mine = [x for x in nw["titles"] if about_company(x, r["ticker"], r["name"])]
+            mine.sort(key=lambda x: not news_tags([x], r["ticker"], r["name"]))         # najpierw te, z których są etykiety
             r.update(news=nw["count"], heads=(mine + [x for x in nw["titles"] if x not in mine])[:4], about=len(mine),
                      tags=news_tags(nw["titles"], r["ticker"], r["name"]), news_prev=(yday.get(r["ticker"]) or {}).get("n"))
     if us_session() == "regular":

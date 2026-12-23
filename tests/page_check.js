@@ -144,6 +144,7 @@ srv.listen(0, '127.0.0.1', async () => {
       r.rows = tr().length; r.xss = !A.querySelector('td b b') && A.textContent.includes('<b>x</b>'); r.tag = tr()[0].textContent.includes('kontrakt / umowa');
       tr()[0].click(); r.det = $('#bzDet').textContent.includes('Ryzyko pump & dump') && $('#bzDet a').href.includes('reddit.com/search');
       r.plan = $('#bzDet .plan').textContent.includes('To tylko wyliczenie');
+      const w0 = BZ.rows.find(x => x.ticker === t), k0 = w0.k; w0.k = 'pump'; r.nopump = !bzDetail(w0).includes('class="plan"'); w0.k = k0;
       const was = LQ; LQ = {[t]: {p: 77.77, chg: .1, ts: Date.now() / 1000}}; renderBZ(); r.live = tr()[0].textContent.includes('77.77'); LQ = was;
       $('#bzSize').value = 'penny'; $('#bzSize').onchange({target: $('#bzSize')}); r.size = tr().length;
       $('#bzSize').value = 'small'; $('#bzSize').onchange({target: $('#bzSize')}); return r;
@@ -159,6 +160,9 @@ srv.listen(0, '127.0.0.1', async () => {
       const g = DATA.results.find(isGood), n = DATA.results.find(isLate) || DATA.results.find(x => !moment(x).k);
       r.line = planLine(g).includes('stop') && !!planFor(g); r.none = planLine(n) === '' && planFor(n) === null; return r;
     });
+    await page.evaluate(() => { setTab('scan'); openDetail(DATA.results.find(isGood).ticker); document.querySelector('#detail .plan').scrollIntoView(); });
+    await page.screenshot({path: path.join(shots, 'plan.png')});
+    await page.evaluate(() => closeDetail());
     // moment wejścia: filtr, opis na karcie, „za późno” liczone na żywo
     out.moment = await page.evaluate(() => {
       const d = DATA.results.find(r => r.moment === 'dip'), was = d.live, L = d.spark_close, k = L.length, now = Date.now() / 1000, r = {};

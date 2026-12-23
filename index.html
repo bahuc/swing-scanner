@@ -70,6 +70,7 @@
   .livedot{color:var(--good);font-size:9px;margin-left:4px;vertical-align:middle}
   .plan{margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
   .plan .row{margin-bottom:6px}
+  .plan input{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:16px}
   .plan button{margin-top:8px}
   .flag.green{background:#12291f;color:var(--good,#4cc2a0);border-color:#245a45}
   .flag.blue{background:#13233a;color:var(--accent2);border-color:#264769}
@@ -931,7 +932,7 @@ try{ BF.size = localStorage.getItem('swing_bz') || 'small'; }catch(e){}
 const BK = {early: ['blue', 'szum rośnie, kurs stoi', 'O spółce piszą wyraźnie więcej niż wczoraj, a kurs jeszcze się nie ruszył.'],
   squeeze: ['blue', 'możliwy squeeze', 'Dużo akcji sprzedano na krótko (co najmniej 20%), a szum rośnie. Tak zaczynał GameStop, ale większość takich sytuacji kończy się niczym.'],
   flew: ['', 'już wystrzeliła', 'Kurs jest już po dużym skoku. Kupno na tym etapie to pogoń za ceną.'],
-  pump: ['red', 'ryzyko pump & dump', 'Kurs i liczba wpisów gwałtownie rosną, a kilka cech pasuje do sztucznego pompowania. Po takim ruchu kurs często równie szybko spada.']};
+  pump: ['red', 'ryzyko pump & dump', 'Kurs gwałtownie skoczył, a kilka cech pasuje do sztucznego pompowania. Po takim ruchu kurs często równie szybko spada.']};
 const RISK = [['', 'niskie', 'mut'], ['', 'średnie', 'warnc'], ['red', 'wysokie', 'neg']];
 const tagHtml = r => r.tags.map(([n, w]) => `<span class="flag ${w ? 'red' : 'green'}">${w ? '⚠ ' : ''}${esc(n)}</span>`).join('');
 const bzLive = r => { const q = LQ[r.ticker]; return q && (!r.live || q.ts >= r.live.ts) ? {...r, live: q} : r; };
@@ -953,14 +954,14 @@ function bzDetail(r){
   return `<div class="box" id="bzDet"><h3>${esc(r.ticker)} <span class="mut" style="font-weight:400">${esc(r.name)}</span></h3>
     ${k ? `<div style="margin:6px 0"><span class="flag ${k[0]}">${k[1]}</span> ${k[2]}</div>` : ''}
     ${r.word ? '<div class="note">Ticker jest też zwykłym słowem, więc liczba wpisów może być zawyżona.</div>' : ''}
-    <div class="kv"><div><span>Wpisy na Reddicie, 24 h:</span> <b>${r.m}</b> (dobę wcześniej ${r.prev})</div><div><span>Plusy pod wpisami:</span> <b>${r.up ?? '–'}</b>${r.up != null ? ` (${num(r.up / r.m, 1)} na wpis: ${r.up / r.m >= 5 ? '<span class="pos">duże zainteresowanie</span>' : r.up / r.m < 1 ? '<span class="neg">prawie nikt nie popiera</span>' : 'zwyczajnie'})` : ''}</div><div><span>r/pennystocks · r/Shortsqueeze:</span> ${r.penny ?? 0} · ${r.sq ?? 0}</div>
+    <div class="kv"><div><span>Wpisy na Reddicie, 24 h:</span> <b>${r.m}</b> (dobę wcześniej ${r.prev})</div><div><span>Plusy pod wpisami:</span> <b>${r.up ?? '–'}</b>${r.up != null ? ` (${num(r.up / r.m, 1)} na wpis: ${r.up / r.m >= 5 ? '<b class="pos">duże zainteresowanie</b>' : r.up / r.m < 1 ? '<b class="neg">prawie nikt nie popiera</b>' : 'zwyczajnie'})` : ''}</div><div><span>r/pennystocks · r/Shortsqueeze:</span> ${r.penny ?? 0} · ${r.sq ?? 0}</div>
       <div><span>Newsy w Yahoo, 3 dni:</span> ${r.news ?? '–'}${r.news_prev != null ? ` (poprzedniego dnia ${r.news_prev})` : ''}</div><div><span>Kapitalizacja:</span> ${r.mcap != null ? money(r.mcap) + ' $' : '–'}</div>
       <div><span>Sprzedane na krótko:</span> ${r.short != null ? pct(r.short, 0) + ' akcji w obrocie' : '–'}</div><div><span>Akcje w obrocie:</span> ${r.float != null ? money(r.float) : '–'}</div>
-      <div><span>Średni obrót dzienny:</span> ${money(r.avg_dollar_vol)} $</div><div><span>20 dni:</span> <span class="${cls(r.ret_20d)}">${spct(r.ret_20d)}</span></div></div>
+      <div><span>Średni obrót dzienny:</span> ${money(r.avg_dollar_vol)} $</div><div><span>20 dni:</span> <b class="${cls(r.ret_20d)}">${spct(r.ret_20d)}</b></div></div>
     <div style="margin:8px 0"><b>Ryzyko pump &amp; dump: <span class="${RISK[r.risk][2]}">${RISK[r.risk][1]}</span></b>${r.risk_why.length ? `<div class="mut">${r.risk_why.map(esc).join(' · ')}</div>` : ''}</div>
     <div style="margin:8px 0"><b>Newsy:</b> ${r.tags.length ? tagHtml(r) : r.news == null ? '<span class="mut">nie sprawdzone</span>' : r.news ? '<span class="mut">są, ale bez ważnych słów kluczowych o tej spółce</span>' : '<span class="mut">brak w ostatnich 3 dniach</span>'}</div>
     ${r.heads.length ? `<ul class="sig">${r.heads.map(h => `<li>${esc(h)}</li>`).join('')}</ul>` : ''}
-    ${r.n ? planBox({t: r.ticker, entry: p, N: r.n, why: 'Głośno', exit: '', buzz: true}) : ''}
+    ${['pump', 'flew'].includes(r.k) ? '<div class="note"><b>Bez planu wejścia:</b> kurs jest po gwałtownym skoku, więc stop loss słabo tu chroni.</div>' : r.n ? planBox({t: r.ticker, entry: p, N: r.n, why: 'Głośno', exit: '', buzz: true}) : ''}
     <div class="dbtns">${L('https://www.reddit.com/search/?q=' + q + '&sort=new&t=week', 'Wpisy na Reddicie')} ${L('https://stocktwits.com/symbol/' + r.ticker, 'StockTwits')} ${L('https://finance.yahoo.com/quote/' + r.ticker + '/news', 'Newsy')} <button type="button" data-star="${esc(r.ticker)}">${isW(r.ticker) ? '★ Obserwujesz' : '☆ Obserwuj'}</button></div></div>`;
 }
 function renderBZ(){
@@ -973,7 +974,7 @@ function renderBZ(){
     <div class="form"><label>Wielkość spółki<select id="bzSize">${[['small', 'małe (do 2 mld $) i penny'], ['penny', 'tylko penny (poniżej 5 $)'], ['all', 'wszystkie']].map(([v, l]) => `<option value="${v}"${BF.size === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
     <div class="cards" style="padding:4px 0 8px">${Object.keys(BK).map(k => `<div class="card"><div class="k">${BK[k][1]}</div><div class="v">${cnt(k)}</div></div>`).join('')}</div>
     <div id="bzDetWrap">${sel ? bzDetail(sel) : ''}</div>
-    <div class="box"><h3>${rows.length} spółek <span class="mut" style="font-weight:400">· stan z ${ago(BZ.generated_ts)}</span></h3>
+    <div class="box"><h3>Spółek: ${rows.length} <span class="mut" style="font-weight:400">· stan z ${ago(BZ.generated_ts)}</span></h3>
     ${rows.length ? `<div class="tablewrap"><table class="narrow" data-s="bz" style="min-width:1240px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Wpisy 24 h</th><th class="ns">Dobę wcześniej</th><th class="ns">Plusy</th><th class="ns">Newsy 3 dni</th><th class="ns">Cena</th><th class="ns">Dziś</th><th class="ns">5 dni</th><th class="l ns">Sytuacja</th><th class="ns">Pump &amp; dump</th><th class="l ns">Ważne newsy</th><th class="ns">Kapitalizacja</th><th class="ns">Na krótko</th><th class="ns">Szum 0–100</th><th class="ns">Wpisy, 10 dni</th></tr></thead><tbody>
       ${rows.map(r => `<tr data-bz="${esc(r.ticker)}" class="${bzSel === r.ticker ? 'sel' : ''}" style="cursor:pointer"><td class="l"><span class="tk">${esc(r.ticker)}</span>${isW(r.ticker) ? ' ★' : ''}${r.word ? ' <span class="mut" title="zwykłe słowo">(słowo?)</span>' : ''}<div class="mut" style="font-size:11px">${esc((r.name || '').slice(0, 24))}</div></td>
         <td data-v="${r.m}"><b class="${r.m > r.prev ? 'pos' : ''}">${r.m}</b></td><td>${r.prev}</td><td data-v="${r.up ?? ''}">${r.up ?? '–'}</td><td data-v="${r.news ?? ''}">${r.news ?? '–'}${r.news_prev != null && r.news > r.news_prev ? ' <span class="pos">↑</span>' : ''}</td>
@@ -1009,7 +1010,7 @@ const stopCell = r => { const P = planFor(r); return `<td>${P ? num(P.entry - 2 
 function planBox(P){
   const c = planCalc(P.entry, P.N, planAmt), d = P.entry < 1 ? 4 : 2;
   return `<div class="plan" data-plan='${esc(JSON.stringify(P)).replace(/'/g, '&#39;')}'><div class="row">Plan na <input class="planAmt" id="planAmt_${esc(P.t)}" type="number" min="10" step="100" value="${planAmt}" style="width:90px"> $</div>
-    <div class="kv"><div><span>${P.wait ? 'Wejście po wybiciu:' : 'Wejście teraz:'}</span> <b>${num(P.entry, d)}</b></div><div><span>Ile akcji:</span> <b>${c.q}</b> (${num(c.cost, 0)} $)</div>
+    <div class="kv"><div><span>${P.buzz ? 'Cena teraz:' : P.wait ? 'Wejście po wybiciu:' : 'Wejście teraz:'}</span> <b>${num(P.entry, d)}</b></div><div><span>Ile akcji:</span> <b>${c.q}</b> (${num(c.cost, 0)} $)</div>
     <div><span>Stop loss (2N):</span> <b class="neg">${c.ok ? num(c.stop, d) : 'brak sensownego'}</b> (−${pct(c.pct)})</div><div><span>Strata na stopie:</span> <b class="neg">ok. ${num(c.loss, 0)} $</b></div></div>
     ${P.exit ? `<div style="margin-top:6px"><span class="mut">Kiedy wyjść:</span> ${P.exit}</div>` : ''}
     <div class="note">${P.buzz ? 'To tylko wyliczenie, nie sygnał wejścia. ' : ''}N to przeciętny dzienny ruch ceny z ok. 20 dni. ${P.buzz ? 'Małe spółki często otwierają się z luką, więc strata bywa dużo większa niż na stopie.' : 'Przy luce cenowej strata może być większa.'}</div>
