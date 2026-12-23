@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v15.8"
+VERSION = "v15.9"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -1675,6 +1675,10 @@ def live_refresh(args):
     ts = base["live_ts"] = time.time()
     base["sources"] = dict(base.get("sources") or {}, ceny_na_zywo=SOURCE_STATUS.get("ceny_na_zywo", ""))
     small = {r["ticker"]: dict(r["live"], mf=r.get("mf_live")) for r in recs + extra if r.get("live")}
+    if LIVE.get("q") is None:
+        LIVE["q"] = fb_get("swing/live/q") or {}
+    old = {t: q for t, q in LIVE["q"].items() if t in seen_t | signals_active() and ts - (q.get("ts") or 0) < 4 * 86400}
+    small = LIVE["q"] = {**old, **small}              # chwilowy brak odpowiedzi Yahoo nie usuwa spółki z listy cen
     saved = fb_put("swing/live", {"ts": ts, "q": small}, critical=False)
     if ts - LIVE["full_ts"] >= LIVE_FULL_EVERY - 10:
         fb_upload(base)

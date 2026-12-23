@@ -429,3 +429,22 @@ def test_najlepszy_czas_tylko_gdy_spelnia_warunki(sc, clock):   # 23.12: AGL, CR
     assert f({"AAA"}, score=16.0, turtle=none) == ["moment:dip:AAA"]                 # ★ dostaje zawsze…
     assert sc.signal_kind("moment:dip:AAA", {"score": 16, "turtle": none}, 70) is None     # …ale do publicznych Sygnałów nie trafia
     assert sc.signal_kind("moment:dip:AAA", {"score": 60, "mf": 1}, 70) == "dip"
+
+
+def test_chwilowy_brak_ceny_nie_usuwa_spolki_z_sygnalow(sc, db, clock, monkeypatch):   # 23.12: 202 zamiast 203 cen
+    clock.set(2026, 12, 23, 10, 0)
+    db.put("swing/latest", {"results": [dict(REC, ticker="AAA")], "scan_mode": "quick", "generated_ts": 5})
+    db.put("swing/signals", {"x": {"t": "SIG", "k": "ok", "d": "2026-12-22", "ts": clock.t - 86400, "p": 20.0}})
+    old = clock.t - 5 * 86400
+    db.put("swing/live", {"ts": clock.t - 60, "q": {"SIG": {"p": 21, "ts": clock.t - 60}, "OUT": {"p": 5, "ts": clock.t - 60}, "AAA": {"p": 1, "ts": old}}})
+    rows = [("2026-12-22 15:55", 20, 100), ("2026-12-23 10:00", 22, 900)]
+    missing = {"SIG"}
+    monkeypatch.setattr(sc, "yf_download_intraday", lambda part, period="5d": pd.concat({t: bars(rows) for t in part if t not in missing}, axis=1))
+    args = argparse.Namespace(no_alerts=True)
+    assert sc.live_refresh(args)
+    q = db.get("swing/live/q")
+    assert q["SIG"]["p"] == 21 and q["AAA"]["p"] == 22 and "OUT" not in q       # brak odpowiedzi: ostatnia cena; spółka spoza list: usunięta
+    missing.clear()
+    clock.advance(60)
+    sc.live_refresh(args)
+    assert db.get("swing/live/q")["SIG"]["p"] == 22
