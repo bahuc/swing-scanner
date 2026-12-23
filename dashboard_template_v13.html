@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v16</title>
+<title>Swing Scanner v17</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -87,6 +87,8 @@
   .plan input{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:16px}
   .plan button{margin-top:8px}
   .flag.green{background:#12291f;color:var(--good,#4cc2a0);border-color:#245a45}
+  .secgrid{columns:4;column-gap:18px;font-size:13px;margin-top:4px} .secgrid>div{display:flex;justify-content:space-between;gap:8px;padding:5px 4px;break-inside:avoid;border-bottom:1px solid var(--line)} .secgrid [data-sec]{cursor:pointer} .secgrid .on{background:#13233a;border-radius:5px}
+  @media(max-width:900px){.secgrid{columns:2}}
   .flag.blue{background:#13233a;color:var(--accent2);border-color:#264769}
   .star{color:#3a465c;font-size:16px;cursor:pointer} .star.on{color:var(--warn)}
   .empty{padding:50px 24px;text-align:center;color:var(--muted)}
@@ -184,7 +186,7 @@
 <body>
 <header>
   <div>
-    <h1>Swing Scanner<small>v16</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v17</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -215,6 +217,7 @@
     <label class="flt">Min. score <input type="range" id="minScore" min="0" max="90" value="40"><b id="minScoreV" style="color:var(--text);width:24px">40</b></label>
     <label class="flt">Min. wolumen 3d <input type="range" id="minVol" min="1" max="3" step="0.1" value="1"><b id="minVolV" style="color:var(--text);width:52px">dowolny</b></label>
     <label class="flt">Sektor <select id="fSector"><option value="">wszystkie</option></select></label>
+    <label class="flt"><input type="checkbox" id="onlySecUp"> tylko z sektora, który dziś rośnie</label>
     <label class="flt"><input type="checkbox" id="onlyMF"> <b>Mój filtr</b> (jak w Finviz)</label>
     <label class="flt"><input type="checkbox" id="onlyRS"> tylko silni (RS ≥ 70)</label>
     <label class="flt"><input type="checkbox" id="onlySocial"> tylko z danymi social</label>
@@ -235,6 +238,7 @@
     <span class="spacer"></span>
     <span class="mut" id="liveNote" style="font-size:12px"></span>
   </div>
+  <div id="secToday"></div>
   <div id="cards" class="cards"></div>
   <main><div id="tableArea"></div></main>
 </section>
@@ -535,6 +539,7 @@ const COLS = [
   { k:'moment', t:'Moment', m:'Moment wejścia', get:r=>momentRank(r) },
   { k:'stop', t:'Stop 2N', m:'Odległość do stopu', get:r=>{ const P = planFor(r); return P ? 2 * P.N / P.entry : null; } },
   { k:'today', t:'Dziś', m:'Zmiana dziś (na żywo)', get:r=>liveOk(r) ? r.live.chg : null },
+  { k:'secday', t:'Sektor dziś', m:'Sektor dziś (zmiana)', get:r=>secChg(r) },
   { k:'rvol', t:'Wol. dziś', m:'Wolumen dziś', get:r=>liveOk(r) ? r.live.rvol : null },
   { k:'ret_1d', t:'1d', m:'Zmiana 1 dzień', get:r=>r.ret_1d },
   { k:'ret_5d', t:'5d', m:'Zmiana 5 dni', get:r=>r.ret_5d },
@@ -635,6 +640,26 @@ function sectorName(etf){
   const s = ((DATA && DATA.market && DATA.market.sectors) || []).find(x => x.etf === etf);
   return s ? s.name : etf;
 }
+// zmiana sektora (ETF) dziś: na żywo, a poza sesją z ostatniej sesji
+let SEC = {};
+const secLive = e => { const q = SEC[e]; return q && q.chg != null && Date.now() / 1000 - q.ts < 6 * 3600 && (!DATA || !DATA.last_bar || etDay(q.ts) >= DATA.last_bar) ? q : null; };
+const secRow = e => ((DATA && DATA.market && DATA.market.sectors) || []).find(x => x.etf === e);
+function secDay(e){
+  const q = secLive(e); if(q) return q.chg;
+  const M = (DATA && DATA.market) || {}, x = e === 'SPY' ? (M.indices || {}).SPY : secRow(e);
+  return x && x.ret_1d != null ? x.ret_1d : null;
+}
+const secChg = r => r.sector_etf ? secDay(r.sector_etf) : null;
+const secTxt = c => c == null ? '–' : `${c > 0 ? '▲' : c < 0 ? '▼' : ''} ${spct(c)}`;
+const secChip = r => { const c = secChg(r); return c == null ? '' : `<span class="flag ${c > 0 ? 'green' : c < 0 ? 'red' : ''}">${c > 0 ? '▲' : c < 0 ? '▼' : ''} ${esc(sectorName(r.sector_etf))} ${spct(c)}</span>`; };
+function secBox(){
+  const L = ((DATA && DATA.market && DATA.market.sectors) || []).map(s => ({e: s.etf, n: s.name, c: secDay(s.etf)})).filter(x => x.c != null).sort((a, b) => b.c - a.c), sel = $('#fSector').value, sp = secDay('SPY');
+  if(!L.length) return '';
+  const live = L.map(x => secLive(x.e)).find(Boolean), when = live ? `dziś, ${new Date(live.ts * 1000).toLocaleTimeString('pl-PL', {hour: '2-digit', minute: '2-digit'})}` : `ostatnia sesja${DATA.last_bar ? ' ' + dmy(DATA.last_bar) : ''}`;
+  return `<div class="box" id="secBox"><b>Sektory ${when}</b>: rośnie ${L.filter(x => x.c > 0).length} z ${L.length}${sp == null ? '' : ` · S&amp;P 500 <b class="${cls(sp)}">${spct(sp)}</b>`}
+    <div class="secgrid">${L.map(x => `<div data-sec="${esc(x.e)}" class="${sel === x.e ? 'on' : ''}"><span>${esc(x.n)}</span><b class="${cls(x.c)}" style="white-space:nowrap">${secTxt(x.c)}</b></div>`).join('')}</div>
+    <div class="note">Dotknij sektora, żeby zobaczyć tylko jego spółki. Drugie dotknięcie pokazuje znowu wszystkie. To tylko informacja: w badaniu 5 lat notowań sam wzrost sektora w danym dniu nie poprawiał wyniku po 10 sesjach.</div></div>`;
+}
 function populateSectors(){
   const sel = $('#fSector'), cur = sel.value;
   const set = new Map();
@@ -673,6 +698,7 @@ function filtered(){
     if(minV > 1 && (r.vol_ratio_3d ?? 0) < minV) return false;      // 1.0× = bez filtra
     if(sec && r.sector_etf !== sec) return false;
     if(onlyRS && (r.rs_rank ?? 0) < 70) return false;
+    if($('#onlySecUp').checked && !(secChg(r) > 0)) return false;
     if(onlyMF && !isMF(r)) return false;
     if(onlySocial && r.scores.social == null) return false;
     if(hideFlag && (r.flags.includes('ryzyko pump') || r.flags.includes('rozciągnięta'))) return false;
@@ -703,6 +729,7 @@ function render(){
   }
   const rows = filtered();
   const all = DATA.results;
+  $('#secToday').innerHTML = secBox();
   const hot = all.filter(r => r.pillars >= 3).length;
   const soc = all.filter(r => r.scores.social != null && r.scores.social >= 0.5).length;
   $('#cards').innerHTML = [
@@ -734,6 +761,7 @@ function render(){
       <td>${r.pillars}/4</td><td>${rs}</td>
       <td>${num(curPrice(r))}${liveOk(r) ? '<span class="livedot" title="na żywo">●</span>' : ''}</td>
       ${momentCell(r)}${stopCell(r)}<td class="${liveOk(r) ? cls(r.live.chg) : ''}">${liveOk(r) ? '<b>' + pct(r.live.chg) + '</b>' : '<span class="mut">–</span>'}</td>
+      <td>${secChip(r) || '<span class="mut">–</span>'}</td>
       <td>${liveOk(r) && r.live.rvol != null ? `<b class="${r.live.rvol >= 1.5 ? 'pos' : ''}">${num(r.live.rvol, 1)}×</b>` : '<span class="mut">–</span>'}</td>
       <td class="${cls(r.ret_1d)}">${pct(r.ret_1d)}</td>
       <td class="${cls(r.ret_5d)}">${pct(r.ret_5d)}</td>
@@ -756,7 +784,7 @@ function render(){
       <div class="mtop"><span class="star ${isMine(r.ticker)?'on':''}" data-star="${esc(r.ticker)}">★</span><span class="tk">${esc(r.ticker)}</span><span class="nm2">${esc(r.name)}${r.sector?` · ${esc(r.sector)}`:''}</span><span class="msc"><b>${num(r.score,1)}</b></span></div>
       <div class="mrow"><span>${num(curPrice(r))}${liveOk(r) ? '<span class="livedot">●</span>' : ''}</span>${liveOk(r) ? `<span class="${cls(r.live.chg)}">dziś <b>${pct(r.live.chg)}</b></span>${r.live.rvol != null ? `<span>wol. dziś <b class="${r.live.rvol >= 1.5 ? 'pos' : ''}">${num(r.live.rvol, 1)}×</b></span>` : ''}` : ''}<span class="${cls(r.ret_1d)}">1d ${pct(r.ret_1d)}</span><span class="${cls(r.ret_5d)}">5d ${pct(r.ret_5d)}</span><span>Wol <b>${num(r.vol_ratio_3d,1)}×</b></span><span>zmienność ${pct(r.atr_pct)}</span><span class="${r.rsi>75?'neg':''}">RSI ${num(r.rsi,0)}</span>${sort.key === 'avg_dollar_vol' ? `<span>obrót ${money(r.avg_dollar_vol)} $</span>` : ''}${r.rs_rank!=null?`<span class="${r.rs_rank>=80?'pos':(r.rs_rank<30?'neg':'')}">RS ${r.rs_rank}</span>`:''}</div>
       <div class="mrow mut"><span>${soc || 'brak danych social'}</span></div>
-      ${planLine(r)}<div class="mrow why"><span>Na liście, bo: <b>${esc(whyListed(r))}</b></span></div>
+      ${secChip(r) ? `<div class="mrow"><span>Sektor dziś: ${secChip(r)}</span></div>` : ''}${planLine(r)}<div class="mrow why"><span>Na liście, bo: <b>${esc(whyListed(r))}</b></span></div>
       ${flags ? `<div class="mflags">${flags}</div>` : ''}</div>`;
   }).join('');
   let miss = '';
@@ -807,6 +835,8 @@ function openDetail(t){
       <div><span>RS (percentyl rynku):</span> ${r.rs_rank!=null?`<b class="${r.rs_rank>=80?'pos':(r.rs_rank<30?'neg':'')}">${r.rs_rank}</b>/99`:'–'}</div>
       <div><span>vs S&amp;P 500, 20d / 60d:</span> ${spct(r.rs20)} / ${spct(r.rs60)}</div>
       <div><span>Sektor:</span> ${esc(r.sector||'–')}</div>
+      <div><span>Sektor dziś / S&amp;P 500:</span> <b class="${cls(secChg(r))}">${secTxt(secChg(r))}</b> / ${spct(secDay('SPY'))}</div>
+      <div><span>Sektor vs S&amp;P 500, 5d:</span> <span class="${cls((secRow(r.sector_etf) || {}).rs_5d)}">${spct((secRow(r.sector_etf) || {}).rs_5d)}</span></div>
       <div><span>Sektor vs S&amp;P 500, 20d:</span> <span class="${cls(r.sector_rs20)}">${spct(r.sector_rs20)}</span></div></div>
       <div class="note">RS = jak 20–60-dniowy wzrost spółki wypada na tle całego przeskanowanego rynku (99 = najsilniejsze 1%).</div></div>
     <div class="sec"><h3>Sygnały</h3>${r.signals.length ? `<ul class="sig">${r.signals.map(s=>`<li>${esc(s)}</li>`).join('')}</ul>` : '<span class="mut">Brak wyraźnych sygnałów.</span>'}</div>
@@ -1654,14 +1684,22 @@ function mfSince(t){
   const r = BT && BT.track && BT.track.rows.find(x => x.t === t);
   return r && r.mfp ? r.mfp : null;
 }
+// od wejścia do filtra: w sesji cena na żywo, poza nią wynik z wieczornego skanu
+function mfNow(r){
+  const m = r.mfp, q = LQ[r.t], live = q && q.p != null && m.p0 && Date.now() / 1000 - q.ts < 4 * 86400 && etDay(q.ts) > (r.last || (DATA && DATA.last_bar) || m.d);
+  if(!live) return {p: r.p, ret: m.days ? m.ret : null, mfe: m.mfe, mae: m.mae, days: m.days, live: false};
+  const g = x => x / m.p0 - 1;
+  return {p: q.p, ret: g(q.p), mfe: Math.max(m.mfe ?? -9, g(q.hi ?? q.p)), mae: Math.min(m.mae ?? 9, g(q.lo ?? q.p)), days: m.days + 1, live: true};
+}
 function renderMF(){
   const area = $('#mfArea');
   const now = (DATA ? DATA.results : []).filter(isMF);
   const lv = r => liveOk(r) ? r.live.rvol : r.vol_ratio_1d;
   now.sort((a, b) => (lv(b) || 0) - (lv(a) || 0));
   const K = BT && BT.track, G = K && K.groups.find(g => g.key === 'mf');
-  const hist = K ? K.rows.filter(r => r.mfp) : [];
-  const sk = {d: r => r.mfp.d, ret: r => r.mfp.ret, low: r => -(r.mfp.ret), mfe: r => r.mfp.mfe ?? -9}[MFS.sort];
+  const hist = K ? K.rows.filter(r => r.mfp).map(r => ({...r, n: mfNow(r)})) : [], hd = hist.filter(r => r.n.ret != null), hl = hist.some(r => r.n.live), nw = hist.filter(r => r.n.ret == null).length;
+  const hAvg = hd.length ? hd.reduce((a, r) => a + r.n.ret, 0) / hd.length : null, hWin = hd.length ? hd.filter(r => r.n.ret > 0).length / hd.length : 0;
+  const sk = {d: r => r.mfp.d, ret: r => r.n.ret ?? -9, low: r => r.n.ret == null ? -9 : -r.n.ret, mfe: r => r.n.mfe ?? -9}[MFS.sort];
   hist.sort((a, b) => { const x = sk(a), y = sk(b); return y > x ? 1 : y < x ? -1 : 0; });
   const card = (k, v, c) => `<div class="card"><div class="k">${k}</div><div class="v ${c || ''}">${v}</div></div>`;
   const gc = h => h ? `${spct(h.avg, 1)} · ${Math.round((h.win || 0) * 100)}%` : '–';
@@ -1675,12 +1713,12 @@ function renderMF(){
         <td data-v="${s ? esc(s.d) : todayET()}">${s ? dmy(s.d) : '<span class="mut">dziś</span>'}</td><td>${s && s.days ? `<b class="${cls(s.ret)}">${spct(s.ret, 1)}</b>` : '–'}</td></tr>`; }).join('')}
     </tbody></table></div><div class="note">Kliknij spółkę, żeby otworzyć jej pełną kartę.</div>` : '<div class="empty" style="padding:16px">W tej chwili żadna spółka nie spełnia filtra (albo dane jeszcze się nie załadowały).</div>'}</div>
     <div class="box"><h3>Historia: co działo się ze spółkami po wejściu do filtra</h3>
-    ${K ? `<div class="cards" style="padding:4px 0 8px">${card('Spółek w historii', hist.length)}${card('Średnio do dziś · % na plusie', G && G.avg != null ? `${spct(G.avg, 1)} · ${Math.round((G.win || 0) * 100)}%` : '–', G ? cls(G.avg) : '')}${card('vs S&P 500', G && G.exc != null ? spct(G.exc, 1) : '–', G ? cls(G.exc) : '')}${card('Po 5 sesjach', gc(G && G.h5))}${card('Po 10 sesjach', gc(G && G.h10))}${card('Po 20 sesjach', gc(G && G.h20))}</div>
+    ${K ? `<div class="cards" style="padding:4px 0 8px">${card('Spółek w historii', hist.length)}${card('Średnio do dziś · % na plusie', hAvg != null ? `${spct(hAvg, 1)} · ${Math.round(hWin * 100)}%` : '–', hAvg != null ? cls(hAvg) : '')}${card(hl ? 'vs S&P 500 (po wieczornym skanie)' : 'vs S&P 500', G && G.exc != null ? spct(G.exc, 1) : '–', G ? cls(G.exc) : '')}${card('Po 5 sesjach', gc(G && G.h5))}${card('Po 10 sesjach', gc(G && G.h10))}${card('Po 20 sesjach', gc(G && G.h20))}</div>
       <div class="form"><label>Sortuj<select id="mfS">${[['d', 'najnowsze'], ['ret', 'największy zysk'], ['low', 'największa strata'], ['mfe', 'największy wzrost po drodze']].map(([v, l]) => `<option value="${v}"${MFS.sort === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
       ${hist.length ? `<div class="tablewrap"><table class="narrow" data-s="mfhist" style="min-width:820px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Weszła do filtra</th><th class="ns">Cena wtedy</th><th class="ns">Teraz</th><th class="ns">Zmiana</th><th class="ns">Najwyżej po drodze</th><th class="ns">Najniżej po drodze</th><th class="ns">Sesji</th><th class="ns">Dziś w filtrze</th></tr></thead><tbody>
-        ${hist.map(r => { const m = r.mfp; return `<tr><td class="l tk">${esc(r.t)}</td><td data-v="${esc(m.d)}">${dmy(m.d)}</td><td>${num(m.p0)}</td><td>${num(r.p)}</td><td><b class="${cls(m.ret)}">${m.days ? spct(m.ret, 1) : '–'}</b></td><td class="pos">${m.mfe != null ? spct(m.mfe, 1) : '–'}</td><td class="neg">${m.mae != null ? spct(m.mae, 1) : '–'}</td><td>${m.days}</td><td>${r.mfn ? '<span class="pos">tak</span>' : '<span class="mut">nie</span>'}</td></tr>`; }).join('')}
+        ${hist.map(r => { const m = r.mfp, x = r.n; return `<tr><td class="l tk">${esc(r.t)}</td><td data-v="${esc(m.d)}">${dmy(m.d)}</td><td>${num(m.p0)}</td><td data-v="${x.p ?? ''}">${x.ret == null ? num(x.p) : arrP({fill: m.p0, p: x.p})}${x.live ? '<span class="livedot">●</span>' : ''}</td><td data-v="${x.ret ?? ''}">${x.ret == null ? '<span class="mut">nowa</span>' : `<b class="${cls(x.ret)}">${spct(x.ret, 1)}</b>`}</td><td class="pos">${x.mfe != null && x.ret != null ? spct(x.mfe, 1) : '–'}</td><td class="neg">${x.mae != null && x.ret != null ? spct(x.mae, 1) : '–'}</td><td>${x.days}</td><td>${r.mfn ? '<span class="pos">tak</span>' : '<span class="mut">nie</span>'}</td></tr>`; }).join('')}
       </tbody></table></div>` : '<div class="empty" style="padding:16px">Historia zbiera się od pierwszego pełnego skanu v11.</div>'}
-      <div class="note">„Cena wtedy” to zamknięcie z dnia, w którym spółka pierwszy raz spełniła filtr (wg wieczornego skanu). Spółki zostają w historii przez ok. 6 miesięcy, także gdy z filtra wypadną. Statystyki na górze nabiorą sensu po kilku tygodniach.</div>`
+      <div class="note">${nw ? `<b>„nowa”</b> (${nw}) = spółka weszła do filtra na ostatniej sesji, więc jej wynik pojawi się od następnej. ` : ''}W trakcie sesji „Teraz” i „Zmiana” odświeżają się co minutę. „Cena wtedy” to zamknięcie z dnia, w którym spółka pierwszy raz spełniła filtr (wg wieczornego skanu). Spółki zostają w historii przez ok. 6 miesięcy, także gdy z filtra wypadną. Statystyki na górze nabiorą sensu po kilku tygodniach.</div>`
       : '<div class="empty" style="padding:16px">Ładuję historię…</div>'}</div>`;
   const s = $('#mfS'); if(s) s.onchange = e => { delete HS.mfhist; MFS.sort = e.target.value; renderMF(); };
   area.querySelectorAll('tr[data-mfo]').forEach(tr => tr.addEventListener('click', () => openDetail(tr.dataset.mfo)));
@@ -1792,7 +1830,7 @@ document.addEventListener('click', e => {
   const tb = e.target.closest('#tabs button[data-tab]'); if(tb){ setTab(tb.dataset.tab); return; }
   if(e.target.closest('#regimeBtn')){ $('#mktMore').classList.toggle('open'); return; }
   const sc = e.target.closest('[data-sec]');
-  if(sc){ $('#fSector').value = sc.dataset.sec; setTab('scan'); render(); window.scrollTo({top: 0, behavior: 'smooth'}); return; }
+  if(sc){ $('#fSector').value = sc.closest('#secBox') && $('#fSector').value === sc.dataset.sec ? '' : sc.dataset.sec; setTab('scan'); render(); window.scrollTo({top: 0, behavior: 'smooth'}); return; }
   const hs = e.target.closest('table[data-s] th.srt');
   if(hs){ const tb = hs.closest('table'), k = tb.dataset.s, i = hs.cellIndex;
     HS[k] = HS[k] && HS[k].i === i ? {i, dir: -HS[k].dir} : {i, dir: 0}; sortTable(tb); return; }
@@ -1835,7 +1873,7 @@ document.addEventListener('change', e => {
 try { const v = localStorage.getItem('swing_min'); if(v != null) setMinScore(v); } catch(e) {}
 try { $('#onlyMF').checked = localStorage.getItem('swing_mf') === '1'; } catch(e) {}
 $('#onlyMF').addEventListener('change', () => { try { localStorage.setItem('swing_mf', $('#onlyMF').checked ? '1' : '0'); } catch(e) {} });
-['q','minScore','minVol','onlySocial','fMoment','hideEarn','hideFlag','onlyWatch','onlyRS','onlyMF','fSector'].forEach(id => $('#'+id).addEventListener('input', () => {
+['q','minScore','minVol','onlySocial','fMoment','hideEarn','hideFlag','onlyWatch','onlyRS','onlyMF','onlySecUp','fSector'].forEach(id => $('#'+id).addEventListener('input', () => {
   setMinScore($('#minScore').value); $('#minVolV').textContent = +$('#minVol').value > 1 ? (+$('#minVol').value).toFixed(1)+'×' : 'dowolny'; render();
 }));
 ['pmGap','pmMine','pmHideSmall','pmUp'].forEach(id => $('#'+id).addEventListener('input', renderPM));
@@ -1885,7 +1923,7 @@ let LQ = {}, lqTs = 0;        // ostatnie ceny na żywo wszystkich spółek, tak
 function mergeLive(d, lv, into = true){          // into = false: po pełnym skanie wyniki mają już ceny zamknięcia, uzupełniamy tylko listę cen
   if(!d || !lv || !lv.q || !lv.ts){ lqTs = lqTs || 1; return false; }
   const fresh = into && lv.ts > (d.live_ts || 0), first = lv.ts > lqTs;
-  if(first){ LQ = lv.q; lqTs = lv.ts; }          // także wtedy, gdy wyniki mają już te same ceny (np. po zamknięciu giełdy)
+  if(first){ LQ = lv.q; SEC = lv.sec || SEC; lqTs = lv.ts; }          // także wtedy, gdy wyniki mają już te same ceny (np. po zamknięciu giełdy)
   if(fresh){ d.results.forEach(r => { const q = lv.q[r.ticker]; if(q){ r.live = q; r.mf_live = q.mf; } }); d.live_ts = lv.ts; }
   return fresh || first;
 }

@@ -311,6 +311,26 @@ srv.listen(0, '127.0.0.1', async () => {
       window.fetch = async (u, o) => { const x = await f0(u, o); if(!String(u).includes('swing/meta')) return x; const m = await x.json(); delete m.live_ts; return {json: async () => m}; };
       await remotePoll(false); r.full = [Object.keys(LQ).length > 0, DATA.results[0].live]; window.fetch = f0; [LQ, lqTs, DATA.live_ts, DATA.results[0].live] = was;
       return r; });
+    out.mfh = await page.evaluate(() => {
+      const was = LQ, now = Date.now() / 1000, d = etDay(now - 86400 * 2), f = (m, q) => { LQ = {QQQ: q}; const x = mfNow({t: 'QQQ', p: 10, last: d, mfp: {d, p0: 10, ret: 0, days: 0, ...m}}); return [x.p, x.ret == null ? null : +x.ret.toFixed(3), x.days, x.live]; };
+      const r = {fresh: f({}, null), live: f({}, {p: 11, hi: 12, lo: 9, ts: now}), same: f({days: 3, ret: .05}, {p: 11, ts: now - 86400 * 2})}; LQ = was;
+      const T = BT.track.rows.find(x => x.mfp), m0 = T.mfp; T.mfp = {...m0, days: 0, d: '2026-12-23'}; LQ = {}; setTab('mf'); renderMF(); const row = () => [...document.querySelectorAll('table[data-s=mfhist] tbody tr')].find(x => x.cells[0].textContent === T.t);
+      r.row = [row().cells[4].textContent]; LQ = {[T.t]: {p: m0.p0 * .9, hi: m0.p0, lo: m0.p0 * .8, ts: now + 86400}}; const l0 = T.last; T.last = '2026-12-01'; renderMF(); r.row.push(row().cells[4].textContent, row().cells[3].textContent.includes('▼')); T.last = l0; T.mfp = m0; LQ = was; return r;
+    });
+    // sektor dziś: na żywo i z ostatniej sesji, ranking, filtr, sortowanie, karta
+    out.sec = await page.evaluate(() => {
+      const was = [SEC, DATA.market.sectors, DATA.results.map(x => x.sector_etf), DATA.last_bar], now = Date.now() / 1000, R0 = DATA.results, r = {}; DATA.last_bar = etDay(now); setMinScore(0); setTab('scan');
+      DATA.market.sectors = [{etf: 'XLE', name: 'Energia', ret_1d: .01, rs_5d: .02}, {etf: 'XLK', name: 'Technologia', ret_1d: .03, rs_5d: -.01}]; R0.forEach((x, i) => x.sector_etf = i % 3 ? (i % 3 > 1 ? 'XLE' : 'XLK') : null); populateSectors();
+      SEC = {}; r.close = [secDay('XLE'), secDay('XLK'), secBox().includes('ostatnia sesja')];
+      SEC = {XLK: {chg: -.008, ts: now}, SPY: {chg: .004, ts: now}}; r.live = [secDay('XLK'), secDay('SPY'), secBox().includes('Sektory dziś')]; r.old = (SEC = {XLK: {chg: -.008, ts: now - 9 * 3600}}, secDay('XLK'));
+      SEC = {XLK: {chg: -.008, ts: now}}; render(); r.box = [...document.querySelectorAll('#secBox [data-sec]')].map(x => x.textContent.replace(/\s+/g, ' '));
+      const c = R0.find(x => x.sector_etf === 'XLK'), g = R0.find(x => x.sector_etf === 'XLE'); r.chip = [secChip(c).includes('red') && secChip(c).includes('▼ Technologia -0.8%'), secChip(g).includes('green'), secChip(R0[0])];
+      $('#onlySecUp').click(); const f = filtered(); r.only = f.length > 0 && f.every(x => x.sector_etf === 'XLE'); $('#onlySecUp').click();
+      const s0 = sort; sort = {key: 'secday', dir: -1}; const o = filtered().map(x => x.sector_etf); r.sort = o[0] === 'XLE' && o[o.length - 1] == null; sort = s0;
+      document.querySelector('#secBox [data-sec=XLK]').click(); r.pick = $('#fSector').value; document.querySelector('#secBox [data-sec=XLK]').click(); r.unpick = $('#fSector').value;
+      openDetail(c.ticker); r.card = /Sektor dziś \/ S&P 500: ▼ -0.8%/.test($('#detail').textContent.replace(/\s+/g, ' ')); closeDetail(true);
+      [SEC, DATA.market.sectors, , DATA.last_bar] = was; R0.forEach((x, i) => x.sector_etf = was[2][i]); populateSectors(); setMinScore(40); render(); setTab('tt'); return r;
+    });
     out.tth = await page.evaluate(() => {
       const was = [LQ, DATA.last_bar, ST], now = Date.now() / 1000; ST = {watch: {}, trades: {}, cfg: {}}; DATA.last_bar = etDay(now - 86400 * 2);
       const f = (tt, q) => { LQ = {QQQ: q}; const x = tthNow({t: 'QQQ', p: 90, tt}); return [x.st, x.r == null ? null : +x.r.toFixed(3), x.R == null ? null : +x.R.toFixed(2), x.usd == null ? null : Math.round(x.usd), tthState(tt, x)[1]]; }, q = (p, hi) => ({p, hi: hi || p, ts: now});

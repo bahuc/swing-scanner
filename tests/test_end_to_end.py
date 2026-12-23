@@ -138,6 +138,9 @@ def test_od_skanu_do_strony(scanned, tmp_path):
                              "zone": ["ok", "", "far", "earn", "wait", "ok", ""], "verdict": ["za mało danych (3 z 30)", "za mało danych (5 z 30)", "na razie się sprawdza", "bez różnicy", "na razie się nie sprawdza"]}
     assert out["live"] == {"price": True, "scroll": 120, "form": "NVDA,12.5,S", "typing": True, "after": True, "detail": "true,3,150"}
     assert out["lq"] == {"load": True, "same": True, "sig": 0.1, "none": [True, False], "close": [0.1, False], "full": [True, None]}
+    assert out["mfh"] == {"fresh": [10, None, 0, False], "live": [11, 0.1, 1, True], "same": [10, 0.05, 3, False], "row": ["nowa", "-10.0%", True]}
+    assert out["sec"] == {"close": [0.01, 0.03, True], "live": [-0.008, 0.004, True], "old": 0.03, "box": ["Energia▲ +1.0%", "Technologia▼ -0.8%"], "chip": [True, True, ""],
+                          "only": True, "sort": True, "pick": "XLK", "unpick": "", "card": True}
     assert out["tth"] == {"live": ["open", 0.1, 1, 20, "otwarta"], "eve": ["open", 0.04, 0.4, 8, "otwarta"], "hit": ["open", -0.11, -1.1, -22, "spadła do stopu"],
                           "old": ["open", -0.038, -0.29, None, "otwarta"], "closed": ["exit", 0.2, 2, 40, "zamknięta z zyskiem"], "wait": ["pending", None, None, None, "czeka na wejście"],
                           "today": ["open", -0.02, None, None, "wejście dziś"], "same": "pending", "col": True, "det": True, "full": [True, True, True],

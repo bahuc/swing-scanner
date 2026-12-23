@@ -450,15 +450,19 @@ def test_chwilowy_brak_ceny_nie_usuwa_spolki_z_sygnalow(sc, db, clock, monkeypat
     db.put("swing/latest", {"results": [dict(REC, ticker="AAA")], "scan_mode": "quick", "generated_ts": 5})
     db.put("swing/signals", {"x": {"t": "SIG", "k": "ok", "d": "2026-12-22", "ts": clock.t - 86400, "p": 20.0}})
     old = clock.t - 5 * 86400
+    db.put("swing/backtest/track/rows", [{"t": "HIS", "mfp": {"d": "2026-12-21"}}, {"t": "TUR", "tt": {"st": "open"}}, {"t": "NIC", "tt": {"st": "exit"}}])
     db.put("swing/live", {"ts": clock.t - 60, "q": {"SIG": {"p": 21, "ts": clock.t - 60}, "OUT": {"p": 5, "ts": clock.t - 60}, "AAA": {"p": 1, "ts": old}}})
     rows = [("2026-12-22 15:55", 20, 100), ("2026-12-23 10:00", 22, 900)]
     missing = {"SIG"}
     monkeypatch.setattr(sc, "yf_download_intraday", lambda part, period="5d": pd.concat({t: bars(rows) for t in part if t not in missing}, axis=1))
     args = argparse.Namespace(no_alerts=True)
     assert sc.live_refresh(args)
-    q = db.get("swing/live/q")
-    assert q["SIG"]["p"] == 21 and q["AAA"]["p"] == 22 and "OUT" not in q       # brak odpowiedzi: ostatnia cena; spółka spoza list: usunięta
-    missing.clear()
+    q, sec = db.get("swing/live/q"), db.get("swing/live/sec")
+    assert set(sec) == {"SPY", *sc.SECTOR_ETFS} and sec["XLK"]["chg"] == 0.1 and "XLK" not in q and "XLK" not in sc.INTRA     # sektory na żywo
+    missing.add("XLK")                                                       # brak odpowiedzi: zostaje ostatnia zmiana
+    assert q["SIG"]["p"] == 21 and q["AAA"]["p"] == 22 and "OUT" not in q and "NIC" not in q
+    assert q["HIS"]["p"] == q["TUR"]["p"] == 22 and "HIS" not in sc.INTRA and "AAA" in sc.INTRA       # brak odpowiedzi: ostatnia cena; spółka spoza list: usunięta
+    missing.discard("SIG")
     clock.advance(60)
     sc.live_refresh(args)
-    assert db.get("swing/live/q")["SIG"]["p"] == 22
+    assert db.get("swing/live/q")["SIG"]["p"] == 22 and db.get("swing/live/sec")["XLK"] == sec["XLK"]

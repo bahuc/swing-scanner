@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v16"
+VERSION = "v17"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -1187,7 +1187,7 @@ def fetch_market_context(breadth=None):
         st = etf_stats(px[etf]) if etf in px else None
         if not st:
             continue
-        sectors.append({"etf": etf, "name": nm, "ret_5d": st["ret_5d"], "ret_20d": st["ret_20d"],
+        sectors.append({"etf": etf, "name": nm, "ret_1d": st["ret_1d"], "ret_5d": st["ret_5d"], "ret_20d": st["ret_20d"],
                         "rs_20d": (st["ret_20d"] - spy["ret_20d"]) if (st["ret_20d"] is not None and spy["ret_20d"] is not None) else None,
                         "rs_5d": (st["ret_5d"] - spy["ret_5d"]) if (st["ret_5d"] is not None and spy["ret_5d"] is not None) else None})
     sectors.sort(key=lambda x: -(x["rs_20d"] if x["rs_20d"] is not None else -9))
@@ -1643,6 +1643,20 @@ def apply_live(recs, quotes):
     return recs
 
 
+HIST_LIVE_MAX = 200
+
+
+def history_tickers():
+    """Spółki z historii Mojego filtra i otwarte sygnały Żółwi: też dostają cenę na żywo, choć wypadły z listy (najnowsze najpierw)."""
+    if LIVE.get("hist") is None:
+        rows = fb_get("swing/backtest/track/rows") if FB["url"] else None
+        rows = [r for r in (rows.values() if isinstance(rows, dict) else rows or []) if isinstance(r, dict) and r.get("t")]
+        day = {r["t"]: max((r.get("mfp") or {}).get("d") or "", (r.get("tt") or {}).get("sig_d") or "")
+               for r in rows if r.get("mfp") or (r.get("tt") or {}).get("st") in ("open", "pending")}
+        LIVE["hist"] = sorted(day, key=lambda t: day[t], reverse=True)[:HIST_LIVE_MAX]
+    return set(LIVE["hist"])
+
+
 def live_refresh(args):
     """Szybkie odświeżenie (ok. 10 s): tylko ceny i wolumen bieżącej sesji dla spółek z ostatniego skanu.
     Co minutę zapisuje małe swing/live, a co LIVE_FULL_EVERY także pełne swing/latest."""
@@ -1661,7 +1675,17 @@ def live_refresh(args):
     extra = [r for r in BUZZ["rows"] if r["ticker"] not in have]
     seen_t = have | {r["ticker"] for r in extra}
     extra += [{"ticker": t} for t in sorted(signals_active() - seen_t)]           # wysłane sygnały: ceny co minutę
-    quotes = live_quotes(sorted(have | {r["ticker"] for r in extra}))
+    only_px = history_tickers() - seen_t - signals_active()      # tylko cena, bez wykresów
+    extra += [{"ticker": t} for t in sorted(only_px)]
+    seen_t |= only_px
+    sect = {"SPY", *SECTOR_ETFS}
+    quotes = live_quotes(sorted(have | {r["ticker"] for r in extra} | sect))
+    if LIVE.get("sec") is None:
+        LIVE["sec"] = fb_get("swing/live/sec") or {}
+    LIVE["sec"] = {**LIVE["sec"], **{t: {"chg": r2(quotes[t]["p"] / quotes[t]["prev"] - 1, 4), "ts": quotes[t]["ts"]} for t in sect if t in quotes}}
+    for t in sect - seen_t:                        # sektory: potrzebna tylko zmiana dnia, bez wykresów
+        quotes.pop(t, None)
+        INTRA.pop(t, None)
     LIVE["ok"] = sum(t in quotes for t in have) >= len(recs) / 2
     if not quotes:
         print("  brak danych bieżącej sesji – pomijam")
@@ -1672,6 +1696,8 @@ def live_refresh(args):
         if r["ticker"] not in quotes and before[r["ticker"]][0]:
             r["live"], r["mf_live"] = before[r["ticker"]]
     apply_live(extra, quotes)
+    for t in only_px:
+        INTRA.pop(t, None)
     ts = base["live_ts"] = time.time()
     base["sources"] = dict(base.get("sources") or {}, ceny_na_zywo=SOURCE_STATUS.get("ceny_na_zywo", ""))
     small = {r["ticker"]: dict(r["live"], mf=r.get("mf_live")) for r in recs + extra if r.get("live")}
@@ -1679,13 +1705,13 @@ def live_refresh(args):
         LIVE["q"] = fb_get("swing/live/q") or {}
     old = {t: q for t, q in LIVE["q"].items() if t in seen_t | signals_active() and ts - (q.get("ts") or 0) < 4 * 86400}
     small = LIVE["q"] = {**old, **small}              # chwilowy brak odpowiedzi Yahoo nie usuwa spółki z listy cen
-    saved = fb_put("swing/live", {"ts": ts, "q": small}, critical=False)
+    saved = fb_put("swing/live", {"ts": ts, "q": small, "sec": LIVE["sec"]}, critical=False)
     if ts - LIVE["full_ts"] >= LIVE_FULL_EVERY - 10:
         fb_upload(base)
         LIVE["full_ts"] = ts
         try:
             charts_intraday_save()
-            charts_minute_save(quotes)
+            charts_minute_save([t for t in quotes if t not in only_px])
         except Exception as e:
             print(f"  ! wykresy 5-min pominięte: {e.__class__.__name__}: {e}")
     elif saved:
@@ -3732,7 +3758,7 @@ def run_loop(args, out_dir):
                     else:
                         print("  ! Yahoo oddało mniej niż połowę cen – następna próba za 5 minut")
                 if a.mode == "quick":
-                    LIVE.update(base=None, full_ts=time.time(), ok=True)      # nowy skan = nowa lista spółek
+                    LIVE.update(base=None, hist=None, full_ts=time.time(), ok=True)      # nowy skan = nowa lista spółek
                 wait = LIVE_EVERY if LIVE["ok"] else LIVE_FALLBACK
             elif sess == "pre":
                 print(f"\n=== Pętla: premarket ({now:%H:%M} ET) ===")
