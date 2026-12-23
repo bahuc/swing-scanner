@@ -219,7 +219,7 @@ def test_alert_dobry_czas_ze_stopem(sc, clock):
     clock.set(2026, 12, 23, 11, 0)
     f = lambda **ch: sc.moment_alerts([dict(GOOD, **ch)], set())
     key, text = f()[0]
-    assert key == "moment:ok:AAA" and "stop 18.00 (−10.0%) · na 1000 $: 50 akcji, strata na stopie ok. 100 $" in text
+    assert key == "moment:ok:AAA" and "stop 18.00 (−10.0%) · kapitał 1000 $: 10 akcji za 200 $, strata na stopie ok. 20 $" in text
     assert f(moment="dip", score=20)[0][0] == "moment:dip:AAA" and f(score=49.0) == [] and f(moment="far") == []
     live = lambda p, **k: {"p": p, "prev": 20, "hi": p, "ts": clock.t, **k}
     assert "cena 20.40" in f(live=live(20.4))[0][1]                                       # wybicie na żywo, cena blisko
@@ -227,7 +227,7 @@ def test_alert_dobry_czas_ze_stopem(sc, clock):
     assert f(live=live(20.4), earnings_days=3) == []
     risky = dict(moment_why="wybicie, a cena jest blisko", lf=["hivol"])
     assert f(**risky) == [] and "✔ historia na plus: duży obrót" in f(**dict(risky, lf=["hivol", "big"]))[0][1]
-    assert "brak sensownego" in sc.plan_text(1.0, 0.6) and "0.5 akcji" in sc.plan_text(2000, 50)
+    assert "brak sensownego" in sc.plan_text(1.0, 0.6) and "0.2 akcji za 400 $, strata na stopie ok. 20 $ (ułamek akcji)" in sc.plan_text(2000, 50)
     assert [k for k, _ in sc.moment_alerts([dict(GOOD, score=10.0)], {"AAA"})] == ["moment:ok:AAA"]
 
 
@@ -387,3 +387,16 @@ def test_wnioski_z_badania(sc):
     assert [g for g, _ in sc.lessons_for("ok", "wybicie, a cena…", ["big", "hivol"])] == [1, -1] and sc.lessons_for("ok", "spełnia Mój filtr", ["hivol"]) == []
     assert all(v[0] * (v[2] - sc.LESSONS["base"][k][2]) > 0 and v[0] * (v[3] - sc.LESSONS["base"][k][3]) > 0          # każda cecha: ten sam kierunek w obu okresach
                for k, d in sc.LESSONS.items() if k != "base" for v in d.values())
+
+
+def test_kapital_i_straty_jak_u_zolwi(sc, db, clock, monkeypatch):
+    clock.set(2026, 12, 23, 11, 0)
+    f = lambda *pl: round(sc.risk_base(1000, [(f"2026-03-{i + 1:02d}", x) for i, x in enumerate(pl)], 2026), 2)
+    assert [f(), f(-99), f(-100), f(-100, -79), f(-100, -80), f(-100, 99), f(-100, 100), f(50, -149), f(-1000)][:8] == [1000, 1000, 800, 800, 640, 800, 1000, 1000]
+    assert sc.risk_base(1000, [("2025-12-30", -500)], 2026) == 1000                     # liczy się tylko bieżący rok
+    monkeypatch.setenv("SYNC_CODE", "abc")
+    tr = {"a": {"t": "AAA", "sd": "L", "en": 10, "st": 9, "q": 100, "xp": 9, "cd": "2026-12-01"}, "b": {"t": "BBB", "en": 5, "st": 4, "q": 1, "xp": None}, "c": {"t": "CCC", "xp": 3}}
+    db.put("user/abc/state", json.dumps({"watch": {}, "trades": tr, "cfg": {"acc": {"v": 500, "m": 1}, "risk": {"v": 99, "m": 1}}}))
+    sc.load_user_state()
+    assert (sc.USER_STATE["acc"], sc.USER_STATE["risk"], sc.USER_STATE["closed"]) == (500, None, [("2026-12-01", -100)])
+    assert sc.plan_text(10, 0.5) == "stop 9.00 (−10.0%) · kapitał 500 $: 6 akcji za 60 $, strata na stopie ok. 6 $\n   po stratach liczę od 320 $"

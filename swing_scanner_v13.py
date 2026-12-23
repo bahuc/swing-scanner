@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v15.2"
+VERSION = "v15.3"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -347,38 +347,43 @@ def turtle_info(df):
     o = df["Open"].astype(float) if "Open" in df else c
     pc = c.shift(1)
     tr = pd.concat([h - lo, (h - pc).abs(), (lo - pc).abs()], axis=1).max(axis=1)
-    nser = tr.ewm(alpha=1 / 20, adjust=False).mean()
+    seed = tr.copy()                                 # pierwsze N to zwykła średnia z 20 dni, dalej (19 × N + TR) / 20
+    seed.iloc[:19] = float("nan")
+    seed.iloc[19] = tr.iloc[:20].mean()
+    nser = seed.ewm(alpha=1 / 20, adjust=False).mean()
     N = float(nser.iloc[-1])
     if not N or N <= 0:
         return None
     H, L, C, O, NN = h.values, lo.values, c.values, o.values, nser.values
     n = len(H)
-    # symulacja S1 na historii: wynik ostatniego zakończonego wybicia (zasada filtra S1)
+    # symulacja S1 na historii: wynik ostatniego zakończonego wybicia, w górę albo w dół (kierunek nie ma znaczenia).
+    # Przegrane = ruch 2N przeciw pozycji, zanim wyjście na 10 dniach dało zysk.
     last_res, i, since = None, 21, None
     while i < n - 1:
-        hh = H[i - 20:i].max()
-        if H[i] > hh:
-            entry = max(hh, O[i])
-            stop = entry - 2 * NN[i - 1]
-            res, j = None, i + 1
-            if L[i] <= stop:
-                res = "loss"
-            while res is None and j < n:
-                if L[j] <= stop:
-                    res = "loss"
-                    break
-                ex = L[j - 10:j].min()
-                if L[j] < ex:
-                    res = "win" if ex > entry else "loss"
-                    break
-                j += 1
-            if res is None:            # pozycja z tego wybicia nadal byłaby otwarta
-                since = n - 1 - i
-                break
-            last_res = res
-            i = j + 1
+        hh, ll = H[i - 20:i].max(), L[i - 20:i].min()
+        side = 1 if H[i] > hh else -1 if L[i] < ll else 0
+        if not side:
+            i += 1
             continue
-        i += 1
+        entry = max(hh, O[i]) if side > 0 else min(ll, O[i])
+        stop = entry - side * 2 * NN[i - 1]
+        hit = (lambda k: L[k] <= stop) if side > 0 else (lambda k: H[k] >= stop)
+        res, j = ("loss" if hit(i) else None), i
+        while res is None and j + 1 < n:
+            j += 1
+            if hit(j):
+                res = "loss"
+                break
+            ex = L[j - 10:j].min() if side > 0 else H[j - 10:j].max()
+            if (L[j] < ex) if side > 0 else (H[j] > ex):
+                res = "win" if side * (ex - entry) > 0 else "loss"
+                break
+        if res is None:                # pozycja z tego wybicia nadal byłaby otwarta
+            since = n - 1 - i if side > 0 else None
+            break
+        last_res = res
+        flip = j > i and ((L[j] < L[j - 20:j].min()) if side > 0 else (H[j] > H[j - 20:j].max()))
+        i = j if flip else j + 1       # tego samego dnia mogło paść wybicie w drugą stronę
     prior20, prior55 = float(H[-21:-1].max()), float(H[-56:-1].max())
     hi20, hi55 = float(H[-20:].max()), float(H[-55:].max())
     last = float(C[-1])
@@ -2607,7 +2612,7 @@ USER_STATE = {"watch": [], "open_trades": []}
 def load_user_state():
     """Czyta z Firebase listę ★ i otwarte pozycje zapisane przez stronę (wymaga sekretu SYNC_CODE)."""
     code = os.environ.get("SYNC_CODE", "").strip()
-    USER_STATE["watch"], USER_STATE["open_trades"] = [], []
+    USER_STATE.update(watch=[], open_trades=[], closed=[], acc=None, risk=None)
     if not code or not FB["url"]:
         SOURCE_STATUS["synchronizacja"] = "pominięte (brak SYNC_CODE)"
         return USER_STATE
@@ -2625,6 +2630,17 @@ def load_user_state():
         for tr in trades.values():
             if isinstance(tr, dict) and not tr.get("d") and tr.get("xp") is None and tr.get("t"):
                 USER_STATE["open_trades"].append(tr)
+        for tr in trades.values():
+            try:
+                if not tr.get("d") and tr.get("xp") is not None:
+                    USER_STATE["closed"].append((str(tr.get("cd") or ""), (tr["xp"] - tr["en"]) * tr["q"] * (-1 if tr.get("sd") == "S" else 1)))
+            except (AttributeError, KeyError, TypeError):
+                continue
+    cfg = st.get("cfg") if isinstance(st.get("cfg"), dict) else {}
+    for k, lo, hi in (("acc", 100, 1e8), ("risk", 0.1, 5)):
+        v = (cfg.get(k) or {}).get("v") if isinstance(cfg.get(k), dict) else None
+        if isinstance(v, (int, float)) and lo <= v <= hi:
+            USER_STATE[k] = v
     SOURCE_STATUS["synchronizacja"] = f"ok ({len(USER_STATE['watch'])} ★, {len(USER_STATE['open_trades'])} pozycji)"
     return USER_STATE
 
@@ -2756,7 +2772,8 @@ def _pct(x, d=1):
     return "–" if x is None else f"{x * 100:+.{d}f}%"
 
 
-ALERT_OK_SCORE, ALERT_AMOUNT, ALERT_REPEAT_DAYS, ALERT_TOP = 50, 1000, 5, 5
+ALERT_OK_SCORE, ALERT_REPEAT_DAYS, ALERT_TOP = 50, 5, 5
+CAPITAL, RISK_1N = 1000, 1.0           # domyślny kapitał w $ i % kapitału na ruch o 1N (stop 2N = 2%)
 SITE = "https://bahuc.github.io/swing-scanner/"
 
 
@@ -2791,13 +2808,31 @@ def live_moment(r):
     return None, ""
 
 
-def plan_text(price, n, amount=ALERT_AMOUNT):
-    """Stop według Żółwi (2N) i strata przy kupnie za daną kwotę."""
+def risk_base(acc, closed, year):
+    """Zasada Żółwi: każde 10% straty od początku roku zmniejsza kwotę do obliczeń o 20%, aż kapitał wróci do punktu startu.
+    closed = [(data zamknięcia, wynik w $)]. Te same zasady co riskBase() na stronie."""
+    eq, base, need = 0.0, float(acc), acc * 0.1
+    for _, pl in sorted(x for x in closed if x[0][:4] == str(year)):
+        eq += pl
+        if eq >= 0:
+            base, need = float(acc), acc * 0.1
+        while eq <= -need + 1e-9 and base > acc * 0.05:
+            base *= 0.8
+            need += base * 0.1
+    return base
+
+
+def plan_text(price, n):
+    """Stop według Żółwi (2N) i liczba akcji, przy której strata na stopie to najwyżej 2% kapitału."""
     stop = price - 2 * n
     if not n or stop <= 0:
         return "stop: zbyt duże wahania, brak sensownego poziomu"
-    q = math.floor(amount / price) or round(amount / price, 3)
-    return f"stop {stop:.2f} (−{2 * n / price * 100:.1f}%) · na {amount} $: {q} akcji, strata na stopie ok. {q * 2 * n:.0f} $"
+    acc, risk = USER_STATE.get("acc") or CAPITAL, USER_STATE.get("risk") or RISK_1N
+    base = risk_base(acc, USER_STATE.get("closed") or [], now_eastern().year)
+    q = min(base * risk / 100 / n, acc / price)
+    q = math.floor(q + 1e-9) if q >= 1 else math.floor(q * 1000) / 1000
+    return (f"stop {stop:.2f} (−{2 * n / price * 100:.1f}%) · kapitał {acc:.0f} $: {q:g} akcji za {q * price:.0f} $, strata na stopie ok. {q * 2 * n:.0f} $"
+            + (" (ułamek akcji)" if q < 1 else "") + (f"\n   po stratach liczę od {base:.0f} $" if base < acc else ""))
 
 
 def moment_alerts(res, watch):

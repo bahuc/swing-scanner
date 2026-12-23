@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v15.2</title>
+<title>Swing Scanner v15.3</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -184,7 +184,7 @@
 <body>
 <header>
   <div>
-    <h1>Swing Scanner<small>v15.2</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v15.3</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -333,7 +333,7 @@ function loadState(){
   let st = null;
   try { st = JSON.parse(localStorage.getItem(LS_STATE)); } catch(e) {}
   if(!st || typeof st !== 'object') st = {};
-  st.watch = st.watch || {}; st.trades = st.trades || {};
+  st.watch = st.watch || {}; st.trades = st.trades || {}; st.cfg = st.cfg || {};
   try {   // migracja listy ★ z wersji v5
     const old = JSON.parse(localStorage.getItem('swing_watch') || '[]');
     if(Array.isArray(old) && old.length && !localStorage.getItem('swing_migrated6')){
@@ -362,7 +362,7 @@ function mergeMap(a, b){
   });
   return out;
 }
-const mergeState = (a, b) => ({watch: mergeMap(a.watch, b.watch), trades: mergeMap(a.trades, b.trades)});
+const mergeState = (a, b) => ({watch: mergeMap(a.watch, b.watch), trades: mergeMap(a.trades, b.trades), cfg: mergeMap(a.cfg, b.cfg)});
 function stable(o){
   return JSON.stringify(o, (k, v) => (v && typeof v === 'object' && !Array.isArray(v))
     ? Object.keys(v).sort().reduce((r, key) => { r[key] = v[key]; return r; }, {}) : v);
@@ -386,9 +386,9 @@ async function syncNow(){
     const r = await fetch(url, {cache: 'no-store'});
     if(!r.ok) throw new Error('odczyt: HTTP ' + r.status + ' (sprawdź reguły bazy)');
     const raw = await r.json();
-    let remote = {watch: {}, trades: {}};
+    let remote = {watch: {}, trades: {}, cfg: {}};
     if(typeof raw === 'string'){ try { remote = JSON.parse(raw) || remote; } catch(e) {} }
-    remote.watch = remote.watch || {}; remote.trades = remote.trades || {};
+    remote.watch = remote.watch || {}; remote.trades = remote.trades || {}; remote.cfg = remote.cfg || {};
     const merged = mergeState(ST, remote);
     const locCh = stable(merged) !== stable(ST), remCh = stable(merged) !== stable(remote);
     ST = merged;
@@ -813,7 +813,7 @@ function openDetail(t){
       <div><span>Minimum 10d / 20d:</span> ${num(r.low10)} / ${num(r.low20)}</div>
     </div><div class="note">Minimum 10 i 20 dni to poziomy, pod którymi w podejściu Żółwi zamyka się pozycję (jako stop kroczący).</div></div>
     <div class="sec calc"><h3>Kalkulator wielkości pozycji</h3>
-      <div class="row">Kapitał USD <input id="cAcc" type="number" value="${esc(localStorage.getItem('swing_acc')||10000)}" min="0"> Ryzyko % <input id="cRisk" type="number" value="1" step="0.25" min="0.1" max="10"></div>
+      <div class="row">Kapitał USD <input id="cAcc" type="number" value="${Math.round(capInfo().base)}" min="0"> Ryzyko % <input id="cRisk" type="number" value="${RISK1N() * 2}" step="0.25" min="0.1" max="10"></div>
       <div class="row">Wejście <input id="cEntry" type="number" value="${r.price}" step="0.01"> Stop = ATR × <input id="cK" type="number" value="2" step="0.5" min="0.5"></div>
       <div class="out" id="cOut"></div>
       <div class="dbtns"><button id="btnToJ" type="button" class="pri">+ Dodaj do dziennika</button></div>
@@ -824,9 +824,8 @@ function openDetail(t){
   const calc = () => {
     const acc = +$('#cAcc').value, rk = +$('#cRisk').value/100, e = +$('#cEntry').value, k = +$('#cK').value;
     const stop = e - k*r.atr, risk$ = acc*rk, per = e - stop;
-    const sh = per > 0 ? Math.floor(risk$/per) : 0, val = sh*e;
+    const sh = per > 0 ? qty(risk$/per) : 0, val = sh*e;
     last = {t: r.ticker, en: e, st: +stop.toFixed(2), q: sh};
-    try{ localStorage.setItem('swing_acc', String(acc)); }catch(err){}
     $('#cOut').innerHTML = `Stop: <b>${stop.toFixed(2)}</b> (−${(per/e*100).toFixed(1)}%)<br>Ryzyko: <b>${risk$.toFixed(0)} USD</b><br>Liczba akcji: <b>${sh}</b> · wartość pozycji: <b>${val.toFixed(0)} USD</b> (${acc?(val/acc*100).toFixed(0):0}% kapitału)${val>acc?'<br><span class="neg">Pozycja większa niż kapitał – zmniejsz ryzyko lub poszerz stop.</span>':''}`;
   };
   ['cAcc','cRisk','cEntry','cK'].forEach(id => $('#'+id).addEventListener('input', calc));
@@ -1218,12 +1217,37 @@ function renderBZ(){
 }
 
 // ===================== plan: wejście, stop według Żółwi, wyjście =====================
-let planAmt = 1000;
-try{ planAmt = +localStorage.getItem('swing_amt') || 1000; }catch(e){}
-function planCalc(entry, N, amt){
-  const whole = Math.floor(amt / entry), q = whole >= 1 ? whole : +(amt / entry).toFixed(3), stop = entry - 2 * N;
-  return {q, cost: q * entry, stop, loss: stop > 0 ? q * 2 * N : q * entry, pct: Math.min(1, 2 * N / entry), ok: stop > 0};
+const cfgV = (k, d) => { const v = ST.cfg && ST.cfg[k] && +ST.cfg[k].v; return v > 0 ? v : d; };
+const setCfg = (k, v) => { ST.cfg = ST.cfg || {}; ST.cfg[k] = {v, m: Date.now()}; changed(); };
+const ACC = () => cfgV('acc', 1000), RISK1N = () => cfgV('risk', 1);          // kapitał w $ (początek roku) i % kapitału na ruch o 1N
+function riskBase(acc, closed, year){          // każde 10% straty od początku roku: kwota do obliczeń o 20% mniejsza, aż kapitał wróci do startu
+  let eq = 0, base = acc, need = acc * .1;
+  closed.filter(x => String(x[0]).slice(0, 4) === String(year)).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]).forEach(([, pl]) => { eq += pl; if(eq >= 0){ base = acc; need = acc * .1; } while(eq <= -need + 1e-9 && base > acc * .05){ base *= .8; need += base * .1; } });
+  return {base, eq};
 }
+function capInfo(){
+  const acc = ACC(), b = riskBase(acc, closedTrades().map(t => [t.cd || '', tradeCalc(t, t.xp).pl]), todayISO().slice(0, 4)), used = openTrades().filter(t => t.sd !== 'S').reduce((s, t) => s + t.en * t.q, 0);
+  return {acc, base: b.base, eq: b.eq, used, free: Math.max(0, acc + b.eq - used), usd1N: b.base * RISK1N() / 100};
+}
+const qty = x => x >= 1 ? Math.floor(x + 1e-9) : Math.floor(x * 1000) / 1000;
+function planCalc(entry, N, C = capInfo()){          // tyle akcji, żeby strata na stopie 2N nie przekroczyła 2% kapitału i starczyło gotówki
+  const byRisk = C.usd1N / N, byCash = C.free / entry, q = qty(Math.min(byRisk, byCash)), stop = entry - 2 * N;
+  return {q, cost: q * entry, stop, loss: stop > 0 ? q * 2 * N : q * entry, pct: Math.min(1, 2 * N / entry), ok: stop > 0, cash: byCash < byRisk, acc: C.acc, base: C.base, units: q * N / C.usd1N};
+}
+// limity Żółwi w jednostkach: 4 na spółkę, 6 w tym samym sektorze, 10 w pokrewnych sektorach, 12 w jednym kierunku
+const LIM = {t: 4, s: 6, g: 10, d: 12};
+const SGRP = {'Technology': 1, 'Communication Services': 1, 'Consumer Cyclical': 1, 'Industrials': 2, 'Basic Materials': 2, 'Energy': 2, 'Financial Services': 3, 'Financial': 3, 'Real Estate': 3, 'Healthcare': 4, 'Utilities': 4, 'Consumer Defensive': 4};
+const SGN = {1: 'technologia, komunikacja, dobra cykliczne', 2: 'przemysł, surowce, energia', 3: 'finanse, nieruchomości', 4: 'zdrowie, media komunalne, dobra podstawowe'};
+const secOf = t => { const r = DATA && DATA.results.find(x => x.ticker === t); return r ? r.sector : null; };
+function unitsOpen(C = capInfo()){
+  return openTrades().map(t => { const r = DATA && DATA.results.find(x => x.ticker === t.t), N = r && r.turtle && r.turtle.n || Math.abs(t.en - t.st) / 2, sec = secOf(t.t) || t.sc || null; return {t: t.t, sd: t.sd, sec, g: SGRP[sec] || null, u: t.q * N / C.usd1N}; });
+}
+function limitsFor(t, add = 1, sec = secOf(t)){          // których limitów nowa pozycja by nie zmieściła
+  const U = unitsOpen().filter(x => x.sd !== 'S'), sum = f => U.filter(f).reduce((s, x) => s + x.u, 0), g = SGRP[sec];
+  return [[sum(x => x.t === t), LIM.t, `na ${t}`], sec && [sum(x => x.sec === sec), LIM.s, `w sektorze ${sec}`], g && [sum(x => x.g === g), LIM.g, `w pokrewnych sektorach (${SGN[g]})`], [sum(() => true), LIM.d, 'we wszystkich pozycjach na wzrost']].filter(x => x && x[0] + add > x[1] + .05);
+}
+const limNote = (t, add, sec) => limitsFor(t, add, sec).map(([u, m, l]) => `<div class="note warnc">⚠ Limit Żółwi: masz już ${num(u, 1)} z ${m} jednostek ${esc(l)}. Nowa pozycja go przekroczy.</div>`).join('');
+const capNote = C => C.base < C.acc ? `<div class="note warnc">Po stratach w tym roku (${usd(C.eq)}) liczę od ${usd(C.base)}, a nie od ${usd(C.acc)}. Pełna kwota wróci, gdy odrobisz stratę.</div>` : '';
 function planFor(r){
   const m = moment(r), t = r.turtle, N = t && t.n ? t.n : r.atr;
   if(!N || !['dip', 'ok', 'wait'].includes(m.k)) return null;
@@ -1233,23 +1257,24 @@ function planFor(r){
     : `Gdy cena spadnie poniżej najniższej ceny z ${days} ostatnich sesji (teraz ${num(x)}). Sprawdzaj ją wieczorem: gdy jest wyżej niż Twój stop, podnieś stop do niej. Stopu nigdy nie obniżaj.`;
   return {t: r.ticker, entry, N, exit, why: MOM[m.k][2].replace('★ ', ''), wait: m.k === 'wait'};
 }
-const planLine = r => { const P = planFor(r); if(!P) return ''; const c = planCalc(P.entry, P.N, planAmt); return `<div class="mrow"><span>${P.wait ? 'Wejście po wybiciu' : 'Wejście'} <b>${num(P.entry)}</b></span><span>stop <b class="neg">${num(c.stop)}</b></span><span>na ${planAmt} $ ryzykujesz <b class="neg">${num(c.loss, 0)} $</b></span></div>`; };
+const planLine = r => { const P = planFor(r); if(!P) return ''; const c = planCalc(P.entry, P.N); return `<div class="mrow"><span>${P.wait ? 'Wejście po wybiciu' : 'Wejście'} <b>${num(P.entry)}</b></span><span>stop <b class="neg">${num(c.stop)}</b></span><span>kup <b>${c.q}</b> szt. za ${num(c.cost, 0)} $, ryzyko <b class="neg">${num(c.loss, 0)} $</b></span></div>`; };
 const stopCell = r => { const P = planFor(r); return `<td>${P ? num(P.entry - 2 * P.N) : '<span class="mut">–</span>'}</td>`; };
 function planBox(P){
-  const c = planCalc(P.entry, P.N, planAmt), d = P.entry < 1 ? 4 : 2;
-  return `<div class="plan" data-plan='${esc(JSON.stringify(P)).replace(/'/g, '&#39;')}'><div class="row">Plan na <input class="planAmt" id="planAmt_${esc(P.t)}" type="number" min="10" step="100" value="${planAmt}" style="width:90px"> $</div>
+  const C = capInfo(), c = planCalc(P.entry, P.N, C), d = P.entry < 1 ? 4 : 2;
+  return `<div class="plan" data-plan='${esc(JSON.stringify(P)).replace(/'/g, '&#39;')}'><div class="row">Mój kapitał <input class="planAmt" id="planAmt_${esc(P.t)}" type="number" min="100" step="100" value="${C.acc}" style="width:90px"> $</div>
     <div class="kv"><div><span>${P.buzz ? 'Cena teraz:' : P.wait ? 'Wejście po wybiciu:' : 'Wejście teraz:'}</span> <b>${num(P.entry, d)}</b></div><div><span>Ile akcji:</span> <b>${c.q}</b> (${num(c.cost, 0)} $)</div>
-    <div><span>Stop loss (2N):</span> <b class="neg">${c.ok ? num(c.stop, d) : 'brak sensownego'}</b> (−${pct(c.pct)})</div><div><span>Strata na stopie:</span> <b class="neg">ok. ${num(c.loss, 0)} $</b></div></div>
+    <div><span>Stop loss (2N):</span> <b class="neg">${c.ok ? num(c.stop, d) : 'brak sensownego'}</b> (−${pct(c.pct)})</div><div><span>Strata na stopie:</span> <b class="neg">ok. ${num(c.loss, 0)} $</b> (${pct(c.loss / C.acc, 1)} kapitału)</div></div>
+    ${capNote(C)}${limNote(P.t, c.units, P.sec)}${c.q > 0 && c.q < 1 ? '<div class="note warnc">Wychodzi mniej niż 1 akcja. Potrzebny broker, który sprzedaje ułamki akcji. Kupno całej akcji przekroczyłoby Twoje ryzyko.</div>' : ''}${c.cash ? '<div class="note">Liczbę akcji ogranicza tu wolna gotówka, nie ryzyko.</div>' : ''}
     ${P.exit ? `<div style="margin-top:6px"><span class="mut">Kiedy wyjść:</span> ${P.exit}</div>` : ''}
-    <div class="note">${P.buzz ? 'To tylko wyliczenie, nie sygnał wejścia. ' : ''}N to przeciętny dzienny ruch ceny z ok. 20 dni. ${P.buzz ? 'Małe spółki często otwierają się z luką, więc strata bywa dużo większa niż na stopie.' : 'Przy luce cenowej strata może być większa.'}</div>
+    <div class="note">Liczba akcji jest dobrana tak, żeby na stopie stracić najwyżej ${num(RISK1N() * 2, 1)}% kapitału, jak u Żółwi. ${P.buzz ? 'To tylko wyliczenie, nie sygnał wejścia. ' : ''}N to przeciętny dzienny ruch ceny z ok. 20 dni. ${P.buzz ? 'Małe spółki często otwierają się z luką, więc strata bywa dużo większa niż na stopie.' : 'Przy luce cenowej strata może być większa.'}</div>
     <button type="button" class="sm" data-planj="1">+ Dodaj do dziennika</button></div>`;
 }
 document.addEventListener('change', e => { if(!e.target.classList || !e.target.classList.contains('planAmt')) return;
-  planAmt = Math.max(10, +e.target.value || 1000); try{ localStorage.setItem('swing_amt', String(planAmt)); }catch(x){}
-  const w = e.target.closest('.plan'); w.outerHTML = planBox(JSON.parse(w.dataset.plan)); });
+  setCfg('acc', Math.max(100, +e.target.value || 1000));
+  document.querySelectorAll('.plan[data-plan]').forEach(w => { w.outerHTML = planBox(JSON.parse(w.dataset.plan)); }); softRender(); });
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-planj]'); if(!b) return;
-  const P = JSON.parse(b.closest('.plan').dataset.plan), c = planCalc(P.entry, P.N, planAmt), d = P.entry < 1 ? 4 : 2;
-  jPrefill = {t: P.t, en: +P.entry.toFixed(d), st: +Math.max(0, c.stop).toFixed(d), q: c.q, nt: `${P.why}: plan na ${planAmt} $, stop 2N`}; closeDetail(true); setTab('j'); });
+  const P = JSON.parse(b.closest('.plan').dataset.plan), c = planCalc(P.entry, P.N), d = P.entry < 1 ? 4 : 2;
+  jPrefill = {t: P.t, en: +P.entry.toFixed(d), st: +Math.max(0, c.stop).toFixed(d), q: c.q, nt: `${P.why}: kapitał ${ACC()} $, stop 2N`}; closeDetail(true); setTab('j'); });
 
 async function pmPoll(force){
   if(!DB || LIVE || pmBusy) return;
@@ -1440,7 +1465,7 @@ function renderJournal(){
         <label>Wejście<input id="jEn" type="number" step="0.01" value="${pf.en != null ? pf.en : ''}"></label>
         <label>Stop<input id="jSt" type="number" step="0.01" value="${pf.st != null ? pf.st : ''}"></label>
         <label>Cel (opcjonalnie)<input id="jTg" type="number" step="0.01" value="${pf.tg != null ? pf.tg : ''}"></label>
-        <label>Liczba akcji<input id="jQ" type="number" step="1" min="1" value="${pf.q != null ? pf.q : ''}"></label>
+        <label>Liczba akcji<input id="jQ" type="number" step="any" min="0" value="${pf.q != null ? pf.q : ''}"></label>
         <label>Data wejścia<input id="jOd" type="date" value="${todayISO()}"></label>
         <label>Notatka (dlaczego?)<input id="jNt" class="w3" maxlength="200" value="${esc(pf.nt || '')}"></label>
         <button id="jAdd" class="pri" type="button">Dodaj</button>
@@ -1454,17 +1479,17 @@ function renderJournal(){
 }
 function addTrade(){
   const g = id => $('#' + id).value.trim();
-  const t = g('jT').toUpperCase(), en = parseFloat(g('jEn')), st = parseFloat(g('jSt')), q = parseInt(g('jQ'), 10), tg = parseFloat(g('jTg')), od = g('jOd') || todayISO();
+  const t = g('jT').toUpperCase(), en = parseFloat(g('jEn')), st = parseFloat(g('jSt')), q = parseFloat(g('jQ')), tg = parseFloat(g('jTg')), od = g('jOd') || todayISO();
   const err = m => { $('#jErr').textContent = m; };
   if(!okTicker(t)) return err('Podaj ticker (1–5 liter).');
   if(!(en > 0)) return err('Podaj cenę wejścia.');
   if(!(st > 0)) return err('Podaj stop. Bez stopu nie da się policzyć ryzyka.');
-  if(!(q >= 1)) return err('Podaj liczbę akcji.');
+  if(!(q > 0)) return err('Podaj liczbę akcji.');
   const sd = $('#jSd').value;
   if(sd === 'L' && st >= en) return err('Przy pozycji long stop musi być poniżej ceny wejścia.');
   if(sd === 'S' && st <= en) return err('Przy pozycji short stop musi być powyżej ceny wejścia.');
   const id = 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-  ST.trades[id] = {t, sd, en, st, tg: tg > 0 ? tg : null, q, od, xp: null, cd: null, nt: g('jNt'), m: Date.now()};
+  ST.trades[id] = {t, sd, en, st, tg: tg > 0 ? tg : null, q, od, xp: null, cd: null, nt: g('jNt'), sc: secOf(t), m: Date.now()};
   changed(); renderJournal();
 }
 function jCsvExport(){
@@ -1473,8 +1498,10 @@ function jCsvExport(){
 }
 
 // ===================== zakładka ŻÓŁW (system w stylu Żółwi) =====================
-const TT = (() => { try { return Object.assign({acc: 10000, risk: 1, sys: 'S1', units: 4, show: 'all'}, JSON.parse(localStorage.getItem('swing_tt') || '{}')); } catch(e) { return {acc: 10000, risk: 1, sys: 'S1', units: 4, show: 'all'}; } })();
+const TT = (() => { try { return Object.assign({sys: 'S1', units: 4, show: 'all'}, JSON.parse(localStorage.getItem('swing_tt') || '{}')); } catch(e) { return {sys: 'S1', units: 4, show: 'all'}; } })();
 const ttSave = () => { try { localStorage.setItem('swing_tt', JSON.stringify(TT)); } catch(e) {} };
+delete TT.acc; delete TT.risk;          // kapitał i ryzyko są teraz wspólne dla całej strony (i dla Telegrama)
+Object.defineProperties(TT, {acc: {get: ACC}, risk: {get: RISK1N}});
 let ttSel = null, ttView = 'now';
 const ttViewBar = () => `<div class="dbtns" style="margin:0 0 10px"><button type="button" data-ttv="now" class="${ttView === 'now' ? 'pri' : ''}">Sygnały teraz i plan transakcji</button> <button type="button" data-ttv="hist" class="${ttView === 'hist' ? 'pri' : ''}">Historia sygnałów: było wejście? ile zarobiło?</button></div>`;
 const ttViewBind = () => document.querySelectorAll('#tArea [data-ttv]').forEach(b => b.onclick = () => { ttView = b.dataset.ttv; renderTurtle(); });
@@ -1495,21 +1522,18 @@ function ttPlan(r, sys){
   const broke = liveOk(r) ? r.live.hi > lvl : (S2 ? st === 's2' : (st === 's1' || st === 's2'));
   let entry = +(lvl + 0.01).toFixed(2), late = false;
   if(broke){ entry = +Math.max(p, lvl).toFixed(2); late = p > lvl + 0.5 * N; }   // cena wróciła pod poziom: zlecenie i tak wypełniłoby się na poziomie wybicia
-  const risk$ = TT.acc * TT.risk / 100;
-  let q = Math.floor(risk$ / N);
-  const capByCash = Math.floor(TT.acc / entry);
-  const tooBig = q * entry > TT.acc;
+  const C = capInfo(), risk$ = C.usd1N, q = qty(risk$ / N), capByCash = qty(C.free / entry), tooBig = q * entry > C.free;
   const units = [];
   let cum = 0;
   for(let k = 0; k < TT.units; k++){
     const px = +(entry + k * 0.5 * N).toFixed(2);
-    cum += q;
+    cum = +(cum + q).toFixed(3);
     units.push({k: k + 1, px, q, cum, stop: +(px - 2 * N).toFixed(2), risk: cum * 2 * N - (k ? 0 : 0)});
   }
   // po każdej dokładce stop całej pozycji = 2N poniżej ostatniej dokładki
   units.forEach(u => { u.totalRisk = units.slice(0, u.k).reduce((s, x) => s + x.q * (x.px - u.stop), 0); });
   const exit = S2 ? t.lo20 : t.lo10;
-  return {N, lvl, entry, broke, late, q, risk$, stop: +(entry - 2 * N).toFixed(2), exit, units, tooBig, capByCash, skipS1: !S2 && t.s1_last === 'win'};
+  return {N, lvl, entry, broke, late, q, risk$, stop: +(entry - 2 * N).toFixed(2), exit, units, tooBig, capByCash, skipS1: !S2 && t.s1_last === 'win', C, afford: units.filter(u => u.cum * u.px <= C.free).length};
 }
 function renderTurtle(){
   const area = $('#tArea');
@@ -1520,7 +1544,6 @@ function renderTurtle(){
   const ord = {s2: 0, s1: 1, near: 2, trend: 3, none: 4};
   filt.sort((a, b) => (ord[ttStatus(a)] - ord[ttStatus(b)]) || ((b.rs_rank ?? 0) - (a.rs_rank ?? 0)));
   const cnt = k => all.filter(r => ttStatus(r) === k).length;
-  const opensT = Object.values(ST.trades).filter(t => !t.d && !t.cd && /Żółw/.test(t.nt || '')).length;
   const rows = filt.map(r => { const t = r.turtle, st = ttStatus(r), P = ttPlan(r, TT.sys);
     return `<tr data-tt="${esc(r.ticker)}" class="${ttSel === r.ticker ? 'sel' : ''}"><td class="l"><span class="tk">${esc(r.ticker)}</span>${isW(r.ticker) ? ' ★' : ''}<div class="mut" style="font-size:11px">${esc((r.name || '').slice(0, 26))}</div></td>
       <td class="${TTST[st][1]}" data-v="${4 - ord[st]}"><b>${TTST[st][0]}</b>${liveOk(r) && (st === 's1' || st === 's2') && t.st !== st ? ' <span class="livedot">●</span>' : ''}</td>
@@ -1531,19 +1554,20 @@ function renderTurtle(){
       <td class="${(r.rs_rank ?? 0) >= 70 ? 'pos' : ''}">${r.rs_rank ?? '–'}</td>${earnCell(r)}</tr>`; }).join('');
   area.innerHTML = ttViewBar() + `<div class="intro" style="padding-left:0">${ttIntro()}</div>
     <div class="box"><h3>Twoje ustawienia</h3><div class="form">
-      <label>Kapitał (USD)<input id="ttAcc" type="number" min="100" step="100" value="${TT.acc}"></label>
+      <label>Kapitał na początku roku (USD)<input id="ttAcc" type="number" min="100" step="100" value="${TT.acc}"></label>
       <label>Ryzyko na jednostkę (% kapitału przy ruchu o 1N)<input id="ttRisk" type="number" min="0.1" max="5" step="0.1" value="${TT.risk}"></label>
       <label>System<select id="ttSys"><option value="S1"${TT.sys === 'S1' ? ' selected' : ''}>S1: wejście 20 dni, wyjście 10 dni</option><option value="S2"${TT.sys === 'S2' ? ' selected' : ''}>S2: wejście 55 dni, wyjście 20 dni</option></select></label>
       <label>Maks. jednostek na spółkę<select id="ttUnits">${[1, 2, 3, 4].map(u => `<option${TT.units === u ? ' selected' : ''}>${u}</option>`).join('')}</select></label>
       <label>Pokaż<select id="ttShow">${[['all', 'wybicia + blisko wybicia'], ['s2', 'tylko wybicia 55 dni'], ['s1', 'tylko wybicia 20 dni'], ['near', 'tylko blisko wybicia'], ['trend', 'trend trwa']].map(([v, l]) => `<option value="${v}"${TT.show === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
-    </div><div class="note">Jedna jednostka = tyle akcji, żeby ruch ceny o 1N zmieniał wartość pozycji o ${num(TT.risk, 1)}% kapitału (${usd(TT.acc * TT.risk / 100)}). Ze stopem 2N ryzyko jednej jednostki wynosi ok. ${num(TT.risk * 2, 1)}% kapitału. Otwarte pozycje Żółwia w dzienniku: <b>${opensT}</b> (limit w oryginalnych zasadach: 12 jednostek w jednym kierunku).</div></div>
+    </div><div class="note">Jedna jednostka = tyle akcji, żeby ruch ceny o 1N zmieniał wartość pozycji o ${num(TT.risk, 1)}% kapitału (${usd(TT.acc * TT.risk / 100)}). Ze stopem 2N ryzyko jednej jednostki wynosi ok. ${num(TT.risk * 2, 1)}% kapitału. To samo ustawienie działa w planach na kartach spółek i w alertach na Telegramie (gdy włączona jest Synchronizacja).</div>${capNote(capInfo())}${ttLimits()}</div>
     <div class="cards" style="padding:4px 0 8px">${[['Wybicie 55 dni', cnt('s2')], ['Wybicie 20 dni', cnt('s1')], ['Blisko wybicia (≤ 0,5 N)', cnt('near')], ['Trend trwa', cnt('trend')]].map(([k, v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('')}</div>
     ${filt.length ? `<div class="tablewrap"><table data-s="tt" style="min-width:1120px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Status</th><th class="ns">Cena</th><th class="ns">Moment</th><th class="ns">Dziś</th><th class="ns">N (zmienność)</th><th class="ns">Poziom wybicia</th><th class="ns">Do wybicia</th><th class="ns">Wejście</th><th class="ns">Stop 2N</th><th class="ns">Akcji / jedn.</th><th class="ns">Wyjście</th><th class="ns">Filtr S1</th><th class="ns">RS</th><th class="ns">Wyniki za</th></tr></thead><tbody>${rows}</tbody></table></div>`
       : '<div class="empty" style="padding:24px">Brak spółek w tym widoku.</div>'}
     <div id="ttDet">${ttSel ? ttDetail(ttSel) : '<div class="note" style="padding:10px 0">Kliknij spółkę, żeby zobaczyć pełny plan: wejście, dokładki, stopy i wyjście.</div>'}</div>`;
   ttViewBind();
   const bind = (id, key, fn) => $('#' + id).addEventListener('change', e => { TT[key] = fn(e.target.value); ttSave(); renderTurtle(); });
-  bind('ttAcc', 'acc', v => Math.max(100, +v || 10000)); bind('ttRisk', 'risk', v => Math.min(5, Math.max(0.1, +v || 1)));
+  const bindC = (id, key, fn) => $('#' + id).addEventListener('change', e => { setCfg(key, fn(e.target.value)); renderTurtle(); });
+  bindC('ttAcc', 'acc', v => Math.max(100, +v || 1000)); bindC('ttRisk', 'risk', v => Math.min(5, Math.max(0.1, +v || 1)));
   bind('ttSys', 'sys', v => v); bind('ttUnits', 'units', v => +v); bind('ttShow', 'show', v => v);
   area.querySelectorAll('tr[data-tt]').forEach(tr => tr.addEventListener('click', () => { ttSel = tr.dataset.tt; renderTurtle(); $('#ttDet').scrollIntoView({behavior: 'smooth', block: 'start'}); }));
   const b = $('#ttToJ'); if(b) b.onclick = () => { const r = DATA.results.find(x => x.ticker === ttSel), P = ttPlan(r, TT.sys);
@@ -1625,24 +1649,32 @@ function renderMF(){
   area.querySelectorAll('tr[data-mfo]').forEach(tr => tr.addEventListener('click', () => openDetail(tr.dataset.mfo)));
 }
 
+function ttLimits(){          // zajęte jednostki według limitów Żółwi
+  const all = unitsOpen(), U = all.filter(x => x.sd !== 'S'), Sh = all.filter(x => x.sd === 'S'), by = f => Object.entries(U.reduce((o, x) => { const k = f(x); if(k) o[k] = (o[k] || 0) + x.u; return o; }, {})).sort((a, b) => b[1] - a[1])[0];
+  const row = (l, e, m, nm) => `<tr><td class="l" style="white-space:normal">${l}</td><td class="l" style="white-space:normal">${e ? esc(nm ? nm(e[0]) : e[0]) : '–'}</td><td class="${e && e[1] > m + .05 ? 'neg' : ''}"><b>${num(e ? e[1] : 0, 1)}</b> / ${m}</td></tr>`, tot = a => a.length ? ['razem', a.reduce((s, x) => s + x.u, 0)] : null;
+  return `<h3 style="margin-top:14px">Limity pozycji (w jednostkach)</h3><div class="tablewrap"><table class="narrow" id="ttLim" style="min-width:0;width:100%"><thead><tr><th class="l ns">Limit</th><th class="l ns">Najwięcej masz w</th><th class="ns">Zajęte</th></tr></thead><tbody>
+    ${row('jedna spółka', by(x => x.t), LIM.t)}${row('ten sam sektor', by(x => x.sec), LIM.s)}${row('pokrewne sektory', by(x => x.g), LIM.g, k => SGN[k])}${row('wszystko na wzrost', tot(U), LIM.d)}${Sh.length ? row('wszystko na spadek', tot(Sh), LIM.d) : ''}</tbody></table></div>
+    <div class="note">Liczone z otwartych pozycji w dzienniku. Żółwie dzielili rynki terminowe na mocno i luźniej powiązane. Dla akcji przyjąłem: ten sam sektor i sektory pokrewne.</div>`;
+}
 function ttIntro(){
   return `<b>System w stylu Żółwi</b> szuka spółek, które wybijają się na nowe maksimum z 20 dni (system S1) albo 55 dni (S2), i liczy wszystko, co potrzebne do transakcji: wielkość pozycji ze zmienności (N), stop 2N, dokładki co 0,5N i wyjście na minimum z 10 albo 20 dni. To mechaniczne zasady podążania za trendem. Większość wybić się nie udaje, a zarabia się na kilku dużych trendach, więc liczy się dyscyplina i małe ryzyko na transakcję. Narzędzie liczy arytmetykę, nie jest to rekomendacja.`;
 }
 function ttDetail(tk){
   const r = DATA && DATA.results.find(x => x.ticker === tk); if(!r || !r.turtle) return '';
   const t = r.turtle, P = ttPlan(r, TT.sys), st = ttStatus(r);
-  const uRows = P.units.map(u => `<tr><td>${u.k}</td><td>${num(u.px)}</td><td>${u.q}</td><td>${u.cum}</td><td><b>${num(u.stop)}</b></td><td>${usd(u.totalRisk)} <span class="mut">(${pct(u.totalRisk / TT.acc, 1)})</span></td><td>${usd(u.cum * u.px)}</td></tr>`).join('');
+  const uRows = P.units.map(u => `<tr><td>${u.k}</td><td>${num(u.px)}</td><td>${u.q}</td><td>${u.cum}</td><td><b>${num(u.stop)}</b></td><td>${usd(u.totalRisk)} <span class="mut">(${pct(u.totalRisk / P.C.acc, 1)})</span></td><td>${usd(u.cum * u.px)}</td></tr>`).join('');
   return `<div class="box"><h3>${esc(r.ticker)} · plan ${TT.sys} <span class="${TTST[st][1]}" style="font-weight:400">(${TTST[st][0]})</span></h3>
-    ${P.skipS1 ? `<div class="note warnc" style="margin:0 0 8px">Filtr S1: poprzednie 20-dniowe wybicie tej spółki zakończyło się zyskiem. W oryginalnych zasadach takie kolejne wybicie S1 się pomija i wchodzi dopiero przy wybiciu 55 dni (S2), żeby nie przegapić dużego trendu.</div>` : ''}
+    ${P.skipS1 ? `<div class="note warnc" style="margin:0 0 8px">Filtr S1: poprzednie 20-dniowe wybicie tej spółki (w górę albo w dół) zakończyło się zyskiem. W oryginalnych zasadach takie kolejne wybicie S1 się pomija i wchodzi dopiero przy wybiciu 55 dni (S2), żeby nie przegapić dużego trendu.</div>` : ''}
     ${P.late ? `<div class="note warnc" style="margin:0 0 8px">Cena jest już ponad 0,5N powyżej poziomu wybicia. Wejście „po każdej cenie” zwiększa ryzyko. Rozważ poczekanie na kolejne wybicie albo traktuj obecną cenę jak poziom dokładki.</div>` : ''}
-    ${P.tooBig ? `<div class="note warnc" style="margin:0 0 8px">Jedna jednostka (${P.q} akcji × ${num(P.entry)}) kosztuje więcej niż cały kapitał. Za ${usd(TT.acc)} kupisz najwyżej ${P.capByCash} akcji. Zmniejsz ryzyko albo wybierz spółkę o większej zmienności względem ceny.</div>` : ''}
+    ${P.tooBig ? `<div class="note warnc" style="margin:0 0 8px">Jedna jednostka (${P.q} akcji × ${num(P.entry)}) kosztuje więcej, niż masz wolnej gotówki. Za wolne ${usd(P.C.free)} kupisz najwyżej ${P.capByCash} akcji.</div>` : P.afford < P.units.length ? `<div class="note warnc" style="margin:0 0 8px">Wolnej gotówki (${usd(P.C.free)}) starczy na ${P.afford} z ${P.units.length} jednostek.</div>` : ''}
+    ${P.q < 1 ? '<div class="note warnc" style="margin:0 0 8px">Jednostka to mniej niż 1 akcja. Potrzebny broker, który sprzedaje ułamki akcji.</div>' : ''}${capNote(P.C)}${limNote(r.ticker, P.q * P.N / P.C.usd1N)}
     <div class="kv">
       <div><span>N (20-dniowa zmienność):</span> ${num(P.N)} USD na akcję (${pct(P.N / curPrice(r), 1)} ceny)</div>
       <div><span>Poziom wybicia ${TT.sys === 'S2' ? '55' : '20'} dni:</span> ${num(P.lvl)}</div>
       <div><span>Wejście:</span> <b>${num(P.entry)}</b> ${P.broke ? (curPrice(r) > P.lvl ? '(wybicie już nastąpiło, liczę od bieżącej ceny)' : '(wybicie było w trakcie sesji, cena wróciła pod poziom, liczę od poziomu wybicia)') : '(zlecenie stop-buy tuż nad poziomem wybicia)'}</div>
       <div><span>Jednostka:</span> <b>${P.q} akcji</b> (${usd(P.q * P.entry)}) · ruch o 1N = ${usd(P.q * P.N)}</div>
       <div><span>Stop początkowy (2N):</span> <b>${num(P.stop)}</b> · ryzyko ${usd(P.q * 2 * P.N)}</div>
-      <div><span>Wyjście z zyskiem:</span> zamknięcie poniżej minimum z ${TT.sys === 'S2' ? '20' : '10'} dni, dziś <b>${num(P.exit)}</b> (poziom podnosi się razem z trendem)</div>
+      <div><span>Wyjście z zyskiem:</span> gdy cena spadnie poniżej minimum z ${TT.sys === 'S2' ? '20' : '10'} dni, dziś <b>${num(P.exit)}</b>. Wychodzisz od razu w trakcie sesji, bez czekania na zamknięcie. Poziom podnosi się razem z trendem</div>
       <div><span>Maksima 20 / 55 dni:</span> ${num(t.hi20)} / ${num(t.hi55)}</div><div><span>Minima 10 / 20 dni:</span> ${num(t.lo10)} / ${num(t.lo20)}</div>
     </div>
     <h3 style="margin-top:12px">Dokładki (piramidowanie) co 0,5N</h3>
@@ -1705,8 +1737,10 @@ function renderRules(){
     ${sec('6. Podejście „Żółwi" (trend following) w skrócie', [
       'To eksperyment z lat 80. XX wieku: grupę początkujących nauczono jednego, jasnego systemu podążania za trendem, a o sukcesie zdecydowała dyscyplina, nie intuicja. Opisuje go m.in. książka „Droga żółwia" Curtisa Faitha. Poniżej tylko ogólna idea, własnymi słowami.',
       'Wejście na wybiciu: kupno, gdy cena przebija najwyższy poziom z ostatnich 20 dni (krótszy system) albo 55 dni (dłuższy). Skaner oznacza takie wybicia i sprawdza je w backteście.',
-      'Zmienność jako miara wszystkiego: wielkość pozycji i stop liczy się z ATR. Typowo pozycja jest tak dobrana, żeby ruch o 1 ATR zmieniał kapitał o ok. 1%, a stop leży ok. 2 ATR od wejścia.',
-      'Wyjście na przeciwnym wybiciu: pozycję zamyka się, gdy cena schodzi poniżej minimum z ostatnich 10 lub 20 dni, bez dyskusji i bez „a może się odbije".',
+      'Zmienność jako miara wszystkiego: wielkość pozycji i stop liczy się z ATR. Typowo pozycja jest tak dobrana, żeby ruch o 1 ATR zmieniał kapitał o ok. 1%, a stop leży ok. 2 ATR od wejścia, więc na stopie tracisz ok. 2% kapitału.',
+      'Po stratach grasz mniejszą kwotą: każde 10% straty od początku roku zmniejsza kwotę do obliczeń o 20%, aż odrobisz stratę. Skaner liczy to z zamkniętych transakcji w dzienniku.',
+      'Limity: najwyżej 4 jednostki na jedną spółkę, 6 w tym samym sektorze, 10 w pokrewnych sektorach i 12 razem w jednym kierunku.',
+      'Wyjście na przeciwnym wybiciu: pozycję zamyka się, gdy cena schodzi poniżej minimum z ostatnich 10 lub 20 dni, już w trakcie sesji, bez dyskusji i bez „a może się odbije".',
       'Pamiętaj o uczciwej ocenie: system tego typu ma niską trafność (większość wybić nie wypala) i żyje z kilku dużych zysków, które pokrywają serię małych strat. Powstał na kontraktach terminowych, a na akcjach może zachowywać się inaczej. Dlatego w zakładce Backtest sprawdzasz to na danych, zamiast wierzyć na słowo.'])}
     </div>`;
 }

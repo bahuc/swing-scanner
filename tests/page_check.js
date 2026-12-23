@@ -213,15 +213,28 @@ srv.listen(0, '127.0.0.1', async () => {
     await page.evaluate(() => closeDetail());
     // plan na 1000 $: liczba akcji, stop 2N, strata, kwota i dziennik
     out.plan = await page.evaluate(() => {
-      const r = {}, c = planCalc(120, 5, 1000); r.calc = [c.q, c.cost, c.stop, c.loss]; r.frac = planCalc(2000, 50, 1000).q;
-      const b = document.createElement('div'); b.innerHTML = planBox({t: 'ZZZ', entry: 120, N: 5, why: 'dobry czas', exit: 'x'}); $('#rArea').append(b);
-      const i = b.querySelector('.planAmt'); i.value = 2400; i.dispatchEvent(new Event('change', {bubbles: true})); r.amt = b.textContent.includes('(2400 $)'); 
-      b.querySelector('[data-planj]').click(); r.journal = [$('#jEn').value, $('#jSt').value].join(); b.remove(); planAmt = 1000; localStorage.removeItem('swing_amt');
+      const r = {}, was = ST, C = {acc: 1000, base: 1000, free: 1000, usd1N: 10}, c = planCalc(120, 5, C), m = Date.now(); r.calc = [c.q, c.cost, c.stop, c.loss]; r.frac = planCalc(2000, 50, C).q; r.cash = planCalc(120, .5, C).q;
+      ST = {watch: {}, trades: {}, cfg: {}}; r.def = [ACC(), capInfo().base];
+      const b = document.createElement('div'); b.innerHTML = planBox({t: 'ZZZ', entry: 120, N: 5, why: 'dobry czas', exit: 'x'}); $('#rArea').append(b); r.risk = b.textContent.includes('ok. 20 $ (2.0% kapitału)');
+      const i = b.querySelector('.planAmt'); i.value = 2400; i.dispatchEvent(new Event('change', {bubbles: true})); r.amt = b.textContent.includes('4 (480 $)') && ACC() === 2400 && TT.acc === 2400;
+      const y = todayISO().slice(0, 4), T = (t, q, sc, xp) => ({t, sd: 'L', en: 10, st: 8, q, sc, xp, cd: xp ? y + '-01-02' : null, m}), base = pl => riskBase(1000, pl.map((x, k) => [y + '-01-0' + (k + 1), x]), y).base;
+      r.base = [base([]), base([-99]), base([-100]), base([-100, -80]), base([-100, 99]), base([-100, 100]), riskBase(1000, [['2001-01-01', -500]], y).base].map(Math.round);
+      ST = {watch: {}, cfg: {}, trades: {a: T('QQA', 40, 'Technology'), b: T('QQB', 20, 'Technology'), c: T('QQC', 40, 'Consumer Cyclical')}}; r.lim = [limitsFor('QQA', 1, 'Technology').length, limitsFor('QQX', 1, 'Technology').length, limitsFor('QQX', 1, 'Healthcare').length, limitsFor('QQX', 3, 'Healthcare').length];
+      setTab('tt'); r.box = [...document.querySelectorAll('#ttLim tbody tr')].map(x => x.cells[2].textContent.trim()).join();
+      ST = {watch: {}, cfg: {}, trades: {a: T('QQA', 60, null, 8)}}; r.loss = planBox({t: 'ZZZ', entry: 120, N: 5, why: 'x', exit: 'x'}).includes('Po stratach w tym roku');
+      ST = {watch: {}, cfg: {}, trades: {}}; setTab('tt'); r.tt = $('#ttAcc').value === '1000'; r.merge = mergeState({cfg: {acc: {v: 5, m: 1}}}, {cfg: {acc: {v: 7, m: 2}}}).cfg.acc.v;
+      ST = was; b.querySelector('[data-planj]').click(); r.journal = [$('#jEn').value, $('#jSt').value].join(); b.remove(); saveLocal();
       const g = DATA.results.find(isGood), n = DATA.results.find(isLate) || DATA.results.find(x => !moment(x).k);
       r.line = planLine(g).includes('stop') && !!planFor(g); r.none = planLine(n) === '' && planFor(n) === null; return r;
     });
     await page.evaluate(() => { setTab('scan'); openDetail(DATA.results.find(isGood).ticker); document.querySelector('#detail .plan').scrollIntoView(); });
     await page.screenshot({path: path.join(shots, 'plan.png')});
+    await page.evaluate(() => { closeDetail(); setTab('tt'); const x = document.querySelector('#tArea tr[data-tt]'); if(x) x.click(); $('#ttAcc').closest('.box').scrollIntoView(); });
+    await page.waitForTimeout(700);
+    await page.evaluate(() => $('#ttAcc').closest('.box').scrollIntoView());
+    await page.screenshot({path: path.join(shots, 'tt.png')});
+    await page.evaluate(() => $('#ttDet').scrollIntoView());
+    await page.screenshot({path: path.join(shots, 'tt_det.png')});
     await page.evaluate(() => closeDetail());
     // moment wejścia: filtr, opis na karcie, „za późno” liczone na żywo
     out.moment = await page.evaluate(() => {

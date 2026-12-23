@@ -129,7 +129,8 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert out["earn"] == {"cell": "⚠ 4 d", "hidden": True, "first": True}
     assert out["low"] == {"def": 40, "ok": True, "search": True, "all": True, "saved": "0", "back": True, "why": True, "card": True}
     assert out["buzz"] == {"rows": 3, "xss": True, "tag": True, "det": True, "live": True, "size": 0, "plan": True, "nopump": True}
-    assert out["plan"] == {"calc": [8, 960, 110, 80], "frac": 0.5, "amt": True, "journal": "120,110", "line": True, "none": True}
+    assert out["plan"] == {"calc": [2, 240, 110, 20], "frac": 0.2, "cash": 8, "def": [1000, 1000], "risk": True, "base": [1000, 1000, 800, 640, 800, 1000, 1000],
+                           "lim": [3, 2, 0, 1], "box": "4.0 / 4,6.0 / 6,10.0 / 10,10.0 / 12", "loss": True, "tt": True, "merge": 7, "amt": True, "journal": "120,110", "line": True, "none": True}
     assert out["chart"] == {"daily": True, "ranges": [True] * 10, "labels": "1 min,5 min,1 godz.,1 dzień,1 tydz.,1 mies.,3 mies.,6 mies.,1 rok,5 lat", "pc": True, "hours": True, "line": True, "candles": True, "vol": True, "stop": True, "read": True, "back": True, "none": True, "saved": "5y"}
     assert out["sig"] == {"rows": True, "det": True, "chart": True, "live": "+10.0%", "stop": "spadła do stopu", "filter": True}
     assert out["les"] == {"card": True, "box": True, "empty": True, "n": "80", "win": "50%", "verdict": {"duży": "na razie pomaga", "mały": "za mało danych (3 z 30)"}, "names": True}

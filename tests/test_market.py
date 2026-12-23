@@ -59,6 +59,26 @@ def test_zolw_n_przy_stalym_zakresie(sc):
     assert sc.turtle_info(daily([100.0] * 80))["n"] == pytest.approx(2)
 
 
+def test_zolw_poprzednie_wybicie_w_dol_tez_sie_liczy(sc):
+    """Trend w dół zakończony odbiciem: poprzednie wybicie S1 było w dół i dało zysk, więc wybicie w górę się pomija."""
+    down = [100.0] * 40 + [100 - 2 * i for i in range(1, 21)] + [60 + 4 * i for i in range(1, 13)]
+    t = sc.turtle_info(daily(down))
+    assert t["st"] in ("s1", "s2") and t["s1_last"] == "win"
+    up = [100.0] * 40 + [100 + 2 * i for i in range(1, 21)] + [140 - 4 * i for i in range(1, 13)]
+    assert sc.turtle_info(daily(up))["s1_last"] == "win"                       # zyskowne wybicie w górę jak dotąd
+    assert sc.turtle_info(daily([100.0] * 60))["s1_last"] is None
+
+
+def test_zolw_n_jak_w_oryginale(sc):
+    df = daily([50 + (i * 7 % 11) / 3 for i in range(70)])
+    h, lo, c = (df[k].tolist() for k in ("High", "Low", "Close"))
+    tr = [h[0] - lo[0]] + [max(h[i] - lo[i], abs(h[i] - c[i - 1]), abs(lo[i] - c[i - 1])) for i in range(1, 70)]
+    n = sum(tr[:20]) / 20
+    for x in tr[20:]:
+        n = (19 * n + x) / 20
+    assert sc.turtle_info(df)["n"] == pytest.approx(n)
+
+
 def test_moj_filtr(sc):
     ok = {"price": 20.0, "avg_vol20": 1e6, "avg_dollar_vol": 2e7, "vol_ratio_1d": 1.5, "vol_last": 1.5e6}
     sc.EXCH.update(AAA="NASDAQ", BBB="NYSE American")
