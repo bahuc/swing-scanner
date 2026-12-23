@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v14.1"
+VERSION = "v15"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -468,6 +468,7 @@ def tech_metrics(df, light=False):
         "rsi2": float(100 - 100 / (1 + rs2)),
         "gap": float(df["Open"].iloc[-1] / c.iloc[-2] - 1) if "Open" in df else 0.0,
         "clv": float((last - lo.iloc[-1]) / day_rng) if day_rng > 0 else 0.5,      # 1 = zamknięcie na szczycie dnia
+        "h252": float(c.iloc[-1] / h.tail(252).max()) if len(h) >= 200 else None,
         "mom12": float(c.iloc[-22] / c.iloc[max(-253, -len(c))] - 1) if len(c) >= 245 else None,   # rok bez ostatniego miesiąca
         "atr": atr,
         "turtle": turtle_info(df) if not light else None,
@@ -801,6 +802,47 @@ DIP_MAX = 25
 
 def in_study_universe(m):
     return m["price"] > 5 and m["avg_dollar_vol"] > 10e6 and 0.01 <= m["atr_pct"] <= 0.12
+
+
+# Wnioski z badania 23.12.2026: 2220 spółek, 10.2021–12.2026, kupno na otwarciu następnej sesji, 10 sesji.
+# Weszły tylko cechy, które działały w tę samą stronę do 06.2024 i od 07.2024. Liczby: [wynik vs rynek w % do 06.2024, od 07.2024].
+# base: [ile % wejść doszło do zysku 2N przed stopem 2N, w obu okresach; wynik vs rynek w obu okresach; liczba przypadków]
+LESSONS = {
+    "base": {"dip": [53.6, 56.2, 0.54, 0.38, 40128], "brk": [49.3, 50.2, 0.03, -0.06, 61228], "mf": [50.6, 52.9, 0.07, 0.30, 51501],
+             "late": [49.8, 48.9, -1.40, -1.72, 28783]},
+    "dip": {"big": [1, "duży obrót (ponad 100 mln $ dziennie)", 0.80, 1.04], "mkt5": [1, "cały rynek spadł w 5 dni o ponad 2%", 0.94, 1.37]},
+    "brk": {"big": [1, "duży obrót (ponad 100 mln $ dziennie)", 0.38, 0.12], "hivol": [-1, "duże dzienne wahania (ponad 5%)", -1.07, -0.85],
+            "small": [-1, "mały obrót (poniżej 10 mln $ dziennie)", -0.29, -0.44], "mktdn": [-1, "S&P 500 poniżej średniej z 50 dni", -0.39, -0.42]},
+    "mf": {"weak12": [-1, "słaby ostatni rok na tle rynku (dolne 30%)", -0.33, -0.23]},
+    "late": {"hivol": [-1, "duże dzienne wahania (ponad 5%)", -2.93, -3.10], "vol3": [-1, "wolumen ponad 3× normy", -2.86, -3.75],
+             "deep": [-1, "ponad 30% poniżej szczytu z roku", -1.98, -4.19], "nearhi": [1, "blisko szczytu z roku (strata była mniejsza)", -0.34, -0.23]},
+}
+
+
+def lesson_flags(m, market=None, mom_low=None):
+    """Cechy spółki, o których badanie coś mówi (klucze z LESSONS)."""
+    spy = (((market or {}).get("indices") or {}).get("SPY") or {})
+    dv, a, h = m.get("avg_dollar_vol") or 0, m.get("atr_pct") or 0, m.get("h252")
+    f = {"big": dv > 1e8, "small": 0 < dv < 1e7, "hivol": a > 0.05, "vol3": (m.get("vol_ratio_1d") or 0) >= 3,
+         "deep": h is not None and h < 0.7, "nearhi": h is not None and h > 0.95,
+         "weak12": mom_low is not None and m.get("mom12") is not None and m["mom12"] < mom_low,
+         "mktdn": spy.get("above_sma50") is False, "mkt5": (spy.get("ret_5d") or 0) < -0.02}
+    return [k for k, v in f.items() if v]
+
+
+def lesson_kind(moment, why=""):
+    return {"dip": "dip", "far": "late", "late": "late"}.get(moment) or (("brk" if (why or "").startswith("wybicie") else "mf") if moment in ("ok", "earn") else None)
+
+
+def lessons_for(moment, why, flags):
+    """[(+1 pomagało / -1 szkodziło, opis)] dla spółki w danym momencie."""
+    L = LESSONS.get(lesson_kind(moment, why)) or {}
+    return [(L[k][0], L[k][1]) for k in flags or [] if k in L]
+
+
+def mom_low_limit(metrics):
+    xs = sorted(m["mom12"] for m in metrics.values() if m.get("mom12") is not None and in_study_universe(m))
+    return xs[int(len(xs) * 0.3)] if len(xs) >= 200 else None
 
 
 def strong_tickers(metrics):
@@ -1380,6 +1422,73 @@ LIVE = {"base": None, "full_ts": 0.0, "ok": True}     # wyniki trzymane w pamię
 PREV_CLOSE = {"date": None, "px": {}}                 # wczorajsze zamknięcia: potem wystarczy pobierać sam dzisiejszy dzień
 
 
+# --------------------------------------------------------------------------- #
+# Wykresy po dotknięciu spółki: dzienne z roku (swing/chart) i 5-minutowe/godzinowe z 5 sesji (swing/chart5)
+# --------------------------------------------------------------------------- #
+INTRA, CHARTED = {}, {}         # świece 5-min z sesji głównej; ostatni zapisany dzień wykresu dziennego
+
+
+def intra_add(t, reg):
+    """Dokłada świeże świece sesji głównej (w ET) i trzyma ostatnie 5 sesji."""
+    if reg.empty:
+        return
+    old = INTRA.get(t)
+    if old is not None:
+        reg = pd.concat([old[old.index.date < reg.index[0].date()], reg])
+    INTRA[t] = reg[reg.index.date >= sorted(set(reg.index.date))[-5:][0]]
+
+
+def _bars(df, times):
+    """Kolumny świec: czas, otwarcie, maksimum, minimum, zamknięcie, wolumen."""
+    nd = 4 if float(df["Close"].iloc[-1]) < 1 else 2
+    out = {"t": times}
+    for k, col in (("o", "Open"), ("h", "High"), ("l", "Low"), ("c", "Close")):
+        out[k] = [round(float(x), nd) for x in df[col]]
+    out["v"] = [int(x) if x == x else 0 for x in df["Volume"]]
+    return out
+
+
+def chart_daily(df):
+    df = df.dropna(subset=["Open", "High", "Low", "Close"]).tail(260)
+    return _bars(df, [int(f"{x:%Y%m%d}") for x in df.index]) if len(df) >= 2 else None
+
+
+def chart_intraday(df):
+    """t = numer pięciominutówki (czas UNIX / 300). m5: ostatnia sesja, h1: pięć sesji po godzinie od 9:30."""
+    df = df.dropna(subset=["Open", "High", "Low", "Close"])
+    if df.empty:
+        return None
+    tm = lambda i: [int(x.timestamp()) // 300 for x in i]
+    last = df[df.index.date == df.index[-1].date()]
+    g = df.groupby([df.index.date, (df.index.hour * 60 + df.index.minute - 570) // 60])
+    h = g.agg({"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"})
+    h.index = [x.index[0] for _, x in g]
+    return {"m5": _bars(last, tm(last.index)), "h1": _bars(h, tm(h.index))}
+
+
+def charts_daily_save(prices, tickers, full=False):
+    """Pełny skan zapisuje komplet od nowa, pozostałe tylko dopisują spółki, których jeszcze nie ma."""
+    if full:
+        CHARTED.clear()
+    new = {}
+    for t in tickers:
+        df = prices.get(t)
+        if df is None or not re.fullmatch(r"[A-Z]{1,5}", t):
+            continue
+        b = chart_daily(df)
+        if b and CHARTED.get(t) != b["t"][-1]:
+            new[t] = b
+    if new and fb_put("swing/chart", new, critical=False, merge=not full):
+        CHARTED.update({t: b["t"][-1] for t, b in new.items()})
+    return len(new)
+
+
+def charts_intraday_save():
+    out = {t: c for t, c in ((t, chart_intraday(df)) for t, df in INTRA.items()) if c}
+    if out:
+        fb_put("swing/chart5", out, critical=False)
+
+
 def live_quotes(tickers, chunk=80):
     """Bieżąca sesja główna z 5-min świec Yahoo: cena, zmiana od poprzedniego zamknięcia, wolumen dzisiaj."""
     out = {}
@@ -1416,6 +1525,7 @@ def live_quotes(tickers, chunk=80):
                 df.index = idx.tz_convert("America/New_York")
                 reg = df.between_time("09:30", "15:59")
                 reg = reg[[ts.time() < session_close(ts.date()) for ts in reg.index]]    # dni skrócone
+                intra_add(t, reg)
                 cur = reg[reg.index.date == today]
                 old = reg[reg.index.date < today]
                 if not old.empty:
@@ -1474,6 +1584,8 @@ def live_refresh(args):
     log(f"Ceny na żywo dla {len(recs)} spółek...")
     have = {r["ticker"] for r in recs}
     extra = [r for r in BUZZ["rows"] if r["ticker"] not in have]
+    seen_t = have | {r["ticker"] for r in extra}
+    extra += [{"ticker": t} for t in sorted(signals_active() - seen_t)]           # wysłane sygnały: ceny co minutę
     quotes = live_quotes(sorted(have | {r["ticker"] for r in extra}))
     LIVE["ok"] = sum(t in quotes for t in have) >= len(recs) / 2
     if not quotes:
@@ -1492,6 +1604,10 @@ def live_refresh(args):
     if ts - LIVE["full_ts"] >= LIVE_FULL_EVERY - 10:
         fb_upload(base)
         LIVE["full_ts"] = ts
+        try:
+            charts_intraday_save()
+        except Exception as e:
+            print(f"  ! wykresy 5-min pominięte: {e.__class__.__name__}: {e}")
     elif saved:
         fb_put("swing/meta/live_ts", ts, critical=False)      # znacznik na końcu: strona wie, że są nowe ceny
     if not args.no_alerts:
@@ -2097,7 +2213,7 @@ def run_buzz(ape, full=False):
     today = now_eastern().date().isoformat()
     past = {d: h for d, h in sorted(hist.items()) if d < today and isinstance(h, dict)}
     info = buzz_info(pick, fb_get("swing/buzz_info") or {})
-    prices = download_prices(pick + ["SPY"], period="6mo" if full else "3mo", track=False)
+    prices = download_prices(pick + ["SPY"], period="1y", track=False)
     rows = []
     for t in pick:
         df = prices.get(t)
@@ -2153,8 +2269,147 @@ def run_buzz(ape, full=False):
     fb_put("swing/buzz_hist", {d: past[d] for d in sorted(past)[-BUZZ_DAYS:]}, critical=False)
     fb_put("swing/buzz_info", {t: info[t] for t in pick if t in info}, critical=False)
     BUZZ.update(rows=rows, ts=time.time())
+    charts_daily_save(prices, [r["ticker"] for r in rows])
     print(f"Głośno: zapisano {len(rows)} spółek, w tym małych {sum(r['small'] for r in rows)} ({time.time() - t0:.0f} s).")
     return out
+
+
+# --------------------------------------------------------------------------- #
+# Zakładka „Sygnały”: co stało się ze spółkami wysłanymi na Telegram (obserwacja przez SIG_DAYS sesji)
+# Baza jest publiczna, więc alertów o ★ i Twoich pozycjach tu nie zapisujemy.
+# --------------------------------------------------------------------------- #
+SIGS = {"rows": None}
+SIG_DAYS, SIG_KEEP = 10, 200
+
+
+def signals():
+    if SIGS["rows"] is None:
+        d = fb_get("swing/signals") if FB["url"] else None
+        SIGS["rows"] = {k: v for k, v in d.items() if isinstance(v, dict) and v.get("t")} if isinstance(d, dict) else {}
+    return SIGS["rows"]
+
+
+def signals_active():
+    return {e["t"] for e in signals().values() if not e.get("end")}
+
+
+def signal_kind(key, r, min_score):
+    """Rodzaj sygnału albo None, gdy alert dotyczy tylko ★ lub Twojej pozycji."""
+    p = key.split(":")
+    if p[0] == "moment":
+        return p[1] if p[1] == "dip" or (r.get("score") or 0) >= ALERT_OK_SCORE else None
+    if p[0] in ("buzz", "new"):
+        return p[0]
+    if p[0] == "pmnew" or (p[0] == "pm" and (r.get("base_score") or 0) >= min_score):
+        return "pm"
+    return None
+
+
+def signals_add(keys, results, min_score=70, approx=None):
+    """Zapisuje wysłane alerty z ceną z chwili wysłania. approx = data dla alertów sprzed wprowadzenia zakładki."""
+    recs = {r["ticker"]: r for r in results or []}
+    base = {r["ticker"]: r for r in (PREV.get("latest") or {}).get("results") or [] if r.get("ticker")}
+    now, new = now_eastern(), {}
+    for key in keys:
+        t = key.split(":")[-1]
+        r = recs.get(t)
+        k = signal_kind(key, r, min_score) if r else None
+        p = r and (r.get("pm_price") or (r.get("live") or {}).get("p") or r.get("price"))
+        if not k or not p or any(e["t"] == t and e["k"] == k and not e.get("end") for e in signals().values()):
+            continue
+        b = base.get(t) or {}
+        n = r.get("n") or (r.get("turtle") or b.get("turtle") or {}).get("n") or r.get("atr") or b.get("atr")
+        d = (approx or {}).get(key) or now.date().isoformat()
+        e = {"t": t, "k": k, "d": d, "ts": time.time(), "p": p, "name": sv(r.get("name"))[:40], "s": r.get("score") or r.get("base_score"),
+             "stop": r2(p - 2 * n, 4 if p < 1 else 2) if n and p > 2 * n else None, "n": r2(n, 4),
+             "m": r.get("m"), "mp": r.get("prev"), "sh": r.get("short"), "lf": r.get("lf") or b.get("lf"),
+             "lk": lesson_kind(*live_moment(r)) if key.startswith("moment:") else None}
+        if approx:
+            e["a"] = 1
+        new[f"{d}_{t}_{k}"] = e
+    if new:
+        signals().update(new)
+        fb_put("swing/signals", new, critical=False, merge=True)
+    return len(new)
+
+
+def signal_eval(e, df, spy=None):
+    """Droga ceny od wysłania: wynik, najwyżej, najniżej i czy najpierw był stop 2N (dn), czy zysk 2N (up)."""
+    df = df.dropna(subset=["High", "Low", "Close"])
+    dates = [x.date().isoformat() for x in df.index]
+    sent = dt.datetime.fromtimestamp(e["ts"], dt.timezone.utc).astimezone(now_eastern().tzinfo)
+    pre = not e.get("a") and sent.date().isoformat() == e["d"] and sent.time() < dt.time(9, 30)     # przed sesją: liczy się cały dzień
+    after = [i for i, x in enumerate(dates) if x > e["d"] or (pre and x == e["d"])]
+    i0 = next((i for i in reversed(range(len(dates))) if dates[i] <= e["d"]), None)
+    if i0 is not None:                                   # split lub dywidenda zmienia dawne ceny: skalujemy cenę sygnału
+        ref = float(df["Close"].iloc[i0])
+        if e.get("c0") and e.get("c0d") == dates[i0]:
+            f = ref / e["c0"]
+            if abs(f - 1) > 1e-3:
+                for k in ("p", "stop", "n"):
+                    if e.get(k):
+                        e[k] = r2(e[k] * f, 4)
+        e["c0"], e["c0d"] = ref, dates[i0]
+    after = after[:SIG_DAYS]
+    p, n = e["p"], e.get("n")
+    e["day"] = len(after)
+    if not after:
+        return e
+    H, L, C = (df[k].astype(float).iloc[after] for k in ("High", "Low", "Close"))
+    e.update(last=r2(C.iloc[-1], 4 if p < 1 else 2), r=r2(C.iloc[-1] / p - 1, 4), hi=r2(H.max() / p - 1, 4), lo=r2(L.min() / p - 1, 4),
+             c=[r2(x / p - 1, 4) for x in C])
+    if n and not e.get("hit"):
+        for x, h, lo in zip(H.index, H, L):
+            hit = "dn" if lo <= p - 2 * n else "up" if h >= p + 2 * n else None
+            if hit:
+                e["hit"], e["hit_d"] = hit, x.date().isoformat()
+                break
+    if spy is not None and len(spy):
+        sd = [x.date().isoformat() for x in spy.index]
+        a = [i for i, x in enumerate(sd) if (x < e["d"] if pre else x <= e["d"])]
+        b = [i for i, x in enumerate(sd) if x <= dates[after[-1]]]
+        if a and b:
+            e["x"] = r2(e["r"] - (float(spy.iloc[b[-1]]) / float(spy.iloc[a[-1]]) - 1), 4)
+    if len(after) >= SIG_DAYS:
+        e["end"] = 1
+    return e
+
+
+def signals_update(prices, spy_df=None):
+    """Po wieczornym pełnym skanie: przelicza wszystkie obserwowane sygnały."""
+    S = signals()
+    act = {k: e for k, e in S.items() if not e.get("end")}
+    miss = sorted({e["t"] for e in act.values()} - set(prices))
+    if miss:
+        prices.update(download_prices(miss, period="1y", track=False))
+    spy = spy_df["Close"].dropna() if spy_df is not None and not spy_df.empty else None
+    for e in act.values():
+        df = prices.get(e["t"])
+        if df is not None and not df.dropna(subset=["Close"]).empty:
+            signal_eval(e, df, spy)
+    cut = (now_eastern().date() - dt.timedelta(days=SIG_KEEP)).isoformat()
+    SIGS["rows"] = {k: e for k, e in S.items() if e["d"] >= cut}
+    if S:
+        fb_put("swing/signals", SIGS["rows"], critical=False)
+
+
+def after_scan(mode, recs):
+    """Sygnały i wykresy po skanie. To dodatki: awaria nie może zepsuć głównych wyników."""
+    prices, full = EXTRA.get("prices") or {}, mode == "full"
+    try:
+        if full:
+            signals_update(prices, MKT_PX.get("SPY"))
+    except Exception as e:
+        print(f"  ! sygnały pominięte: {e.__class__.__name__}: {e}")
+    try:
+        tick = {r["ticker"] for r in recs} | signals_active()
+        n = charts_daily_save(prices, sorted(tick | set(EXTRA.get("tracker") or {})), full)
+        if full or not INTRA:
+            live_quotes(sorted(tick))                      # po sesji: komplet świec z całego dnia
+            charts_intraday_save()
+        print(f"Wykresy: dzienne {n}, 5-minutowe {len(INTRA)}.")
+    except Exception as e:
+        print(f"  ! wykresy pominięte: {e.__class__.__name__}: {e}")
 
 
 def buzz_safe(mode, alerts=False):
@@ -2475,10 +2730,14 @@ def moment_alerts(res, watch):
         k, why = live_moment(r)
         if k != "dip" and not (k == "ok" and ((r.get("score") or 0) >= ALERT_OK_SCORE or r["ticker"] in watch)):
             continue
+        les = lessons_for(k, why, r.get("lf"))
+        if k == "ok" and les and all(x[0] < 0 for x in les) and r["ticker"] not in watch:
+            continue                                   # w badaniu takie wejścia wypadały gorzej od rynku
         p = (r.get("live") or {}).get("p") or r["price"]
         n = (r.get("turtle") or {}).get("n") or r.get("atr") or 0
+        hist = "".join(f"\n   {'✔ historia na plus' if g > 0 else '✖ historia na minus'}: {txt}" for g, txt in les)
         out.append((f"moment:{k}:{r['ticker']}", f"{'⭐' if k == 'dip' else '✅'} {r['ticker']}: {'najlepszy' if k == 'dip' else 'dobry'} czas · cena {p:.2f}\n"
-                                                 f"   {plan_text(p, n)}\n   {why}"))
+                                                 f"   {plan_text(p, n)}\n   {why}{hist}"))
     return sorted(out, key=lambda x: not x[0].startswith("moment:dip"))
 
 
@@ -2582,7 +2841,10 @@ def run_alerts(kind, payload):
     cut = (now_eastern().date() - dt.timedelta(days=ALERT_REPEAT_DAYS)).isoformat()
     seen = {k: d for k, d in (st.get("seen") or {}).items() if d > cut}
     opens = {x["t"]: x for x in USER_STATE.get("open_trades", []) if x.get("t")}
-    lines, more = [], 0
+    if not signals() and st.get("seen"):                   # alerty wysłane, zanim powstała zakładka: cena przybliżona
+        buzz = fb_get("swing/buzz/rows") or []
+        signals_add(list(st["seen"]), list(payload.get("results") or []) + (list(buzz.values()) if isinstance(buzz, dict) else buzz), min_score, approx=st["seen"])
+    lines, more, keys = [], 0, []
     for key, text in build_alerts(kind, payload, PREV.get("latest"), min_score, pm_gap, watch_tickers(), opens):
         slow = key.startswith(("moment:", "buzz:"))
         if key in sent or key in seen:
@@ -2595,6 +2857,7 @@ def run_alerts(kind, payload):
         else:
             sent.add(key)
         lines.append((slow, text))
+        keys.append(key)
     if not lines:
         if kind != "live":
             print("Alerty: brak nowych.")
@@ -2606,6 +2869,10 @@ def run_alerts(kind, payload):
                  + (f"\n…i jeszcze {more} na stronie" if more else "") + f"\n\n{SITE}" + ("#bz" if kind == "buzz" else ""), silent=quiet_now())
     if ok:
         fb_put("private/alert_state", {"date": today_et, "keys": sorted(sent), "seen": seen}, critical=False)
+        try:
+            signals_add(keys[:12], payload.get("results"), min_score)
+        except Exception as e:
+            print(f"  ! zapis sygnałów pominięty: {e.__class__.__name__}: {e}")
         print(f"Alerty wysłane: {len(lines)}")
 
 
@@ -2640,7 +2907,7 @@ def run_live(args, out_dir, today):
             hot_ape = sorted(ape, key=lambda t: -ape[t].get("mentions", 0))[:150]
             for t in hot_ape:
                 names.setdefault(t, ape[t].get("name", ""))
-            for t in list(st_trend) + list(yh_trend) + sorted(watch):
+            for t in list(st_trend) + list(yh_trend) + sorted(watch) + sorted(signals_active()):
                 names.setdefault(t, "")
             if us_session() == "regular":                  # liderzy dnia: nowe spółki bez czekania na pełny skan
                 for kind in ("day_gainers", "most_actives", "small_cap_gainers"):
@@ -2686,7 +2953,8 @@ def run_live(args, out_dir, today):
             pass
     want_bt = scan_mode == "full" and not getattr(args, "no_backtest", False)
     log("[2/5] Pobieram notowania dzienne (yfinance)...")
-    prices = download_prices(tick, period="1y" if want_bt else "6mo")
+    prices = download_prices(tick, period="1y")
+    EXTRA["prices"] = prices
     metrics = {}
     for t, df in prices.items():
         try:
@@ -2717,9 +2985,11 @@ def run_live(args, out_dir, today):
 
     if scan_mode == "full":
         strong = EXTRA["strong"] = strong_tickers(metrics)
+        mom_low = EXTRA["mom_low"] = mom_low_limit(metrics)
     else:
         strong = fb_get("swing/strong") if FB["url"] else None
         strong = strong if isinstance(strong, dict) else {}
+        mom_low = fb_get("swing/mom_low") if FB["url"] else None
 
     # kandydaci: najlepsi technicznie + wszystko, co jest na topie w social + ★ i pozycje
     pre = sorted(metrics, key=lambda t: -(0.55 * vol_score(metrics[t]) + 0.45 * trend_score(metrics[t])))
@@ -2827,6 +3097,7 @@ def run_live(args, out_dir, today):
     for t in cand:
         try:
             recs.append(build_record(t, names.get(t, ""), metrics[t], social_all[t], hist, today, fvdata.get(t), ctx))
+            recs[-1]["lf"] = lesson_flags(metrics[t], market, mom_low)
         except Exception as e:          # jedna wadliwa spółka nie może wywrócić całego skanu
             print(f"  ! pominięto {t}: {e.__class__.__name__}: {e}")
     if not recs:
@@ -2972,7 +3243,7 @@ def write_outputs(recs, out_dir, today, mode, elapsed, args):
         "elapsed_s": round(elapsed, 1),
         "params": {"min_price": args.min_price, "min_dollar_vol": args.min_dollar_vol, "weights": WEIGHTS},
         "sources": SOURCE_STATUS,
-        "market": EXTRA.get("market"),
+        "market": EXTRA.get("market"), "lessons": LESSONS,
         "results": recs,
     }
     if not FB["url"] and EXTRA.get("backtest"):        # bez bazy backtest jedzie razem z raportem
@@ -3061,11 +3332,12 @@ def fb_get(path):
         return None
 
 
-def fb_put(path, obj, critical=True):
+def fb_put(path, obj, critical=True, merge=False):
+    """merge=True dopisuje podane klucze i nie rusza pozostałych."""
     body = json.dumps(clean(obj), ensure_ascii=False, default=str).encode("utf-8")
     try:
-        r = requests.put(f"{FB['url']}/{path}.json", params=fb_params(), data=body,
-                         headers={"Content-Type": "application/json"}, timeout=120)
+        r = (requests.patch if merge else requests.put)(f"{FB['url']}/{path}.json", params=fb_params(), data=body,
+                                                         headers={"Content-Type": "application/json"}, timeout=120)
         r.raise_for_status()
     except SystemExit:
         raise
@@ -3104,6 +3376,8 @@ def fb_upload_extras():
         fb_put("swing/sectors", EXTRA["sectors"], critical=False)
     if EXTRA.get("strong"):
         fb_put("swing/strong", EXTRA["strong"], critical=False)
+    if EXTRA.get("mom_low") is not None:
+        fb_put("swing/mom_low", EXTRA["mom_low"], critical=False)
     if EXTRA.get("earnings"):
         fb_put("swing/earnings", EXTRA["earnings"], critical=False)
 
@@ -3440,6 +3714,7 @@ def run_scan_once(args, out_dir, today):
     if args.firebase:
         fb_upload(LAST_PAYLOAD["obj"])
         fb_upload_extras()
+        after_scan(LAST_PAYLOAD.get("scan_mode", "full"), recs)
         buzz_safe(LAST_PAYLOAD.get("scan_mode", "full"), alerts=not args.no_alerts)
         print(f"Wyniki zapisane do Firebase ({len(recs)} spółek).")
         if not args.no_alerts:

@@ -48,7 +48,7 @@ def test_ceny_co_minute_male_zapisy(sc, db, clock, monkeypatch):
     monkeypatch.setattr(sc, "yf_download_intraday", yahoo)
     args = argparse.Namespace(no_alerts=False)
     assert sc.live_refresh(args)
-    assert db.puts == ["/swing/live", "/swing/latest", "/swing/meta"]
+    assert db.puts == ["/swing/live", "/swing/latest", "/swing/meta", "/swing/chart5"]
     clock.advance(60)
     db.puts.clear()
     missing.add("BBB")
@@ -225,6 +225,8 @@ def test_alert_dobry_czas_ze_stopem(sc, clock):
     assert "cena 20.40" in f(live=live(20.4))[0][1]                                       # wybicie na żywo, cena blisko
     assert f(live=live(21.5)) == [] and f(live=live(26.0)) == []                         # uciekła / za późno
     assert f(live=live(20.4), earnings_days=3) == []
+    risky = dict(moment_why="wybicie, a cena jest blisko", lf=["hivol"])
+    assert f(**risky) == [] and "✔ historia na plus: duży obrót" in f(**dict(risky, lf=["hivol", "big"]))[0][1]
     assert "brak sensownego" in sc.plan_text(1.0, 0.6) and "0.5 akcji" in sc.plan_text(2000, 50)
     assert [k for k, _ in sc.moment_alerts([dict(GOOD, score=10.0)], {"AAA"})] == ["moment:ok:AAA"]
 
@@ -246,6 +248,9 @@ def test_alerty_nie_powtarzaja_sie_i_maja_limit(sc, db, clock, monkeypatch):
     recs = {"results": [dict(GOOD, ticker=t) for t in ("AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG")]}
     sc.run_alerts("live", recs)
     assert sent[0].count("dobry czas") == 5 and "jeszcze 2 na stronie" in sent[0]
+    sg = db.get("swing/signals")
+    assert sorted(sg) == [f"2026-12-21_{t}_ok" for t in ("AAA", "BBB", "CCC", "DDD", "EEE")]     # tylko to, co naprawdę wysłano
+    assert (sg["2026-12-21_AAA_ok"]["p"], sg["2026-12-21_AAA_ok"]["stop"]) == (20.0, 18.0)
     clock.advance(24 * 3600)
     sc.run_alerts("live", recs)
     assert len(sent) == 1
@@ -265,3 +270,70 @@ def test_telegram_laczy_sie_sam(sc, db, monkeypatch):
     ups.append({"message": {"chat": {"id": 77, "type": "private"}, "text": "/start"}})
     assert sc.tg_connect() and db.get("private/tg_chat") == "77" and len(sent) == 1
     assert sc.tg_connect() and len(sent) == 1                                             # powitanie tylko raz
+
+
+def test_sygnaly_bez_prywatnych_i_sprzed_zakladki(sc, db, clock, monkeypatch):
+    clock.set(2026, 12, 23, 11, 0)
+    low = dict(GOOD, score=10.0)
+    assert sc.signal_kind("moment:ok:AAA", low, 70) is None and sc.signal_kind("moment:ok:AAA", GOOD, 70) == "ok"      # niski score = alert tylko z powodu ★
+    assert [sc.signal_kind(k, {"base_score": 30}, 70) for k in ("stop:AAA", "tgt:AAA", "lmove:AAA", "wjump:AAA", "pm:pre:AAA", "pmnew:pre:AAA")] == [None] * 5 + ["pm"]
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")
+    monkeypatch.setattr(sc, "tg_send", lambda text, silent=False: True)
+    db.put("private/tg_chat", "77")
+    db.put("private/alert_state", {"date": "2026-12-23", "keys": ["x"], "seen": {"moment:ok:AAA": "2026-12-22", "buzz:NUAI": "2026-12-22"}})
+    db.put("swing/buzz/rows", [{"ticker": "NUAI", "price": 5.0, "n": 0.4, "m": 6}])
+    sc.run_alerts("live", {"results": [GOOD]})
+    sg = db.get("swing/signals")
+    assert sorted(sg) == ["2026-12-22_AAA_ok", "2026-12-22_NUAI_buzz"] and all(e["a"] == 1 for e in sg.values())
+    assert sg["2026-12-22_NUAI_buzz"]["stop"] == 4.2 and sc.signals_active() == {"AAA", "NUAI"}
+
+
+def path_df(closes, start="2026-12-01", spread=0.0):
+    d = pd.bdate_range(start, periods=len(closes))
+    c = pd.Series(closes, index=d, dtype=float)
+    return pd.DataFrame({"Open": c, "High": c + spread, "Low": c - spread, "Close": c, "Volume": 1e6})
+
+
+def test_sygnal_droga_ceny(sc):
+    ts = pd.Timestamp("2026-12-01 11:00", tz="America/New_York").timestamp()
+    e = lambda **k: dict({"t": "AAA", "k": "ok", "d": "2026-12-01", "ts": ts, "p": 100.0, "n": 5.0, "stop": 90.0}, **k)
+    r = sc.signal_eval(e(), path_df([100, 103, 106, 111, 104]), path_df([100, 101, 102, 101, 102])["Close"])
+    assert (r["day"], r["r"], r["hi"], r["lo"], r["hit"], r.get("end")) == (4, 0.04, 0.11, 0.03, "up", None) and r["x"] == pytest.approx(0.02)
+    r = sc.signal_eval(e(), path_df([100, 98, 89, 120] + [121] * 10))
+    assert (r["hit"], r["hit_d"], r["day"], r["end"]) == ("dn", "2026-12-03", 10, 1)          # stop był pierwszy, obserwacja kończy się po 10 sesjach
+    pre = sc.signal_eval(e(ts=pd.Timestamp("2026-12-01 08:00", tz="America/New_York").timestamp()), path_df([105, 106]))
+    assert pre["day"] == 2                                                                    # wysłany przed sesją: pierwszy dzień też się liczy
+    x = sc.signal_eval(e(), path_df([100, 104]))
+    sc.signal_eval(x, path_df([50, 52, 53]))                                                 # split 2:1 przelicza dawną cenę
+    assert (x["p"], x["stop"], x["r"]) == (50.0, 45.0, 0.06)
+
+
+def test_wykresy_swiece(sc, db):
+    df = path_df([10 + i * 0.1 for i in range(300)], start="2025-10-01", spread=0.05)
+    b = sc.chart_daily(df)
+    assert len(b["t"]) == 260 and b["t"][-1] == int(f"{df.index[-1]:%Y%m%d}") and b["h"][-1] > b["c"][-1] > b["l"][-1]
+    px = {"AAA": df, "BBB": df, "ZŁY.X": df}
+    assert sc.charts_daily_save(px, ["AAA"], full=True) == 1 and sc.charts_daily_save(px, ["AAA", "BBB", "ZŁY.X", "BRAK"]) == 1
+    assert sorted(db.get("swing/chart")) == ["AAA", "BBB"]                                    # dopisanie nie kasuje reszty
+    idx = pd.date_range("2026-12-22 09:30", "2026-12-22 15:55", freq="5min", tz="America/New_York")
+    c = pd.Series(range(100, 100 + len(idx)), index=idx, dtype=float)
+    day = pd.DataFrame({"Open": c, "High": c + 1, "Low": c - 1, "Close": c, "Volume": 10.0})
+    nxt = day.head(3).set_axis(idx[:3] + pd.Timedelta(days=1))
+    sc.intra_add("AAA", day)
+    sc.intra_add("AAA", nxt)
+    sc.intra_add("AAA", nxt)
+    ch = sc.chart_intraday(sc.INTRA["AAA"])
+    assert len(ch["m5"]["t"]) == 3 and len(ch["h1"]["t"]) == 7 + 1
+    assert ch["h1"]["o"][0] == 100 and ch["h1"]["c"][0] == 111 and ch["h1"]["v"][0] == 120
+    assert ch["m5"]["t"][0] * 300 == int(nxt.index[0].timestamp())
+
+
+def test_wnioski_z_badania(sc):
+    mk = lambda up, r5: {"indices": {"SPY": {"above_sma50": up, "ret_5d": r5}}}
+    m = {"avg_dollar_vol": 2e8, "atr_pct": 0.06, "h252": 0.5, "vol_ratio_1d": 4, "mom12": -0.3}
+    assert sc.lesson_flags(m, mk(False, -0.03), mom_low=-0.1) == ["big", "hivol", "vol3", "deep", "weak12", "mktdn", "mkt5"]
+    assert sc.lesson_flags({"avg_dollar_vol": 5e6, "h252": 0.99}, mk(True, 0.01)) == ["small", "nearhi"] and sc.lesson_flags({}, None) == []
+    assert [g for g, _ in sc.lessons_for("dip", "", ["big", "hivol", "mkt5"])] == [1, 1]
+    assert [g for g, _ in sc.lessons_for("ok", "wybicie, a cena…", ["big", "hivol"])] == [1, -1] and sc.lessons_for("ok", "spełnia Mój filtr", ["hivol"]) == []
+    assert all(v[0] * (v[2] - sc.LESSONS["base"][k][2]) > 0 and v[0] * (v[3] - sc.LESSONS["base"][k][3]) > 0          # każda cecha: ten sam kierunek w obu okresach
+               for k, d in sc.LESSONS.items() if k != "base" for v in d.values())

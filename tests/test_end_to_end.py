@@ -68,6 +68,9 @@ def scanned(sc, db, clock, monkeypatch, tmp_path):
     monkeypatch.setattr(sc, "fetch_sectors", lambda *a, **k: False)
     monkeypatch.setattr(sc, "fetch_apewisdom", lambda *a, **k: {
         t: {"mentions": m, "mentions_24h": 10, "upvotes": 5 * m, "rank": 1, "name": "<b>x</b>"} for t, m in (("AAA", 50), ("AAB", 25), ("ACC", 9))})
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")
+    monkeypatch.setattr(sc, "tg_send", lambda text, silent=False: True)
+    db.put("private/tg_chat", "77")
     full_bt = sc.hist_backtest                    # sztuczny zegar nie odmierza limitu czasu, więc mniejsza próba
     monkeypatch.setattr(sc, "hist_backtest", lambda *a, **k: full_bt(*a, **dict(k, max_tickers=6, step=10)))
 
@@ -96,6 +99,10 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert dips and set(r["ticker"] for r in dips) <= set(scanned.get("swing/strong"))
     assert {"dip", "ok"} <= {g["key"] for g in bt["track"]["groups"] if g["n"]}
     assert [r["ticker"] for r in scanned.get("swing/buzz/rows")] == ["AAA", "AAB", "ACC"] and scanned.get("swing/buzz/stats")
+    sg, ch = scanned.get("swing/signals"), scanned.get("swing/chart")
+    assert {e["k"] for e in sg.values()} >= {"ok", "buzz"} and any(e.get("day") for e in sg.values())
+    assert set(recs) <= set(ch) and {e["t"] for e in sg.values()} <= set(ch) and len(ch["AAA"]["t"]) > 200
+    assert set(recs) <= set(scanned.get("swing/chart5")) and len(scanned.get("swing/chart5/AAA/h1/t")) > 20
     rows = bt["track"]["rows"]
     assert any(r.get("mfp", {}).get("days") for r in rows), "brak historii Mojego filtra"
     assert any(r.get("tt", {}).get("fill") for r in rows), "brak wejść Żółwia"
@@ -120,6 +127,9 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert out["low"] == {"def": 40, "ok": True, "search": True, "all": True, "saved": "0", "back": True, "why": True, "card": True}
     assert out["buzz"] == {"rows": 3, "xss": True, "tag": True, "det": True, "live": True, "size": 0, "plan": True, "nopump": True}
     assert out["plan"] == {"calc": [8, 960, 110, 80], "frac": 0.5, "amt": True, "journal": "120,110", "line": True, "none": True}
+    assert out["chart"] == {"daily": True, "ranges": [True] * 5, "stop": True, "read": True, "back": True, "none": True, "saved": "1y"}
+    assert out["sig"] == {"rows": True, "det": True, "chart": True, "live": "+10.0%", "stop": "spadła do stopu", "filter": True}
+    assert out["les"] == {"card": True, "box": True, "empty": True, "n": "80", "win": "50%", "verdict": {"duży": "na razie pomaga", "mały": "za mało danych (3 z 30)"}, "names": True}
     assert out["moment"] == {"only": True, "good": True, "live": ["dip", "", "late"], "text": True, "study": True,
                              "zone": ["ok", "", "far", "earn", "wait", "ok", ""], "verdict": ["na razie się sprawdza", "za mało danych (5 z 30)", "bez różnicy", "na razie się nie sprawdza"]}
     assert out["live"] == {"price": True, "scroll": 120, "form": "NVDA,12.5,S", "typing": True, "after": True, "detail": "true,3,150"}

@@ -151,6 +151,57 @@ srv.listen(0, '127.0.0.1', async () => {
     });
     await page.waitForTimeout(500);
     await page.screenshot({path: path.join(shots, 'bz_det.png')});
+    // wykres: zakresy, linia stopu, odczyt ceny pod palcem
+    const good = await page.evaluate(() => DATA.results.find(isGood).ticker);
+    await page.evaluate(t => { setTab('scan'); openDetail(t); }, good);
+    await page.waitForFunction(() => document.querySelector('#detail .chart svg'));
+    await page.waitForTimeout(400);
+    out.chart = await page.evaluate(() => {
+      const r = {}, C = () => document.querySelector('#detail .chart'); r.daily = C().querySelectorAll('svg rect').length > 100; r.ranges = [];
+      for(const [k] of CR){ C().querySelector(`[data-chr="${k}"]`).click(); r.ranges.push(!!C().querySelector('svg') && !/NaN/.test(C().innerHTML)); }
+      C().querySelector('[data-chr="3m"]').click(); r.stop = C().querySelector('svg').textContent.includes('stop ');
+      const svg = C().querySelector('svg'), b = svg.getBoundingClientRect(), before = C().querySelector('.chr').textContent;
+      svg.dispatchEvent(new PointerEvent('pointerdown', {clientX: b.left + 100, clientY: b.top + 50})); r.read = C().querySelector('.chr').textContent.includes('otw.');
+      svg.dispatchEvent(new PointerEvent('pointerleave')); r.back = C().querySelector('.chr').textContent === before; return r;
+    });
+    await page.evaluate(() => document.querySelector('#detail .chart').scrollIntoView());
+    await page.screenshot({path: path.join(shots, 'chart3m.png')});
+    await page.evaluate(() => { document.querySelector('#detail [data-chr="m5"]').click(); document.querySelector('#detail .chart').scrollIntoView(); });
+    await page.screenshot({path: path.join(shots, 'chart5m.png')});
+    await page.evaluate(() => { document.querySelector('#detail [data-chr="1y"]').click(); document.querySelector('#detail .chart').scrollIntoView(); });
+    await page.screenshot({path: path.join(shots, 'chart1y.png')});
+    Object.assign(out.chart, await page.evaluate(async () => {
+      const r = {saved: localStorage.getItem('swing_chr')}, b = document.createElement('div'); b.innerHTML = chartBox('BRAK'); $('#rArea').append(b);
+      await new Promise(f => setTimeout(f, 400)); r.none = b.textContent.includes('Tego wykresu jeszcze nie ma'); b.remove(); closeDetail(); return r; }));
+    // wysłane sygnały
+    await page.evaluate(async () => { sgTs = 0; await sgPoll(); setTab('sg'); });
+    await page.screenshot({path: path.join(shots, 'sg.png')});
+    out.sig = await page.evaluate(async () => {
+      const r = {}, A = $('#sgArea'), tr = () => [...A.querySelectorAll('tr[data-sg]')]; r.rows = tr().length === SG.length && SG.length > 1;
+      const e = SG.find(x => x.id === tr()[0].dataset.sg), was = LQ, q = p => { LQ = {[e.t]: {p, chg: 0, ts: Date.now() / 1000, prev: p}}; renderSG(); return A.querySelector(`tr[data-sg="${e.id}"]`); };
+      delete e.end; delete e.hit; e.ts = Date.now() / 1000 - 60; r.live = q(e.p * 1.1).cells[1].textContent; r.stop = q(e.stop - .01).cells[4].textContent; LQ = was; renderSG();
+      A.querySelector(`tr[data-sg="${e.id}"]`).click(); r.det = $('#sgDet').textContent.includes('Cena sygnału'); await new Promise(f => setTimeout(f, 500)); r.chart = !!$('#sgDet .chart svg') && $('#sgDet svg').textContent.includes('sygnał');
+      $('#sgKind').value = 'buzz'; $('#sgKind').onchange({target: $('#sgKind')}); r.filter = tr().length > 0 && tr().length < SG.length; $('#sgKind').value = ''; $('#sgKind').onchange({target: $('#sgKind')}); return r;
+    });
+    await page.evaluate(() => $('#sgDet').scrollIntoView());
+    await page.screenshot({path: path.join(shots, 'sg_det.png')});
+    // wnioski: karta spółki, tabela z badania i własne sygnały
+    out.les = await page.evaluate(() => {
+      const r = {}, was = SG, g = DATA.results.find(isGood), o = g.lf; g.lf = ['big', 'hivol', 'mkt5']; r.card = /na (plus|minus)/.test(lesSec(g)) || lesKind(moment(g)) === 'mf'; g.lf = o;
+      SG = []; setTab('bt'); r.box = $('#lesBox').querySelectorAll('tr').length > 10; r.empty = $('#ownLes').textContent.includes('nie dobiegł');
+      SG = Array.from({length: 80}, (_, i) => ({id: 'x' + i, t: 'T' + i, k: 'ok', d: '2026-12-01', ts: 1, p: 10, r: (i % 2 ? -1 : 1) * (.01 + i / 1000), x: .01, hit: i % 2 ? 'dn' : 'up', end: 1, c: [], lf: [...(i % 10 < 8 === (i % 2 === 0) ? ['big'] : []), ...(i < 3 ? ['small'] : [])]}));
+      renderBT(); const A = $('#ownLes'); r.n = A.querySelector('b').textContent; r.win = A.textContent.match(/\((\d+%)\)/)[1]; const row = t => [...A.querySelectorAll('table[data-s=ownc] tr')].find(x => x.textContent.includes(t)).cells[3].textContent;
+      r.verdict = {'duży': row('duży obrót'), 'mały': row('mały obrót')}; r.names = A.textContent.includes('T78'); return r;
+    });
+    await page.evaluate(() => $('#ownLes').scrollIntoView());
+    await page.screenshot({path: path.join(shots, 'les.png')});
+    await page.evaluate(() => $('#lesBox').scrollIntoView());
+    await page.screenshot({path: path.join(shots, 'les2.png')});
+    await page.evaluate(async () => { sgTs = 0; await sgPoll(); const g = DATA.results.find(isGood); setTab('scan'); openDetail(g.ticker); });
+    await page.waitForTimeout(400);
+    await page.evaluate(() => (document.querySelector('#detail .les') || document.querySelector('#detail')).scrollIntoView());
+    await page.screenshot({path: path.join(shots, 'les_card.png')});
+    await page.evaluate(() => closeDetail());
     // plan na 1000 $: liczba akcji, stop 2N, strata, kwota i dziennik
     out.plan = await page.evaluate(() => {
       const r = {}, c = planCalc(120, 5, 1000); r.calc = [c.q, c.cost, c.stop, c.loss]; r.frac = planCalc(2000, 50, 1000).q;
