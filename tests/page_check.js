@@ -22,6 +22,12 @@ srv.listen(0, '127.0.0.1', async () => {
     const out = {errors: [], text: {}, overflow: {}};
     page.on('pageerror', e => out.errors.push(String(e)));
     page.on('console', m => { if(m.type() === 'error' && !/favicon/.test(m.location().url)) out.errors.push(m.text() + ' ' + m.location().url); });
+    await page.addInitScript(() => localStorage.setItem('swing_state', JSON.stringify({watch: {}, trades: {
+      a: {id: 'a', t: 'AAA', sd: 'L', en: 90, st: 80, tg: 130, q: 10, od: '2026-12-01', m: 1},
+      b: {id: 'b', t: 'AAB', sd: 'S', en: 1200.5, st: 1300, q: 2, od: '2026-12-10', m: 1},
+      c: {id: 'c', t: 'AAC', sd: 'L', en: 10, st: 9, q: 100, od: '2026-11-02', xp: 9, cd: '2027-01-05', m: 1},
+      d: {id: 'd', t: 'AAD', sd: 'L', en: 10, st: 9, q: 500, od: '2026-11-03', xp: 13, cd: '2026-12-20', m: 1},
+      e: {id: 'e', t: 'AAE', sd: 'L', en: 10, st: 9, q: 5, od: '2026-11-01', xp: 10.5, cd: '2026-12-11', m: 1}}})));
     await page.clock.setFixedTime(new Date('2026-12-24T16:00:00Z'));
     await page.goto(`http://127.0.0.1:${srv.address().port}/`);
     await page.waitForFunction(() => DATA && DATA.results.length);
@@ -30,11 +36,79 @@ srv.listen(0, '127.0.0.1', async () => {
       out.overflow[key] = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       await page.screenshot({path: path.join(shots, key + '.png'), fullPage: false});
     };
+    // Klika każdy nagłówek dwa razy i sprawdza kolejność; oczekiwane wartości liczy niezależnie od strony.
+    out.sorted = {};
+    const checkTables = async area => {
+      const res = await page.evaluate(async sel => {
+        const done = {}, bad = [];
+        const val = td => {
+          let v = td.dataset.v ?? td.textContent.trim();
+          if(v === '' || v === '–' || v === 'brak') return null;
+          if(/^\d{4}-/.test(v)) return v;
+          const unit = / ?mld/.test(v) ? 1e9 : / ?mln/.test(v) ? 1e6 : / ?tys/.test(v) ? 1e3 : 1;
+          const n = parseFloat(v.replace('−', '-').replace(/(\d)[\s,](?=\d{3})/g, '$1').replace(/^\+/, ''));
+          return Number.isNaN(n) || td.classList.contains('l') && td.dataset.v == null ? v : n * unit;
+        };
+        for(const key of [...document.querySelectorAll(sel + ' table[data-s]')].map(t => t.dataset.s)){
+          const tb = () => document.querySelector(`${sel} table[data-s="${key}"]`);
+          const n = tb().tHead.rows[0].cells.length; done[key] = tb().tBodies[0].rows.length;
+          for(let i = 0; i < n; i++){
+            const th = () => tb().tHead.rows[0].cells[i];
+            if(!th().classList.contains('srt')){ if(th().textContent.trim()) bad.push([key, i, 'bez sortowania']); continue; }
+            for(let k = 0; k < 2; k++){
+              th().click();
+              const a = th().querySelector('.arr').textContent, dir = a === '▼' ? -1 : 1;
+              const vs = [...tb().tBodies[0].rows].map(r => val(r.cells[i]));
+              const have = vs.filter(x => x != null), firstNull = vs.findIndex(x => x == null);
+              if(firstNull >= 0 && vs.slice(firstNull).some(x => x != null)) bad.push([key, i, a, 'braki nie na końcu', vs.slice(0, 8)]);
+              for(let j = 1; j < have.length; j++){
+                const x = have[j - 1], y = have[j], c = typeof x === 'string' ? x.localeCompare(y, 'pl') : x - y;
+                if(c * dir > 0){ bad.push([key, i, a, x, y]); break; }
+              }
+            }
+          }
+          delete HS[key];
+        }
+        return {done, bad};
+      }, area);
+      Object.assign(out.sorted, res.done); (out.badSort ||= []).push(...res.bad);
+    };
     for(const [tab, area] of [['scan', '#tabScan'], ['pm', '#tabPM'], ['bt', '#tabBT'], ['j', '#tabJ'], ['rules', '#tabR'], ['tt', '#tabT'], ['mf', '#tabMF']]){
       await page.click(`#tabs button[data-tab="${tab}"]`);
       if(['bt', 'tt', 'mf'].includes(tab)) await page.waitForFunction(() => BT && BT.track);
       await see(tab, area);
+      await checkTables(area);
+      await page.evaluate(() => renderTab());
     }
+    // sortowanie zostaje po odświeżeniu danych; tabela śledzonych sortuje całość, nie tylko widoczne 60
+    out.keep = await page.evaluate(async () => {
+      const top = () => [...document.querySelectorAll('table[data-s="mfnow"] tbody tr .tk')].map(x => x.textContent);
+      document.querySelectorAll('table[data-s="mfnow"] th')[1].click();
+      const a = top(); renderMF(); await 0; await 0; const b = top();
+      const want = DATA.results.filter(isMF).sort((x, y) => curPrice(y) - curPrice(x)).map(r => r.ticker);
+      setTab('bt'); await 0; await 0;
+      [...document.querySelectorAll('table[data-s="trk"] th')].find(t => /^Cena wtedy/.test(t.textContent)).click();
+      const tr = document.querySelector('table[data-s="trk"] tbody tr'), vis = document.querySelectorAll('table[data-s="trk"] tbody tr:not([hidden])').length;
+      const best = BT.track.rows.slice().sort((x, y) => y.p0 - x.p0)[0].t;
+      const r = {mf: a.join() === want.join() && b.join() === want.join(), trk: tr.cells[0].textContent === best, vis, all: BT.track.rows.length};
+      delete HS.trk; delete HS.mfnow; setTab('mf'); return r;
+    });
+    // telefon: lista „Sortuj" nad kartami
+    out.cards = {};
+    for(const [tab, sel, dir, js] of [['scan', '#mSort', '#mDir', 'filtered().map(r => COLS.find(c => c.k === sort.key).get(r))'], ['pm', '#pmSortSel', '#pmDir', 'pmFiltered().map(r => PMCOLS.find(c => c.k === pmSort.key).get(r))']]){
+      await page.click(`#tabs button[data-tab="${tab}"]`);
+      const opts = await page.locator(sel + ' option').evaluateAll(o => o.map(x => x.value));
+      for(const o of opts){
+        await page.selectOption(sel, o); const a = await page.evaluate(js);
+        await page.click(dir); const b = await page.evaluate(js);
+        const num = v => v.filter(x => typeof x === 'number'), ok = (v, d) => num(v).every((x, i, t) => !i || (x - t[i - 1]) * d >= 0) && v.slice(num(v).length).every(x => typeof x !== 'number');
+        if(typeof a.find(x => x != null) === 'number' && !(ok(a, -1) && ok(b, 1))) out.badSort.push([tab, o]);
+      }
+      out.cards[tab] = opts;
+      await page.selectOption(sel, tab === 'scan' ? 'atr' : 'gap');
+      await see(tab + '_sort', tab === 'scan' ? '#tabScan' : '#tabPM');
+    }
+    await page.click('#tabs button[data-tab="mf"]');
     out.filtered = await page.evaluate(() => DATA.results.filter(isMF).length);
     for(const v of ['ret', 'low', 'mfe', 'd']) await page.selectOption('#mfS', v);
     await page.click('tr[data-mfo] >> nth=0');
@@ -47,6 +121,7 @@ srv.listen(0, '127.0.0.1', async () => {
     await page.click('[data-ttv="hist"]');
     for(const v of ['filled', 'open', 'closed', 'pending', 'nofill', 'all']) await page.selectOption('#ttHS', v);
     await see('hist', '#tArea');
+    await checkTables('#tArea');
     console.log(JSON.stringify(out));
   } catch(e) { console.error(e); process.exitCode = 1; }
   await browser.close(); srv.close();

@@ -102,6 +102,10 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert "Sygnały teraz i plan transakcji" in t["tt"]
     assert "Wejście nastąpiło" in t["hist"] and "✓" in t["hist"]
     assert out["filtered"] and out["detail"]
+    assert out["badSort"] == []
+    assert {"mfnow", "mfhist", "trk", "trkgrp", "btlast", "jopen", "jclosed", "tt", "tthist"} <= {k for k, n in out["sorted"].items() if n > 1}
+    assert out["keep"] == {"mf": True, "trk": True, "vis": 60, "all": out["keep"]["all"]} and out["keep"]["all"] > 60
+    assert {"price", "today", "ret_1d", "atr"} <= set(out["cards"]["scan"]) and {"pm_price", "gap"} <= set(out["cards"]["pm"])
     for k, v in t.items():
         assert not re.search(r"\bNaN\b|undefined|\[object", v), k
     assert max(out["overflow"].values()) <= 0, out["overflow"]
