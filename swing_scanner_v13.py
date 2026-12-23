@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v13.4"
+VERSION = "v13.5"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -496,6 +496,82 @@ def trend_score(m):
             + 0.25 * s_ret + 0.20 * s_rsi + 0.15 * s_high)
 
 
+def yf_download_hourly(part):
+    import yfinance as yf
+    return yf.download(part, period="5d", interval="60m", prepost=False, group_by="ticker",
+                       auto_adjust=True, threads=True, progress=False)
+
+
+def hourly_days(part):
+    """Ostatnie sesje złożone z godzinowych świec Yahoo: ticker -> DataFrame (indeks = data)."""
+    data = yf_download_hourly(part)
+    if data is None or data.empty:
+        return {}
+    if not isinstance(data.columns, pd.MultiIndex):
+        data = pd.concat({part[0]: data}, axis=1)
+    out = {}
+    for t in set(data.columns.get_level_values(0)) & set(part):
+        df = data[t].dropna(subset=["Close"])
+        if df.empty:
+            continue
+        idx = df.index if df.index.tz is not None else df.index.tz_localize("UTC")
+        df = df.set_axis(idx.tz_convert("America/New_York")).between_time("09:30", "15:59")
+        out[t] = df.groupby(df.index.date).agg({"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"})
+    return out
+
+
+def fill_missing_sessions(out, drop_today=False, chunk=300, min_dollar=1.5e6):
+    """Yahoo potrafi zgubić całą sesję w danych dziennych (tak było z 22.12.2026), choć ma ją w godzinowych.
+    Wtedy wskaźniki byłyby o dzień stare, więc brakujący dzień odtwarzamy. Wolumen godzinowy jest zaniżony
+    (bez aukcji), dlatego skalujemy go stosunkiem z sąsiednich dni. Zwraca listę uzupełnionych dat."""
+    today = now_eastern().date()
+    days = {t: set(df.dropna(subset=["Close"]).index.date) for t, df in out.items() if df is not None and not df.empty}
+    if not days:
+        return []
+    try:
+        ref = hourly_days(["SPY"]).get("SPY")
+    except Exception as e:
+        print(f"  ! kontrola brakujących sesji: {e}")
+        return []
+    if ref is None:
+        return []
+    closed = [d for d in ref.index if d < today or (d == today and not drop_today and not session_in_progress()
+                                                    and now_eastern().hour >= 16)]
+    gaps = [d for d in closed if sum(d not in s for s in days.values()) > len(days) / 2]
+    if not gaps:
+        return []
+    need = []
+    for t in days:
+        x = out[t].dropna(subset=["Close", "Volume"]).tail(20)
+        if any(d not in days[t] for d in gaps) and (t.startswith("^") or float((x["Close"] * x["Volume"]).mean()) >= min_dollar):
+            need.append(t)
+    print(f"  Yahoo nie ma sesji {', '.join(map(str, gaps))} w danych dziennych - odtwarzam z godzinowych ({len(need)} spółek)...")
+    done = 0
+    for i in range(0, len(need), chunk):
+        try:
+            hrs = hourly_days(need[i:i + chunk])
+        except Exception as e:
+            print(f"  ! dane godzinowe: {e}")
+            continue
+        for t, h in hrs.items():
+            df = out[t].dropna(subset=["Close"])
+            by = {x.date(): k for k, x in enumerate(df.index)}
+            both = [d for d in h.index if d in by and d < today]
+            add = [d for d in gaps if d not in by and d in h.index]
+            if not both or not add:
+                continue
+            px = [float(df["Close"].iloc[by[d]]) / float(h.at[d, "Close"]) for d in both]
+            if abs(float(np.median(px)) - 1) > 0.03:                    # inna skala cen (np. split) - nie mieszamy
+                continue
+            vr = [float(df["Volume"].iloc[by[d]]) / float(h.at[d, "Volume"]) for d in both if h.at[d, "Volume"] > 0]
+            rows = h.loc[add].astype(float)
+            rows["Volume"] = (rows["Volume"] * (float(np.median(vr)) if vr else 1.0)).round()
+            rows.index = pd.DatetimeIndex([pd.Timestamp(d, tz=df.index.tz) for d in add])
+            out[t] = pd.concat([df, rows]).sort_index()
+            done += 1
+    return gaps if done else []
+
+
 def download_prices(tickers, chunk=300, period="6mo", drop_today=False, track=True):
     """Notowania dzienne z Yahoo. Niepełną dzisiejszą świecę odrzucamy w trakcie sesji USA
     (albo zawsze, gdy drop_today=True – tryb premarket). track=False: nie zmieniaj statusów źródeł."""
@@ -526,15 +602,17 @@ def download_prices(tickers, chunk=300, period="6mo", drop_today=False, track=Tr
                 if df is not None and not df.empty and (session_in_progress() or drop_today) \
                         and df.index[-1].date() == now_eastern().date():
                     df = df.iloc[:-1]            # niepełna dzisiejsza świeca – pomijamy
-                if track and df is not None and not df.dropna(subset=["Close"]).empty:
-                    d = df.dropna(subset=["Close"]).index[-1].date().isoformat()
-                    if LAST_BAR["date"] is None or d > LAST_BAR["date"]:
-                        LAST_BAR["date"] = d
                 out[t] = df
         time.sleep(0.8)
     print()
+    filled = fill_missing_sessions(out, drop_today)
     if track:
-        SOURCE_STATUS["yfinance_ceny"] = "ok" if out else "brak"
+        for df in out.values():
+            if df is not None and not df.dropna(subset=["Close"]).empty:
+                d = df.dropna(subset=["Close"]).index[-1].date().isoformat()
+                if LAST_BAR["date"] is None or d > LAST_BAR["date"]:
+                    LAST_BAR["date"] = d
+        SOURCE_STATUS["yfinance_ceny"] = ("ok" + (f" (odtworzono sesję {', '.join(d.strftime('%d.%m') for d in filled)})" if filled else "")) if out else "brak"
     return out
 
 
@@ -713,7 +791,9 @@ def history_baseline(hist, today, ticker, key, min_days=2, max_days=10):
 # następnej sesji, wynik po 10 sesjach względem średniej wszystkich spółek; do 06.2024 / od 07.2024):
 #   wzrost > 25% w 5 dni: -2,1% / -2,0%;  luka > 5% na wolumenie > 3x z mocnym zamknięciem: -1,0% / -3,4%;
 #   silna spółka (top 20% rocznego wzrostu) z RSI(2) < 10: +0,6% / +0,6% (słaba przewaga, przed kosztami).
-# Wybicia, ciasne konsolidacje i cofnięcia do średniej przewagi nie miały, dlatego ich tu nie ma.
+#   wybicie i cena > 1 ATR nad poziomem: -0,4% / -0,7%;  wybicie albo Mój filtr i wzrost > 3 ATR w 5 dni: ok. -0,2..-0,5%;
+#   wybicie i cena do 0,5 ATR nad poziomem: 0,0% / 0,0% (jak rynek);  Mój filtr nad SMA50 bez pogoni: 0,0% / +0,3%.
+# Czyli "ok" znaczy "jeszcze nie za późno", a nie "będzie rosło". Te same progi liczy na żywo strona (moment() w index.html).
 DIP_MAX = 25
 
 
@@ -730,14 +810,32 @@ def strong_tickers(metrics):
     return {t: min(99, int(100 * (i + 1) / n)) for i, (_, t) in enumerate(xs) if (i + 1) / n > 0.8}
 
 
-def entry_moment(m, strong=None):
-    """('late' | 'dip' | None, wyjaśnienie)"""
+def entry_moment(m, strong=None, mf=False, earn_days=None):
+    """(etykieta, wyjaśnienie) po ostatniej pełnej sesji: late | far = za późno, dip = korekta silnej spółki,
+    ok = jeszcze dobry czas, earn = byłoby ok/dip, ale zaraz wyniki, wait = blisko wybicia, None."""
     if m["ret_5d"] > 0.25:
         return "late", f"wzrost {m['ret_5d'] * 100:.0f}% w 5 dni"
     if m.get("gap", 0) > 0.05 and m["vol_ratio_1d"] > 3 and m.get("clv", 0) > 0.6:
         return "late", f"luka +{m['gap'] * 100:.0f}% na wolumenie {m['vol_ratio_1d']:.1f}×"
+    t, atr, p = m.get("turtle") or {}, m.get("atr") or 0, m["price"]
+    brk = t.get("st") in ("s1", "s2")
+    over = (p - t["prior20"]) / atr if brk and atr else None
+    rise = (p - p / (1 + m["ret_5d"])) / atr if atr else 0
+    if over is not None and over > 1:
+        return "far", f"cena jest {over:.1f} ATR nad poziomem wybicia"
+    if (brk or mf) and rise > 3:
+        return "far", f"wzrost o {rise:.1f} ATR w 5 dni"
+    good = None
     if strong and m.get("rsi2", 50) < 10 and in_study_universe(m):
-        return "dip", f"roczny wzrost lepszy niż u {strong}% spółek, a RSI(2) spadło do {m['rsi2']:.0f}"
+        good = "dip", f"roczny wzrost lepszy niż u {strong}% spółek, a RSI(2) spadło do {m['rsi2']:.0f}"
+    elif over is not None and 0 <= over <= 0.5 and not (t["st"] == "s1" and t.get("s1_last") == "win"):
+        good = "ok", f"wybicie, a cena jest tylko {over:.1f} ATR nad poziomem {t['prior20']:.2f}"
+    elif mf and m.get("sma50_dist", 0) > 0:
+        good = "ok", "spełnia Mój filtr, jest nad średnią z 50 dni i nie uciekła"
+    if good:
+        return ("earn", good[1]) if earn_days is not None and 0 <= earn_days <= 7 else good
+    if t.get("st") == "near":
+        return "wait", f"blisko wybicia, poziom {t['hi20']:.2f}"
     return None, None
 
 
@@ -833,7 +931,7 @@ def build_record(sym, name, m, social, hist, today, fv=None, ctx=None):
     if sec_rs20 is not None and sec_rs20 < -0.03:
         flags.append("słaby sektor")
 
-    moment, moment_why = entry_moment(m, (ctx.get("strong") or {}).get(sym))
+    moment, moment_why = entry_moment(m, (ctx.get("strong") or {}).get(sym), my_filter_ok(sym, m), earn_days)
     sig = []
     if m.get("brk55"):
         sig.append("Wybicie ponad 55-dniowe maksimum (styl Żółwi)")
@@ -1670,7 +1768,8 @@ TRACK_DAYS = 183                   # jak długo śledzić spółkę od ostatnieg
 TRACK_H = (1, 3, 5, 10, 20)
 TRACK_GROUPS = [("all", "Wszystkie śledzone"), ("top", "Wysoki score (top listy)"), ("mf", "Mój filtr"),
                 ("s2", "Żółw: wybicie 55 dni"), ("s1", "Żółw: wybicie 20 dni"), ("near", "Żółw: blisko wybicia"),
-                ("dip", "Korekta silnej spółki"), ("late", "Za późno (po dużym skoku)"),
+                ("dip", "Najlepszy czas (korekta w sile)"), ("ok", "Dobry czas"),
+                ("far", "Za późno: uciekła od wybicia"), ("late", "Za późno: po dużym skoku"),
                 ("social", "Silne social"), ("watch", "★ obserwowane")]
 
 
@@ -1685,7 +1784,7 @@ def record_tags(r, top_set):
         tags.append(st)
     if (r.get("scores") or {}).get("social") is not None and (r["scores"]["social"] or 0) >= 0.5:
         tags.append("social")
-    if r.get("moment"):
+    if r.get("moment") in ("dip", "ok", "far", "late"):
         tags.append(r["moment"])
     if r.get("watch"):
         tags.append("watch")

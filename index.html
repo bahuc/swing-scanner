@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v13.4</title>
+<title>Swing Scanner v13.5</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -166,7 +166,7 @@
 <body>
 <header>
   <div>
-    <h1>Swing Scanner<small>v13.4</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v13.5</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -198,7 +198,7 @@
     <label class="flt"><input type="checkbox" id="onlyMF"> <b>Mój filtr</b> (jak w Finviz)</label>
     <label class="flt"><input type="checkbox" id="onlyRS"> tylko silni (RS ≥ 70)</label>
     <label class="flt"><input type="checkbox" id="onlySocial"> tylko z danymi social</label>
-    <label class="flt">Moment wejścia <select id="fMoment"><option value="">wszystkie</option><option value="dip">tylko korekta w sile</option><option value="nolate">bez „za późno?”</option></select></label>
+    <label class="flt">Moment wejścia <select id="fMoment"><option value="">wszystkie</option><option value="good">dobry i najlepszy czas</option><option value="dip">tylko najlepszy czas</option><option value="nolate">bez „za późno?”</option></select></label>
     <label class="flt"><input type="checkbox" id="hideEarn"> ukryj spółki z wynikami w 7 dni</label>
     <label class="flt"><input type="checkbox" id="hideFlag"> ukryj „ryzyko pump" i „rozciągnięte"</label>
     <label class="flt"><input type="checkbox" id="onlyWatch"> tylko ★ i moje pozycje</label>
@@ -559,23 +559,38 @@ const dayCell = r => { const c = liveOk(r) ? r.live.chg : r.ret_1d; return `<td 
 const earnDays = r => { if(!r) return null; const n = r.earnings_date ? Math.round((Date.parse(r.earnings_date) - Date.parse(todayET())) / 864e5) : r.earnings_days; return n != null && n >= 0 ? n : null; };
 const earnText = r => { const n = earnDays(r); return n == null ? '–' : n === 0 ? 'dziś' : n === 1 ? 'jutro' : n + ' d'; };
 const earnCell = r => { const n = earnDays(r); return `<td data-v="${n ?? ''}" class="${n != null && n <= 7 ? 'neg' : ''}">${n != null && n <= 7 ? '⚠ ' : ''}${earnText(r)}</td>`; };
-// moment wejścia: ocena z ostatniej pełnej sesji, a „za późno” także na żywo (wzrost ponad 25% w 5 sesji razem z dzisiejszą)
+// Moment wejścia. Po sesji ocenę daje skaner; w trakcie sesji liczymy ją tu na żywo z tych samych progów (entry_moment w skanerze).
 function moment(r){
-  const s = r.spark_close || [], n = s.length;
-  if(r.moment !== 'late' && n > 5 && liveOk(r) && r.live.prev && Math.abs(r.live.prev / s[n - 1] - 1) < .005){
-    const g = r.live.p / s[n - 5] - 1;
-    if(g > .25) return {k: 'late', why: `wzrost ${Math.round(g * 100)}% w 5 dni (razem z dzisiejszą sesją)`};
-  }
-  return {k: r.moment || '', why: r.moment_why || ''};
+  const s = r.spark_close || [], n = s.length, base = {k: r.moment || '', why: r.moment_why || ''};
+  if(!(n > 5 && r.atr && liveOk(r) && r.live.prev && Math.abs(r.live.prev / s[n - 1] - 1) < .01)) return base;
+  const p = r.live.p, a = r.atr, t = r.turtle, g = p / s[n - 5] - 1, rise = (p - s[n - 5]) / a, mf = isMF(r);
+  if(g > .25) return {k: 'late', why: `wzrost ${Math.round(g * 100)}% w 5 dni (razem z dzisiejszą sesją)`};
+  if(base.k === 'late') return base;
+  const lvl = !t ? null : r.live.hi > t.hi20 ? t.hi20 : ['s1', 's2'].includes(t.st) ? t.prior20 : null, over = lvl ? (p - lvl) / a : null;
+  if(over > 1) return {k: 'far', why: `cena jest ${num(over, 1)} ATR nad poziomem wybicia ${num(lvl)}`};
+  if((lvl || mf) && rise > 3) return {k: 'far', why: `wzrost o ${num(rise, 1)} ATR w 5 dni`};
+  let good = null;
+  if((base.k === 'dip' || (base.k === 'earn' && /RSI/.test(base.why))) && (p - r.live.prev) / a <= 1) good = {k: 'dip', why: base.why};
+  else if(lvl && over >= 0 && over <= .5 && !(ttStatus(r) === 's1' && t.s1_last === 'win')) good = {k: 'ok', why: `wybicie, a cena jest tylko ${num(over, 1)} ATR nad poziomem ${num(lvl)}`};
+  else if(mf && r.sma50_dist != null && p > r.price / (1 + r.sma50_dist)) good = {k: 'ok', why: 'spełnia Mój filtr, jest nad średnią z 50 dni i nie uciekła'};
+  if(good) return (earnDays(r) ?? 99) <= 7 ? {k: 'earn', why: good.why} : good;
+  if(t && !lvl && t.hi20 - p <= .5 * a) return {k: 'wait', why: `blisko wybicia, poziom ${num(t.hi20)}`};
+  return {k: '', why: ''};
 }
-const momentRank = r => ({dip: 2, late: 0})[moment(r).k] ?? 1;
-const momentChip = r => ({dip: '<span class="flag green">korekta w sile</span>', late: '<span class="flag red">za późno?</span>'})[moment(r).k] || '';
+const MOM = {dip: [5, 'green', '★ najlepszy czas'], ok: [4, 'green', 'dobry czas'], wait: [3, 'blue', 'czekaj na wybicie'], earn: [2, '', 'uwaga: wyniki'], far: [0, 'red', 'za późno?'], late: [0, 'red', 'za późno?']};
+const momentRank = r => (MOM[moment(r).k] || [1])[0];
+const isGood = r => ['dip', 'ok'].includes(moment(r).k), isLate = r => ['far', 'late'].includes(moment(r).k);
+const momentChip = r => { const m = MOM[moment(r).k]; return m ? `<span class="flag ${m[1]}">${m[2]}</span>` : ''; };
 const momentCell = r => `<td data-v="${momentRank(r)}">${momentChip(r) || '<span class="mut">–</span>'}</td>`;
 function momentSec(r){
   const m = moment(r), e = earnDays(r);
-  const t = {dip: `<b class="pos">Korekta silnej spółki</b>: ${esc(m.why)}. W badaniu 5 lat notowań takie spółki były po 10 sesjach średnio o 0,6% lepsze od rynku. To mała przewaga: tylko ok. połowa przypadków wypadła lepiej.`,
-    late: `<b class="neg">Możliwe, że za późno</b>: ${esc(m.why)}. W badaniu kupno w takim momencie dawało po 10 sesjach wynik średnio o 1–3% gorszy od rynku.`}[m.k] || 'Nic szczególnego: ani świeża korekta silnej spółki, ani pogoń za dużym skokiem.';
-  return `<div class="sec"><h3>Moment wejścia</h3><div>${t}</div>${e != null && e <= 7 ? `<div class="neg" style="margin-top:6px">⚠ Wyniki kwartalne ${e > 1 ? 'za ' : ''}${earnText(r)}. Kurs może otworzyć się z dużą luką, a stop przed nią nie chroni.</div>` : ''}</div>`;
+  const t = {dip: 'Silna spółka po krótkim spadku. To jedyny układ, który w badaniu 5 lat notowań był lepszy od rynku: średnio o 0,6% po 10 sesjach. Przewaga jest mała, lepiej od rynku wypadła ok. połowa przypadków.',
+    ok: 'Jeszcze nie jest za późno. W badaniu kupno w takim momencie dawało po 10 sesjach wynik podobny do rynku, a kupno po ucieczce ceny wyraźnie gorszy. To nie znaczy, że kurs wzrośnie.',
+    wait: 'Wybicia jeszcze nie było. Dobry czas może się pojawić, gdy cena przekroczy ten poziom.',
+    earn: 'Układ jest w porządku, ale zaraz są wyniki kwartalne, więc skaner nie oznacza go jako dobry czas.',
+    far: 'Cena uciekła. W badaniu kupno w takim momencie dawało po 10 sesjach wynik średnio o 0,2–0,7% gorszy od rynku.',
+    late: 'Po dużym skoku. W badaniu kupno w takim momencie dawało po 10 sesjach wynik średnio o 1–3% gorszy od rynku.'}[m.k];
+  return `<div class="sec"><h3>Moment wejścia</h3><div>${t ? `${momentChip(r)} ${esc(m.why)}.<div class="note" style="margin-top:6px">${t}</div>` : 'Nic szczególnego: ani dobry układ, ani pogoń za ceną.'}</div>${e != null && e <= 7 ? `<div class="neg" style="margin-top:6px">⚠ Wyniki kwartalne ${e > 1 ? 'za ' : ''}${earnText(r)}. Kurs może otworzyć się z dużą luką, a stop przed nią nie chroni.</div>` : ''}</div>`;
 }
 const isMF = r => (liveOk(r) && r.mf_live != null) ? !!r.mf_live : !!r.mf;
 const liveTime = r => liveOk(r) ? new Date(r.live.ts * 1000).toLocaleTimeString('pl-PL', {hour: '2-digit', minute: '2-digit'}) : '';
@@ -597,7 +612,7 @@ function populateSectors(){
 function whyListed(r){
   const w = [], st = r.turtle ? ttStatus(r) : '';
   if(isMine(r.ticker)) w.push('★ lub Twoja pozycja');
-  if(moment(r).k === 'dip') w.push('korekta w sile');
+  if(moment(r).k === 'dip') w.push('korekta silnej spółki');
   if(isMF(r)) w.push('Mój filtr');
   if(st === 's2') w.push('Żółw: wybicie 55 dni'); else if(st === 's1') w.push('Żółw: wybicie 20 dni'); else if(st === 'near') w.push('Żółw: blisko wybicia');
   if(r.reddit_mentions) w.push(`Reddit: ${r.reddit_mentions} wzm.`);
@@ -605,8 +620,8 @@ function whyListed(r){
   if((r.scores.vol ?? 0) >= .5 && (r.scores.trend ?? 0) >= .5) w.push('rosnący wolumen i trend');
   return w.length ? w.join(' · ') : 'wolumen i trend na tle rynku';
 }
-// niski score chowamy tylko na liście; zostają ★, otwarte pozycje, „korekta w sile” i to, czego szukasz po nazwie
-const lowScore = (r, min, q) => r.score < min && !q && !isMine(r.ticker) && moment(r).k !== 'dip';
+// niski score chowamy tylko na liście; zostają ★, otwarte pozycje, „najlepszy czas”, wybrany filtr momentu i to, czego szukasz po nazwie
+const lowScore = (r, min, q) => r.score < min && !q && !isMine(r.ticker) && moment(r).k !== 'dip' && !['dip', 'good'].includes($('#fMoment').value);
 function setMinScore(v){
   $('#minScore').value = v; $('#minScoreV').textContent = $('#minScore').value;
   try{ localStorage.setItem('swing_min', $('#minScore').value); }catch(e){}
@@ -626,7 +641,7 @@ function filtered(){
     if(onlyMF && !isMF(r)) return false;
     if(onlySocial && r.scores.social == null) return false;
     if(hideFlag && (r.flags.includes('ryzyko pump') || r.flags.includes('rozciągnięta'))) return false;
-    if(fm === 'dip' ? moment(r).k !== 'dip' : fm === 'nolate' && moment(r).k === 'late') return false;
+    if(fm === 'dip' ? moment(r).k !== 'dip' : fm === 'good' ? !isGood(r) : fm === 'nolate' && isLate(r)) return false;
     if($('#hideEarn').checked && (earnDays(r) ?? 99) <= 7) return false;
     if(onlyWatch && !isMine(r.ticker)) return false;
     return true;
@@ -661,7 +676,7 @@ function render(){
     ['≥3 filary „na plus"', hot],
     ['Silne social (≥0.5)', soc],
     ['Mój filtr', all.filter(isMF).length],
-    ['Korekta w sile', all.filter(r => moment(r).k === 'dip').length],
+    ['Dobry / najlepszy czas', `${all.filter(r => moment(r).k === 'ok').length} / ${all.filter(r => moment(r).k === 'dip').length}`],
     ['Silni (RS ≥ 80)', all.filter(r => (r.rs_rank ?? 0) >= 80).length],
     ['Z flagą ryzyka', all.filter(r=>r.flags.includes('ryzyko pump')||r.flags.includes('rozciągnięta')).length],
   ].map(([k,v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
@@ -985,10 +1000,20 @@ function trkBind(){
   const m = $('#trkMore'); if(m) m.onclick = () => { TRK.open = true; re(); };
 }
 const STUDY = [['Wzrost ponad 25% w 5 dni', -2.11, -1.97], ['Luka ponad 5% w górę, wolumen ponad 3×, mocne zamknięcie', -1.00, -3.40], ['Wybicie 55 dni na wolumenie 1,5×', -.51, -.34],
-  ['Wybicie 55 dni (Żółw)', -.14, -.03], ['Mój filtr', -.07, .13], ['Korekta silnej spółki: top 20% roku i RSI(2) poniżej 10', .59, .64]];
-const studyBox = () => `<div class="box"><h3>Badanie momentu wejścia (23.12.2026)</h3><div class="tablewrap"><table class="narrow" data-s="study"><thead><tr><th class="l ns">Kupno po sygnale</th><th class="ns">10.2021–06.2024</th><th class="ns">07.2024–12.2026</th></tr></thead><tbody>
+  ['Wybicie i cena ponad 1 ATR nad poziomem („za późno?”)', -.40, -.68], ['Wybicie 55 dni', -.14, -.03], ['Wybicie i cena do 0,5 ATR nad poziomem („dobry czas”)', -.01, 0], ['Mój filtr', -.07, .13], ['Mój filtr nad SMA50, bez pogoni („dobry czas”)', .03, .34], ['Korekta silnej spółki („najlepszy czas”)', .59, .64]];
+// wnioski z własnych danych: czy etykiety sprawdzają się od dnia ich wprowadzenia
+const VERD_MIN = 30;
+function verdictBox(){
+  const G = BT && BT.track ? BT.track.groups : [], L = [['dip', 1], ['ok', 1], ['far', -1], ['late', -1]];
+  const rows = L.map(([k, dir]) => { const g = G.find(x => x.key === k) || {}, h = g.h10 || {}, n = h.exc == null ? 0 : h.n;
+    const v = n < VERD_MIN ? `<span class="mut">za mało danych (${n} z ${VERD_MIN})</span>` : h.exc * dir > .002 ? '<b class="pos">na razie się sprawdza</b>' : h.exc * dir < -.002 ? '<b class="neg">na razie się nie sprawdza</b>' : '<span class="warnc">bez różnicy</span>';
+    return `<tr><td class="l">${MOM[k][2]}${k === 'far' ? ' (uciekła)' : k === 'late' ? ' (po skoku)' : ''}</td><td data-v="${n}">${n}</td><td data-v="${n ? h.exc : ''}" class="${n ? cls(h.exc) : ''}">${n ? spct(h.exc, 1) : '–'}</td><td class="l" style="white-space:normal">${v}</td></tr>`; }).join('');
+  return `<div class="box"><h3>Czy etykiety działają? Wnioski z Twojego skanera</h3><div class="tablewrap"><table class="narrow" data-s="verdict" style="min-width:0;width:100%"><thead><tr><th class="l ns">Etykieta</th><th class="ns">Ile</th><th class="ns" style="white-space:normal">vs S&amp;P</th><th class="l ns">Wniosek</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="note">Liczone od dnia, w którym spółka pierwszy raz dostała etykietę po wieczornym skanie, po 10 sesjach. Pierwsze wnioski pojawią się więc po kilku tygodniach.</div></div>`;
+}
+const studyBox = () => `<div class="box"><h3>Badanie momentu wejścia (23.12.2026)</h3><div class="tablewrap"><table class="narrow" data-s="study" style="min-width:0;width:100%"><thead><tr><th class="l ns">Kupno po sygnale</th><th class="ns" style="white-space:normal">do 06.2024</th><th class="ns" style="white-space:normal">od 07.2024</th></tr></thead><tbody>
   ${STUDY.map(([l, a, b]) => `<tr><td class="l" style="white-space:normal">${l}</td><td data-v="${a}" class="${cls(a)}">${spct(a / 100, 1)}</td><td data-v="${b}" class="${cls(b)}">${spct(b / 100, 1)}</td></tr>`).join('')}</tbody></table></div>
-  <div class="note">Wynik po 10 sesjach w porównaniu ze średnią wszystkich spółek z tego samego dnia. Próba: 1644 spółki z USA, kupno na otwarciu następnej sesji, bez kosztów i stopów. Brakuje spółek, które zniknęły z giełdy. Sprawdziłem ponad 30 warunków, więc część wyników może być przypadkiem. To średnie z przeszłości, nie prognoza.</div></div>`;
+  <div class="note">Wynik po 10 sesjach w porównaniu ze średnią wszystkich spółek z tego samego dnia. Próba: 1644 spółki z USA, 10.2021–12.2026, kupno na otwarciu następnej sesji, bez kosztów i stopów. Brakuje spółek, które zniknęły z giełdy. Sprawdziłem ponad 30 warunków, więc część wyników może być przypadkiem. To średnie z przeszłości, nie prognoza.</div></div>`;
 function renderBT(){
   const area = $('#btArea');
   if(!BT || (!BT.hist && !BT.live && !BT.track)){
@@ -1021,7 +1046,7 @@ function renderBT(){
       ${L.rows.map(r => `<tr><td class="l" data-v="${esc(r.d)}">${esc(r.d)}</td><td class="l tk">${esc(r.t)}</td><td>${num(r.s, 0)}</td>${[1, 3, 5, 10].map(h => `<td class="${cls(r['r' + h])}">${spct(r['r' + h])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
       : '<div class="empty" style="padding:20px">Jeszcze za wcześnie: potrzeba co najmniej jednej sesji po zapisaniu pierwszego skanu.</div>'}</div>`;
   }
-  area.innerHTML = out + studyBox();
+  area.innerHTML = out + verdictBox() + studyBox();
   trkBind();
 }
 

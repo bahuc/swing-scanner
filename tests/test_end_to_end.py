@@ -61,7 +61,7 @@ class FakeYahoo:
 def scanned(sc, db, clock, monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(
         download=FakeYahoo(clock).download,
-        Ticker=lambda t: types.SimpleNamespace(calendar={"Earnings Date": [datetime.date(2026, 12, 28)]} if t < "M" else {})))
+        Ticker=lambda t: types.SimpleNamespace(calendar={"Earnings Date": [datetime.date(2026, 12, 28)]} if t[:2] == "AA" else {})))
     monkeypatch.setattr(sc, "load_universe", lambda: (sc.EXCH.update({t: "NYSE" for t in NAMES}), {t: f"Spółka {t}" for t in NAMES})[1])
     monkeypatch.setattr(sc, "fetch_sectors", lambda *a, **k: False)
     monkeypatch.setattr(sc, "fetch_apewisdom", lambda **k: {"AAA": {"mentions": 50, "mentions_24h_ago": 10, "rank": 1, "name": "<b>x</b>"}})
@@ -91,7 +91,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert scanned.get("swing/earnings/AAA/c") == "2026-12-24"              # po 3 dniach data sprawdzona ponownie
     dips = [r for r in recs.values() if r.get("moment") == "dip"]
     assert dips and set(r["ticker"] for r in dips) <= set(scanned.get("swing/strong"))
-    assert {"dip"} <= {g["key"] for g in bt["track"]["groups"] if g["n"]}
+    assert {"dip", "ok"} <= {g["key"] for g in bt["track"]["groups"] if g["n"]}
     rows = bt["track"]["rows"]
     assert any(r.get("mfp", {}).get("days") for r in rows), "brak historii Mojego filtra"
     assert any(r.get("tt", {}).get("fill") for r in rows), "brak wejść Żółwia"
@@ -114,7 +114,8 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert out["badSort"] == []
     assert out["earn"] == {"cell": "⚠ 4 d", "hidden": True, "first": True}
     assert out["low"] == {"def": 40, "ok": True, "search": True, "all": True, "saved": "0", "back": True, "why": True, "card": True}
-    assert out["moment"] == {"only": True, "live": ["dip", "late"], "text": True, "study": True}
+    assert out["moment"] == {"only": True, "good": True, "live": ["dip", "", "late"], "text": True, "study": True,
+                             "zone": ["ok", "", "far", "earn", "wait", "ok", ""], "verdict": ["na razie się sprawdza", "za mało danych (5 z 30)", "bez różnicy", "na razie się nie sprawdza"]}
     assert out["live"] == {"price": True, "scroll": 120, "form": "NVDA,12.5,S", "typing": True, "after": True, "detail": "true,3,150"}
     assert {"mfnow", "mfhist", "trk", "trkgrp", "btlast", "jopen", "jclosed", "tt", "tthist"} <= {k for k, n in out["sorted"].items() if n > 1}
     assert out["keep"] == {"mf": True, "trk": True, "vis": 60, "all": out["keep"]["all"]} and out["keep"]["all"] > 60

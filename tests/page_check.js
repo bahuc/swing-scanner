@@ -132,7 +132,7 @@ srv.listen(0, '127.0.0.1', async () => {
       $('#lowBtn').click(); r.all = filtered().length === DATA.results.length; r.saved = localStorage.getItem('swing_min');
       $('#lowBtn').click(); r.back = filtered().length === rows.length; 
       const mf = DATA.results.find(isMF), dip = DATA.results.find(x => x.moment === 'dip');
-      r.why = whyListed(mf).includes('Mój filtr') && whyListed(dip).includes('korekta w sile') && DATA.results.every(x => whyListed(x));
+      r.why = whyListed(mf).includes('Mój filtr') && whyListed(dip).includes('korekta silnej spółki') && DATA.results.every(x => whyListed(x));
       openDetail(mf.ticker); r.card = $('#detail .why').textContent.includes('Mój filtr') && !!document.querySelector('.mcard .why'); closeDetail();
       setMinScore(was); render(); setTab('mf'); return r;
     });
@@ -141,15 +141,23 @@ srv.listen(0, '127.0.0.1', async () => {
       const d = DATA.results.find(r => r.moment === 'dip'), was = d.live, L = d.spark_close, k = L.length, now = Date.now() / 1000, r = {};
       setTab('scan'); $('#fMoment').value = 'dip'; render();
       const seen = [...document.querySelectorAll('#tableArea tbody tr')];
-      r.only = seen.length > 0 && seen.every(x => x.textContent.includes('korekta w sile')); $('#fMoment').value = ''; render();
-      const live = x => { d.live = {p: L[k - 5] * x, prev: L[k - 1], ts: now, chg: 0}; return moment(d).k; };
-      r.live = [live(1.1), live(1.3)]; d.live = was;
-      openDetail(d.ticker); r.text = $('#detail').textContent.includes('Korekta silnej spółki'); closeDetail();
+      r.only = seen.length > 0 && seen.every(x => x.textContent.includes('najlepszy czas'));
+      $('#fMoment').value = 'good'; r.good = filtered().length >= seen.length && filtered().every(isGood); $('#fMoment').value = ''; render();
+      const ed = d.earnings_date, tu = d.turtle; d.earnings_date = null; d.turtle = null;
+      const live = p => { d.live = {p, prev: L[k - 1], ts: now, chg: 0, hi: p, lo: p}; return moment(d).k; };
+      r.live = [live(L[k - 1] + .5 * d.atr), live(L[k - 1] + 1.2 * d.atr), live(L[k - 5] * 1.3)]; d.live = was; d.earnings_date = ed; d.turtle = tu;
+      // strefa wejścia przy wybiciu: poziom 100, ATR 2
+      const z = (p, o = {}) => moment({ticker: 'ZZZ', atr: 2, price: 99, sma50_dist: .05, spark_close: [97, 97, 98, 98, 98, 99, 99, 99], moment: null, mf_live: 0,
+        turtle: {st: 'none', hi20: 100, hi55: 100, prior20: 100, s1_last: 'loss'}, live: {p, hi: Math.max(p, o.hi || 0), lo: 98, prev: 99, ts: now, rvol: 2}, ...o.r}).k;
+      r.zone = [z(100.8), z(101.5), z(102.5), z(100.8, {r: {earnings_date: todayET()}}), z(99.4), z(98, {r: {mf_live: 1}}), z(98)];
+      const was2 = BT; BT = {track: {groups: [{key: 'dip', h10: {n: 40, exc: .01}}, {key: 'ok', h10: {n: 5, exc: .01}}, {key: 'far', h10: {n: 40, exc: 0}}, {key: 'late', h10: {n: 40, exc: .02}}]}};
+      const box = document.createElement('div'); box.innerHTML = verdictBox(); r.verdict = [...box.querySelectorAll('tbody tr')].map(x => x.lastElementChild.textContent); BT = was2;
+      openDetail(d.ticker); r.text = $('#detail').textContent.includes('jedyny układ'); closeDetail();
       setTab('bt'); r.study = $('#btArea').textContent.includes('Badanie momentu wejścia'); setTab('mf'); return r;
     });
     await page.evaluate(() => { setTab('scan'); render(); $('#lowBtn').scrollIntoView(); });
     await page.screenshot({path: path.join(shots, 'low.png')});
-    await page.evaluate(() => { setTab('scan'); $('#fMoment').value = 'dip'; render(); });
+    await page.evaluate(() => { setTab('scan'); $('#fMoment').value = 'good'; render(); document.querySelector('.mcards').scrollIntoView(); });
     await page.screenshot({path: path.join(shots, 'moment_list.png')});
     await page.evaluate(() => { $('#fMoment').value = ''; render(); openDetail(DATA.results.find(r => r.moment === 'dip').ticker); });
     await page.waitForTimeout(400);
@@ -157,6 +165,7 @@ srv.listen(0, '127.0.0.1', async () => {
     await page.evaluate(() => { closeDetail(); setTab('bt'); });
     await page.waitForTimeout(400);
     await page.locator('.box', {hasText: 'Badanie momentu wejścia'}).screenshot({path: path.join(shots, 'study.png')});
+    await page.locator('.box', {hasText: 'Czy etykiety działają'}).screenshot({path: path.join(shots, 'verdict.png')});
     await page.evaluate(() => setTab('mf'));
     // ceny na żywo dochodzą w tle: nowa cena w tabeli, a przewinięcie, sortowanie i wpisywany formularz zostają
     out.live = await page.evaluate(async db => {
