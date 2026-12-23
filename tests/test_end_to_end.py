@@ -113,6 +113,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert out["filtered"] and out["detail"]
     assert out["badSort"] == []
     assert out["earn"] == {"cell": "⚠ 4 d", "hidden": True, "first": True}
+    assert out["low"] == {"def": 40, "ok": True, "search": True, "all": True, "saved": "0", "back": True, "why": True, "card": True}
     assert out["moment"] == {"only": True, "live": ["dip", "late"], "text": True, "study": True}
     assert out["live"] == {"price": True, "scroll": 120, "form": "NVDA,12.5,S", "typing": True, "after": True, "detail": "true,3,150"}
     assert {"mfnow", "mfhist", "trk", "trkgrp", "btlast", "jopen", "jclosed", "tt", "tthist"} <= {k for k, n in out["sorted"].items() if n > 1}

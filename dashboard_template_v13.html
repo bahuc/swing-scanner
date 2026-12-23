@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v13.3</title>
+<title>Swing Scanner v13.4</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -166,7 +166,7 @@
 <body>
 <header>
   <div>
-    <h1>Swing Scanner<small>v13.3</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v13.4</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -192,8 +192,8 @@
   <div class="bar" id="scanBar">
     <label>Szukaj <input type="text" id="q" placeholder="ticker / nazwa"></label>
     <button id="btnFlt" class="mob-only" type="button">Filtry ▾</button>
-    <label class="flt">Min. score <input type="range" id="minScore" min="0" max="90" value="0"><b id="minScoreV" style="color:var(--text);width:24px">0</b></label>
-    <label class="flt">Min. wolumen 3d <input type="range" id="minVol" min="1" max="3" step="0.1" value="1"><b id="minVolV" style="color:var(--text);width:34px">1.0×</b></label>
+    <label class="flt">Min. score <input type="range" id="minScore" min="0" max="90" value="40"><b id="minScoreV" style="color:var(--text);width:24px">40</b></label>
+    <label class="flt">Min. wolumen 3d <input type="range" id="minVol" min="1" max="3" step="0.1" value="1"><b id="minVolV" style="color:var(--text);width:52px">dowolny</b></label>
     <label class="flt">Sektor <select id="fSector"><option value="">wszystkie</option></select></label>
     <label class="flt"><input type="checkbox" id="onlyMF"> <b>Mój filtr</b> (jak w Finviz)</label>
     <label class="flt"><input type="checkbox" id="onlyRS"> tylko silni (RS ≥ 70)</label>
@@ -593,6 +593,24 @@ function populateSectors(){
   sel.value = set.has(cur) ? cur : '';
 }
 
+// dlaczego spółka jest na liście (te same progi, którymi skaner dobiera kandydatów)
+function whyListed(r){
+  const w = [], st = r.turtle ? ttStatus(r) : '';
+  if(isMine(r.ticker)) w.push('★ lub Twoja pozycja');
+  if(moment(r).k === 'dip') w.push('korekta w sile');
+  if(isMF(r)) w.push('Mój filtr');
+  if(st === 's2') w.push('Żółw: wybicie 55 dni'); else if(st === 's1') w.push('Żółw: wybicie 20 dni'); else if(st === 'near') w.push('Żółw: blisko wybicia');
+  if(r.reddit_mentions) w.push(`Reddit: ${r.reddit_mentions} wzm.`);
+  if(r.st_trending) w.push('StockTwits: na topie');
+  if((r.scores.vol ?? 0) >= .5 && (r.scores.trend ?? 0) >= .5) w.push('rosnący wolumen i trend');
+  return w.length ? w.join(' · ') : 'wolumen i trend na tle rynku';
+}
+// niski score chowamy tylko na liście; zostają ★, otwarte pozycje, „korekta w sile” i to, czego szukasz po nazwie
+const lowScore = (r, min, q) => r.score < min && !q && !isMine(r.ticker) && moment(r).k !== 'dip';
+function setMinScore(v){
+  $('#minScore').value = v; $('#minScoreV').textContent = $('#minScore').value;
+  try{ localStorage.setItem('swing_min', $('#minScore').value); }catch(e){}
+}
 function filtered(){
   if(!DATA) return [];
   const q = $('#q').value.trim().toLowerCase();
@@ -601,8 +619,8 @@ function filtered(){
   const fm = $('#fMoment').value;
   let rows = DATA.results.filter(r => {
     if(q && !(r.ticker.toLowerCase().includes(q) || (r.name||'').toLowerCase().includes(q))) return false;
-    if(r.score < minS) return false;
-    if((r.vol_ratio_3d ?? 0) < minV) return false;
+    if(lowScore(r, minS, q)) return false;
+    if(minV > 1 && (r.vol_ratio_3d ?? 0) < minV) return false;      // 1.0× = bez filtra
     if(sec && r.sector_etf !== sec) return false;
     if(onlyRS && (r.rs_rank ?? 0) < 70) return false;
     if(onlyMF && !isMF(r)) return false;
@@ -688,6 +706,7 @@ function render(){
       <div class="mtop"><span class="star ${isMine(r.ticker)?'on':''}" data-star="${esc(r.ticker)}">★</span><span class="tk">${esc(r.ticker)}</span><span class="nm2">${esc(r.name)}${r.sector?` · ${esc(r.sector)}`:''}</span><span class="msc"><b>${num(r.score,1)}</b></span></div>
       <div class="mrow"><span>${num(curPrice(r))}${liveOk(r) ? '<span class="livedot">●</span>' : ''}</span>${liveOk(r) ? `<span class="${cls(r.live.chg)}">dziś <b>${pct(r.live.chg)}</b></span>${r.live.rvol != null ? `<span>wol. dziś <b class="${r.live.rvol >= 1.5 ? 'pos' : ''}">${num(r.live.rvol, 1)}×</b></span>` : ''}` : ''}<span class="${cls(r.ret_1d)}">1d ${pct(r.ret_1d)}</span><span class="${cls(r.ret_5d)}">5d ${pct(r.ret_5d)}</span><span>Wol <b>${num(r.vol_ratio_3d,1)}×</b></span><span>zmienność ${pct(r.atr_pct)}</span><span class="${r.rsi>75?'neg':''}">RSI ${num(r.rsi,0)}</span>${sort.key === 'avg_dollar_vol' ? `<span>obrót ${money(r.avg_dollar_vol)} $</span>` : ''}${r.rs_rank!=null?`<span class="${r.rs_rank>=80?'pos':(r.rs_rank<30?'neg':'')}">RS ${r.rs_rank}</span>`:''}</div>
       <div class="mrow mut"><span>${soc || 'brak danych social'}</span></div>
+      <div class="mrow why"><span>Na liście, bo: <b>${esc(whyListed(r))}</b></span></div>
       ${flags ? `<div class="mflags">${flags}</div>` : ''}</div>`;
   }).join('');
   let miss = '';
@@ -696,7 +715,10 @@ function render(){
     const m = [...new Set([...Object.keys(ST.watch).filter(isW), ...openTrades().map(t => t.t)])].filter(t => !have.has(t));
     if(m.length) miss = `<div class="note" style="margin:0 0 10px">Jeszcze nie ma w skanie: <b>${m.map(esc).join(', ')}</b>. Pojawią się po następnym skanie (jeśli skaner zna Twój kod synchronizacji – patrz ⚙ Synchronizacja).</div>`;
   }
+  const minS = +$('#minScore').value, low = all.filter(r => lowScore(r, minS, $('#q').value.trim())).length;
+  if(low || minS === 0) miss += `<div class="note" style="margin:0 0 10px">${low ? `Ukryte ze względu na score poniżej ${minS}: <b>${low}</b>.` : 'Widać spółki z każdym score.'} <button class="sm" type="button" id="lowBtn">${low ? 'Pokaż wszystkie' : 'Ukryj poniżej 40'}</button></div>`;
   area.innerHTML = miss + `<div class="mcards">${mcards || '<div class="empty">Brak spółek spełniających filtry.</div>'}</div><div class="tablewrap tw-cards"><table><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${COLS.length}" class="empty">Brak spółek spełniających filtry.</td></tr>`}</tbody></table></div>`;
+  const lb = $('#lowBtn'); if(lb) lb.onclick = () => { setMinScore(low ? 0 : 40); render(); };
 }
 
 function volBars(vals, w=400, h=70){
@@ -718,6 +740,7 @@ function openDetail(t){
     <h2>${esc(r.ticker)} ${liveOk(r) ? `<span style="font-size:15px;font-family:system-ui" class="${cls(r.live.chg)}">${num(r.live.p)} (${pct(r.live.chg)} dziś)</span>` : `<span style="font-size:15px;font-family:system-ui" class="${cls(r.ret_1d)}">${num(r.price)} (${pct(r.ret_1d)})</span>`}</h2>
     <div class="sub">${esc(r.name)} · Score <b style="color:var(--text)">${num(r.score,1)}</b> · filary ${r.pillars}/4</div>
     ${r.flags.length ? `<div>${r.flags.map(flagHtml).join('')}</div>` : ''}
+    <div class="note why" style="margin:8px 0">Na liście, bo: <b>${esc(whyListed(r))}</b></div>
     <div class="dbtns"><button data-star="${esc(r.ticker)}" id="dStar">${isW(r.ticker)?'★ Obserwujesz':'☆ Obserwuj'}</button></div>
     ${liveOk(r) ? `<div class="sec"><h3>Bieżąca sesja <span class="livedot">●</span> <span class="mut" style="font-weight:400">dane z ${liveTime(r)}</span></h3><div class="kv">
       <div><span>Cena:</span> <b>${num(r.live.p)}</b></div><div><span>Zmiana dziś:</span> <b class="${cls(r.live.chg)}">${pct(r.live.chg)}</b></div>
@@ -1378,10 +1401,11 @@ document.addEventListener('change', e => {
   const c = e.target.closest('input[data-chk]');
   if(c){ const s = chkState(); s[c.dataset.chk] = c.checked; try { localStorage.setItem('swing_chk', JSON.stringify(s)); } catch(err) {} }
 });
+try { const v = localStorage.getItem('swing_min'); if(v != null) setMinScore(v); } catch(e) {}
 try { $('#onlyMF').checked = localStorage.getItem('swing_mf') === '1'; } catch(e) {}
 $('#onlyMF').addEventListener('change', () => { try { localStorage.setItem('swing_mf', $('#onlyMF').checked ? '1' : '0'); } catch(e) {} });
 ['q','minScore','minVol','onlySocial','fMoment','hideEarn','hideFlag','onlyWatch','onlyRS','onlyMF','fSector'].forEach(id => $('#'+id).addEventListener('input', () => {
-  $('#minScoreV').textContent = $('#minScore').value; $('#minVolV').textContent = (+$('#minVol').value).toFixed(1)+'×'; render();
+  setMinScore($('#minScore').value); $('#minVolV').textContent = +$('#minVol').value > 1 ? (+$('#minVol').value).toFixed(1)+'×' : 'dowolny'; render();
 }));
 ['pmGap','pmMine','pmHideSmall','pmUp'].forEach(id => $('#'+id).addEventListener('input', renderPM));
 $('#pmReload').onclick = () => pmPoll(true);

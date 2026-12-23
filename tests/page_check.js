@@ -122,6 +122,20 @@ srv.listen(0, '127.0.0.1', async () => {
       r.hidden = has.length > 0 && ![...document.querySelectorAll('#tableArea tbody tr')].some(x => has.includes(x.dataset.t));
       $('#hideEarn').checked = false; sort = was; render(); setTab('mf'); return r;
     });
+    // niski score: ukryty domyślnie, z wyjątkami, a wybór zostaje zapamiętany
+    out.low = await page.evaluate(() => {
+      setTab('scan'); ['onlyMF', 'onlyWatch', 'onlyRS'].forEach(i => { $('#' + i).checked = false; });
+      const r = {def: 40}, was = $('#minScore').value; setMinScore(40); render();
+      const rows = filtered(), hid = DATA.results.filter(x => !rows.includes(x));
+      r.ok = hid.length > 0 && hid.every(x => x.score < 40 && !isMine(x.ticker) && x.moment !== 'dip') && rows.some(x => x.score < 40);
+      $('#q').value = hid[0].ticker; r.search = filtered().some(x => x === hid[0]); $('#q').value = '';
+      $('#lowBtn').click(); r.all = filtered().length === DATA.results.length; r.saved = localStorage.getItem('swing_min');
+      $('#lowBtn').click(); r.back = filtered().length === rows.length; 
+      const mf = DATA.results.find(isMF), dip = DATA.results.find(x => x.moment === 'dip');
+      r.why = whyListed(mf).includes('Mój filtr') && whyListed(dip).includes('korekta w sile') && DATA.results.every(x => whyListed(x));
+      openDetail(mf.ticker); r.card = $('#detail .why').textContent.includes('Mój filtr') && !!document.querySelector('.mcard .why'); closeDetail();
+      setMinScore(was); render(); setTab('mf'); return r;
+    });
     // moment wejścia: filtr, opis na karcie, „za późno” liczone na żywo
     out.moment = await page.evaluate(() => {
       const d = DATA.results.find(r => r.moment === 'dip'), was = d.live, L = d.spark_close, k = L.length, now = Date.now() / 1000, r = {};
@@ -133,6 +147,8 @@ srv.listen(0, '127.0.0.1', async () => {
       openDetail(d.ticker); r.text = $('#detail').textContent.includes('Korekta silnej spółki'); closeDetail();
       setTab('bt'); r.study = $('#btArea').textContent.includes('Badanie momentu wejścia'); setTab('mf'); return r;
     });
+    await page.evaluate(() => { setTab('scan'); render(); $('#lowBtn').scrollIntoView(); });
+    await page.screenshot({path: path.join(shots, 'low.png')});
     await page.evaluate(() => { setTab('scan'); $('#fMoment').value = 'dip'; render(); });
     await page.screenshot({path: path.join(shots, 'moment_list.png')});
     await page.evaluate(() => { $('#fMoment').value = ''; render(); openDetail(DATA.results.find(r => r.moment === 'dip').ticker); });
