@@ -220,7 +220,7 @@ def test_alert_dobry_czas_ze_stopem(sc, clock):
     f = lambda **ch: sc.moment_alerts([dict(GOOD, **ch)], set())
     key, text = f()[0]
     assert key == "moment:ok:AAA" and "🟢 Wejście: 20.00 $\n   🔴 Jak się nie uda, wyjdź po: 18.00 $ (−10.0%)\n   Masz 1000 $: kup 10 szt. za 200 $, strata na stopie ok. 20 $\n   Przy kupnie za całe 1000 $: strata ok. 100 $\n" in text
-    assert f(moment="dip", score=20)[0][0] == "moment:dip:AAA" and f(score=49.0) == [] and f(moment="far") == []
+    assert f(moment="dip")[0][0] == "moment:dip:AAA" and f(score=49.0) == [] and f(moment="far") == []
     live = lambda p, **k: {"p": p, "prev": 20, "hi": p, "ts": clock.t, **k}
     assert "Wejście: 20.40 $" in f(live=live(20.4))[0][1]                                       # wybicie na żywo, cena blisko
     assert f(live=live(21.5)) == [] and f(live=live(26.0)) == []                         # uciekła / za późno
@@ -418,3 +418,14 @@ def test_dluga_wiadomosc_idzie_w_czesciach(sc, monkeypatch):
     parts = [f"{i} " + "x" * 700 for i in range(12)]
     assert sc.tg_send("\n\n".join(parts)) and len(got) == 3 and max(map(len, got)) <= 3900
     assert "\n\n".join(got).split("\n\n") == parts
+
+
+def test_najlepszy_czas_tylko_gdy_spelnia_warunki(sc, clock):   # 23.12: AGL, CROX, CALY, PLSE, FOSL z wynikiem 16-22 pkt
+    clock.set(2026, 12, 23, 16, 43)
+    none = dict(GOOD["turtle"], st="none")
+    f = lambda watch=(), **ch: [k for k, _ in sc.moment_alerts([dict(GOOD, moment="dip", **ch)], set(watch))]
+    assert f(score=16.0, turtle=none) == [] and f(score=80.0, turtle=none) == [] and f(score=49.0) == []
+    assert f(score=60.0, turtle=none, mf=1) == f(score=60.0) == ["moment:dip:AAA"]
+    assert f({"AAA"}, score=16.0, turtle=none) == ["moment:dip:AAA"]                 # ★ dostaje zawsze…
+    assert sc.signal_kind("moment:dip:AAA", {"score": 16, "turtle": none}, 70) is None     # …ale do publicznych Sygnałów nie trafia
+    assert sc.signal_kind("moment:dip:AAA", {"score": 60, "mf": 1}, 70) == "dip"

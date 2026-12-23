@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v15.7"
+VERSION = "v15.8"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -2372,11 +2372,20 @@ def signals_active():
     return {e["t"] for e in signals().values() if not e.get("end")}
 
 
+def alert_ok(r, k):
+    """Moment wejścia wart alertu: co najmniej ALERT_OK_SCORE punktów, a przy korekcie („najlepszy czas”) też Mój filtr albo wybicie Żółwi.
+    (dobry czas ma filtr albo wybicie już w definicji). ★ sprawdza moment_alerts."""
+    if (r.get("score") or 0) < ALERT_OK_SCORE:
+        return False
+    mf = r["mf_live"] if r.get("mf_live") is not None else r.get("mf")
+    return k == "ok" or (k == "dip" and bool(mf or (r.get("turtle") or {}).get("st") in ("s1", "s2")))
+
+
 def signal_kind(key, r, min_score):
     """Rodzaj sygnału albo None, gdy alert dotyczy tylko ★ lub Twojej pozycji."""
     p = key.split(":")
     if p[0] == "moment":
-        return p[1] if p[1] == "dip" or (r.get("score") or 0) >= ALERT_OK_SCORE else None
+        return p[1] if alert_ok(r, p[1]) else None
     if p[0] in ("buzz", "new"):
         return p[0]
     if p[0] == "pmnew" or (p[0] == "pm" and (r.get("base_score") or 0) >= min_score):
@@ -2849,7 +2858,7 @@ def moment_alerts(res, watch):
     out = []
     for r in sorted(res, key=lambda r: -(r.get("score") or 0)):
         k, why = live_moment(r)
-        if k != "dip" and not (k == "ok" and ((r.get("score") or 0) >= ALERT_OK_SCORE or r["ticker"] in watch)):
+        if k not in ("dip", "ok") or not (alert_ok(r, k) or r["ticker"] in watch):
             continue
         les = lessons_for(k, why, r.get("lf"))
         if k == "ok" and les and all(x[0] < 0 for x in les) and r["ticker"] not in watch:
