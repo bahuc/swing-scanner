@@ -106,6 +106,7 @@ def test_alert_poza_sesja(sc):
 def test_alert_wysylany_raz_dziennie(sc, db, clock, monkeypatch):
     clock.set(2026, 12, 23, 11, 0)
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")
+    db.put("private/tg_chat", "77")
     sent = []
     monkeypatch.setattr(sc, "tg_send", lambda text, silent=False: sent.append(text) or True)
     sc.PREV.update(latest={"results": [dict(REC, score=50.0)]}, loaded=True)
@@ -208,3 +209,59 @@ def test_glosno_co_bylo_potem(sc):
     assert list(tr) == ["AAA_early"] and sc.buzz_track(tr, rows, "2026-12-10")["AAA_early"]["d"] == "2026-12-01"
     st = sc.buzz_eval(tr, {"AAA": df(2)}, df(1))
     assert st["early"]["h5"]["med"] == 0.1 and st["early"]["h10"]["exc"] == pytest.approx(0.1) and st["pump"] == {"n": 0}
+
+
+GOOD = dict(REC, score=60.0, atr=1.0, moment="ok", moment_why="wybicie", sma50_dist=0.1, mf=0, spark_close=[18, 18.5, 19, 19, 19.5, 20],
+            turtle={"st": "s1", "s1_last": "loss", "hi20": 20.1, "hi55": 25, "prior20": 19.8, "n": 1.0})
+
+
+def test_alert_dobry_czas_ze_stopem(sc, clock):
+    clock.set(2026, 12, 23, 11, 0)
+    f = lambda **ch: sc.moment_alerts([dict(GOOD, **ch)], set())
+    key, text = f()[0]
+    assert key == "moment:ok:AAA" and "stop 18.00 (−10.0%) · na 1000 $: 50 akcji, strata na stopie ok. 100 $" in text
+    assert f(moment="dip", score=20)[0][0] == "moment:dip:AAA" and f(score=49.0) == [] and f(moment="far") == []
+    live = lambda p, **k: {"p": p, "prev": 20, "hi": p, "ts": clock.t, **k}
+    assert "cena 20.40" in f(live=live(20.4))[0][1]                                       # wybicie na żywo, cena blisko
+    assert f(live=live(21.5)) == [] and f(live=live(26.0)) == []                         # uciekła / za późno
+    assert f(live=live(20.4), earnings_days=3) == []
+    assert "brak sensownego" in sc.plan_text(1.0, 0.6) and "0.5 akcji" in sc.plan_text(2000, 50)
+    assert [k for k, _ in sc.moment_alerts([dict(GOOD, score=10.0)], {"AAA"})] == ["moment:ok:AAA"]
+
+
+def test_alerty_glosno(sc):
+    b = {"ticker": "NUAI", "m": 6, "prev": 1, "small": 1, "k": "squeeze", "risk": 0, "short": 0.29, "price": 5.11, "live": {"p": 5.7, "chg": 0.118}, "tags": [["kontrakt / umowa", 0]]}
+    key, text = sc.buzz_alerts([b])[0]
+    assert key == "buzz:NUAI" and "możliwy squeeze · cena 5.7 (dziś +11.8%)" in text and "na krótko 29%" in text and "kontrakt" in text
+    for ch in ({"k": "pump"}, {"small": 0}, {"word": 1}, {"risk": 2}, {"k": None}):
+        assert sc.buzz_alerts([dict(b, **ch)]) == []
+
+
+def test_alerty_nie_powtarzaja_sie_i_maja_limit(sc, db, clock, monkeypatch):
+    clock.set(2026, 12, 21, 11, 0)
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")
+    db.put("private/tg_chat", "77")
+    sent = []
+    monkeypatch.setattr(sc, "tg_send", lambda text, silent=False: sent.append(text) or True)
+    recs = {"results": [dict(GOOD, ticker=t) for t in ("AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG")]}
+    sc.run_alerts("live", recs)
+    assert sent[0].count("dobry czas") == 5 and "jeszcze 2 na stronie" in sent[0]
+    clock.advance(24 * 3600)
+    sc.run_alerts("live", recs)
+    assert len(sent) == 1
+    clock.advance(6 * 24 * 3600)
+    sc.run_alerts("live", recs)
+    assert len(sent) == 2
+
+
+def test_telegram_laczy_sie_sam(sc, db, monkeypatch):
+    assert sc.tg_connect() is False                                                       # brak klucza bota
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")
+    ups, sent, real = [], [], sc.requests.get
+    fake = lambda url, **k: types.SimpleNamespace(status_code=200, json=lambda: {"result": ups}) if "getUpdates" in url else real(url, **k)
+    monkeypatch.setattr(sc.requests, "get", fake)
+    monkeypatch.setattr(sc, "tg_send", lambda text, silent=False: sent.append(text) or True)
+    assert sc.tg_connect() is False and sent == []                                       # jeszcze nie naciśnięto Start
+    ups.append({"message": {"chat": {"id": 77, "type": "private"}, "text": "/start"}})
+    assert sc.tg_connect() and db.get("private/tg_chat") == "77" and len(sent) == 1
+    assert sc.tg_connect() and len(sent) == 1                                             # powitanie tylko raz

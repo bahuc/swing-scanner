@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v14"
+VERSION = "v14.1"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -2157,7 +2157,7 @@ def run_buzz(ape, full=False):
     return out
 
 
-def buzz_safe(mode):
+def buzz_safe(mode, alerts=False):
     """mode: full/quick po skanie; live i ext (w sesji i poza nią) najwyżej co BUZZ_EVERY sekund."""
     try:
         if not FB["url"]:
@@ -2168,8 +2168,8 @@ def buzz_safe(mode):
                 return
             BUZZ["ts"] = time.time()                       # także po nieudanej próbie: nie ponawiamy co minutę
         ape = fetch_apewisdom(2) if mode == "live" else EXTRA.get("ape")
-        if ape:
-            run_buzz(ape, full=mode == "full")
+        if ape and run_buzz(ape, full=mode == "full") and alerts:
+            run_alerts("buzz", {"results": BUZZ["rows"]})
     except Exception as e:
         print(f"  ! zakładka Głośno pominięta: {e.__class__.__name__}: {e}")
 
@@ -2336,6 +2336,10 @@ def tg_chat_id(discover=False):
     if discover and tg_token():
         try:
             r = requests.get(f"https://api.telegram.org/bot{tg_token()}/getUpdates", timeout=20)
+            if r.status_code in (401, 404):
+                SOURCE_STATUS["telegram"] = "zły klucz bota (TELEGRAM_BOT_TOKEN)"
+                print("  ! Telegram: zły klucz bota – skopiuj go jeszcze raz z BotFather")
+                return None
             ups = r.json().get("result", [])
         except Exception as e:
             print("  ! Telegram getUpdates:", tg_redact(e))
@@ -2390,6 +2394,20 @@ def tg_send(text, silent=False):
         return False
 
 
+def tg_connect():
+    """Czy bot ma dokąd pisać. Przy pierwszym połączeniu sam znajduje rozmowę (po naciśnięciu Start) i wita się."""
+    if not tg_token():
+        return False
+    if tg_chat_id():
+        return True
+    if not tg_chat_id(discover=True):
+        SOURCE_STATUS.setdefault("telegram", "czeka na Start w rozmowie z botem")
+        return False
+    print("Telegram: połączono z rozmową.")
+    return tg_send("✅ Swing Scanner połączony. Będę pisać, gdy pojawi się dobry czas na wejście (ze stop lossem), "
+                   "gdy o małej spółce zrobi się głośno na Reddicie albo gdy Twoja pozycja dojdzie do stopu.")
+
+
 def telegram_test():
     if not tg_token():
         sys.exit("Brak sekretu TELEGRAM_BOT_TOKEN w GitHubie (Settings → Secrets and variables → Actions).")
@@ -2405,6 +2423,81 @@ def telegram_test():
 
 def _pct(x, d=1):
     return "–" if x is None else f"{x * 100:+.{d}f}%"
+
+
+ALERT_OK_SCORE, ALERT_AMOUNT, ALERT_REPEAT_DAYS, ALERT_TOP = 50, 1000, 5, 5
+SITE = "https://bahuc.github.io/swing-scanner/"
+
+
+def live_moment(r):
+    """Moment wejścia razem z trwającą sesją – te same zasady co moment(r) na stronie."""
+    base, why = r.get("moment"), r.get("moment_why") or ""
+    s, lv, a, t = r.get("spark_close") or [], r.get("live") or {}, r.get("atr"), r.get("turtle") or {}
+    if not (len(s) > 5 and a and lv.get("p") and lv.get("prev") and time.time() - (lv.get("ts") or 0) < 1200
+            and abs(lv["prev"] / s[-1] - 1) < 0.01):
+        return base, why
+    p = lv["p"]
+    g, rise = p / s[-5] - 1, (p - s[-5]) / a
+    mf = r["mf_live"] if r.get("mf_live") is not None else r.get("mf")
+    if g > 0.25 or base == "late":
+        return "late", why
+    hi = lv.get("hi") or p
+    lvl = t["hi20"] if t.get("hi20") and hi > t["hi20"] else t.get("prior20") if t.get("st") in ("s1", "s2") else None
+    s2 = t.get("st") == "s2" or (t.get("hi55") and hi > t["hi55"])
+    over = (p - lvl) / a if lvl else None
+    if (over is not None and over > 1) or ((lvl or mf) and rise > 3):
+        return "far", why
+    good = None
+    if (base == "dip" or (base == "earn" and "RSI" in why)) and (p - lv["prev"]) / a <= 1:
+        good = "dip", why
+    elif over is not None and 0 <= over <= 0.5 and (s2 or t.get("s1_last") != "win"):
+        good = "ok", f"wybicie, a cena jest tylko {over:.1f} ATR nad poziomem {lvl:.2f}"
+    elif mf and r.get("sma50_dist") is not None and p > r["price"] / (1 + r["sma50_dist"]):
+        good = "ok", "spełnia Mój filtr, jest nad średnią z 50 dni i nie uciekła"
+    if good:
+        d = r.get("earnings_days")
+        return ("earn", good[1]) if d is not None and 0 <= d <= 7 else good
+    return None, ""
+
+
+def plan_text(price, n, amount=ALERT_AMOUNT):
+    """Stop według Żółwi (2N) i strata przy kupnie za daną kwotę."""
+    stop = price - 2 * n
+    if not n or stop <= 0:
+        return "stop: zbyt duże wahania, brak sensownego poziomu"
+    q = math.floor(amount / price) or round(amount / price, 3)
+    return f"stop {stop:.2f} (−{2 * n / price * 100:.1f}%) · na {amount} $: {q} akcji, strata na stopie ok. {q * 2 * n:.0f} $"
+
+
+def moment_alerts(res, watch):
+    out = []
+    for r in sorted(res, key=lambda r: -(r.get("score") or 0)):
+        k, why = live_moment(r)
+        if k != "dip" and not (k == "ok" and ((r.get("score") or 0) >= ALERT_OK_SCORE or r["ticker"] in watch)):
+            continue
+        p = (r.get("live") or {}).get("p") or r["price"]
+        n = (r.get("turtle") or {}).get("n") or r.get("atr") or 0
+        out.append((f"moment:{k}:{r['ticker']}", f"{'⭐' if k == 'dip' else '✅'} {r['ticker']}: {'najlepszy' if k == 'dip' else 'dobry'} czas · cena {p:.2f}\n"
+                                                 f"   {plan_text(p, n)}\n   {why}"))
+    return sorted(out, key=lambda x: not x[0].startswith("moment:dip"))
+
+
+def buzz_alerts(rows):
+    """Małe spółki, o których robi się głośno, zanim kurs wystrzeli. Bez tickerów będących zwykłym słowem i bez wysokiego ryzyka pump."""
+    out = []
+    for r in rows:
+        if r.get("k") not in ("early", "squeeze") or not r.get("small") or r.get("word") or r.get("risk") == 2:
+            continue
+        lv = r.get("live") or {}
+        info = [f"wpisy {r['m']} (dobę wcześniej {r.get('prev') or 0})"]
+        if r.get("short"):
+            info.append(f"na krótko {r['short'] * 100:.0f}%")
+        info.append(f"ryzyko pump & dump: {('niskie', 'średnie')[r.get('risk') or 0]}")
+        tags = ", ".join(n for n, _ in r.get("tags") or [])
+        out.append((f"buzz:{r['ticker']}", f"🔥 {r['ticker']}: {'możliwy squeeze' if r['k'] == 'squeeze' else 'szum rośnie, kurs stoi'} · cena {lv.get('p') or r['price']}"
+                                           + (f" (dziś {_pct(lv['chg'])})" if lv.get("chg") is not None else "") + "\n   " + " · ".join(info)
+                                           + (f"\n   newsy: {tags}" if tags else "")))
+    return out
 
 
 def build_alerts(kind, payload, prev_latest, min_score, pm_gap, watch, opens):
@@ -2430,7 +2523,7 @@ def build_alerts(kind, payload, prev_latest, min_score, pm_gap, watch, opens):
             t, sc = r["ticker"], r["score"]
             p = prev_sc.get(t)
             sig = (r.get("signals") or [""])[0]
-            if prev_sc and sc >= min_score and (p is None or p < min_score) and "ryzyko pump" not in r["flags"]:
+            if prev_sc and sc >= min_score and (p is None or p < min_score) and "ryzyko pump" not in r["flags"] and live_moment(r)[0] not in ("late", "far"):
                 out.append((f"new:{t}", f"🔔 {t} score {sc:.0f} (było {('%.0f' % p) if p is not None else '–'}) · wol. 3d {r['vol_ratio_3d']:.1f}× · 5d {_pct(r['ret_5d'], 0)}"
                                         + (f"\n   {sig}" if sig else "")))
             if t in watch:
@@ -2462,7 +2555,11 @@ def build_alerts(kind, payload, prev_latest, min_score, pm_gap, watch, opens):
             elif not known and gap >= 0.08 and (r.get("pm_vol_ratio") or 0) >= 0.05:
                 out.append((f"pmnew:{ses}:{t}", f"{emo} {t} {nm} {_pct(gap)} · wol. {(r['pm_vol_ratio'] or 0) * 100:.0f}% normy (poza Twoją listą)"
                                           + (f"\n   {r['headlines'][0]}" if r.get("headlines") else "")))
-    return out
+    if kind in ("full", "quick", "live"):
+        out += moment_alerts(res, watch)
+    elif kind == "buzz":
+        out += buzz_alerts(res)
+    return sorted(out, key=lambda x: not x[0].startswith(("stop:", "tgt:")))         # najpierw Twoje pozycje
 
 
 def run_alerts(kind, payload):
@@ -2470,6 +2567,8 @@ def run_alerts(kind, payload):
         return
     if not tg_token():
         SOURCE_STATUS["telegram"] = "pominięte (brak TELEGRAM_BOT_TOKEN)"
+        return
+    if not tg_connect():
         return
     try:
         min_score = float(os.environ.get("ALERT_MIN_SCORE", "70") or 70)
@@ -2479,22 +2578,34 @@ def run_alerts(kind, payload):
     today_et = now_eastern().date().isoformat()
     st = fb_get("private/alert_state") or {}
     sent = set(st.get("keys") or []) if st.get("date") == today_et else set()
+    # „dobry czas” i „Głośno” trwają czasem kilka dni: o tej samej spółce piszemy ponownie dopiero po ALERT_REPEAT_DAYS
+    cut = (now_eastern().date() - dt.timedelta(days=ALERT_REPEAT_DAYS)).isoformat()
+    seen = {k: d for k, d in (st.get("seen") or {}).items() if d > cut}
     opens = {x["t"]: x for x in USER_STATE.get("open_trades", []) if x.get("t")}
-    al = build_alerts(kind, payload, PREV.get("latest"), min_score, pm_gap, watch_tickers(), opens)
-    lines = []
-    for key, text in al:
-        if key not in sent:
+    lines, more = [], 0
+    for key, text in build_alerts(kind, payload, PREV.get("latest"), min_score, pm_gap, watch_tickers(), opens):
+        slow = key.startswith(("moment:", "buzz:"))
+        if key in sent or key in seen:
+            continue
+        if slow:
+            seen[key] = today_et
+            if sum(x[0] for x in lines) >= ALERT_TOP:
+                more += 1
+                continue
+        else:
             sent.add(key)
-            lines.append(text)
+        lines.append((slow, text))
     if not lines:
-        print("Alerty: brak nowych.")
+        if kind != "live":
+            print("Alerty: brak nowych.")
         return
-    head = {"premarket": "Premarket", "full": "Skan po sesji", "quick": "Skan w trakcie sesji", "live": "W trakcie sesji"}.get(kind, kind)
+    head = {"premarket": "Premarket", "full": "Skan po sesji", "quick": "Skan w trakcie sesji", "live": "W trakcie sesji", "buzz": "Głośno na Reddicie"}.get(kind, kind)
     if kind == "ext":
         head = "Poza sesją: " + payload.get("session_pl", "")
-    ok = tg_send(f"Swing Scanner · {head}\n\n" + "\n".join(lines[:12]), silent=quiet_now())
+    ok = tg_send(f"Swing Scanner · {head}\n\n" + "\n".join(x[1] for x in lines[:12])
+                 + (f"\n…i jeszcze {more} na stronie" if more else "") + f"\n\n{SITE}" + ("#bz" if kind == "buzz" else ""), silent=quiet_now())
     if ok:
-        fb_put("private/alert_state", {"date": today_et, "keys": sorted(sent)}, critical=False)
+        fb_put("private/alert_state", {"date": today_et, "keys": sorted(sent), "seen": seen}, critical=False)
         print(f"Alerty wysłane: {len(lines)}")
 
 
@@ -3136,6 +3247,8 @@ def run_loop(args, out_dir):
     import copy
     t_end = time.time() + args.loop_minutes * 60
     fb_init()
+    if not getattr(args, "no_alerts", False):
+        tg_connect()
     last_quick = 0.0
     full_tried = False
     while True:
@@ -3176,7 +3289,7 @@ def run_loop(args, out_dir):
                         last_quick = time.time()
                     elif LIVE["ok"]:
                         if not getattr(a, "no_social", False):
-                            buzz_safe("live")
+                            buzz_safe("live", alerts=not getattr(a, "no_alerts", False))
                     else:
                         print("  ! Yahoo oddało mniej niż połowę cen – następna próba za 5 minut")
                 if a.mode == "quick":
@@ -3303,7 +3416,7 @@ def run_scan_once(args, out_dir, today):
         payload, el = run_premarket(args, out_dir, today)
         (out_dir / "premarket.json").write_text(json.dumps(clean(payload), ensure_ascii=False, default=str), encoding="utf-8")
         fb_upload_premarket(payload)
-        buzz_safe("ext")
+        buzz_safe("ext", alerts=not args.no_alerts)
         if not args.no_alerts:
             run_alerts("ext", payload)
         print(f"Poza sesją ({payload['session_pl']}) zapisane do Firebase ({payload['count']} spółek, {payload['with_premarket']} z ruchem poza sesją).")
@@ -3327,7 +3440,7 @@ def run_scan_once(args, out_dir, today):
     if args.firebase:
         fb_upload(LAST_PAYLOAD["obj"])
         fb_upload_extras()
-        buzz_safe(LAST_PAYLOAD.get("scan_mode", "full"))
+        buzz_safe(LAST_PAYLOAD.get("scan_mode", "full"), alerts=not args.no_alerts)
         print(f"Wyniki zapisane do Firebase ({len(recs)} spółek).")
         if not args.no_alerts:
             run_alerts(LAST_PAYLOAD.get("scan_mode", "full"), LAST_PAYLOAD["obj"])
