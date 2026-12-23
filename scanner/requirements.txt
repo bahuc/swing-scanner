@@ -1,7 +1,0 @@
-yfinance
-pandas
-numpy
-requests
-pytrends
-google-auth
-tzdata
