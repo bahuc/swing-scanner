@@ -302,7 +302,12 @@ srv.listen(0, '127.0.0.1', async () => {
     await page.waitForFunction(() => Object.keys(LQ).length > 0, null, {timeout: 8000}).catch(() => {});
     out.lq = await page.evaluate(async () => {          // giełda zamknięta: wyniki i ceny na żywo z tą samą godziną
       const r = {load: Object.keys(LQ).length > 0 && DATA.live_ts === lqTs}; LQ = {}; lqTs = 0; await remotePoll(false); r.same = Object.keys(LQ).length > 0;
-      const t = Object.keys(LQ)[0], e = {t, p: LQ[t].p / 1.1, ts: LQ[t].ts - 60}; r.sig = +sgNow(e).r.toFixed(3); r.none = [sgNow({t: '???', p: 5, ts: 1}).none, sgNow(e).none]; return r; });
+      const t = Object.keys(LQ)[0], e = {t, p: LQ[t].p / 1.1, ts: LQ[t].ts - 60}; r.sig = +sgNow(e).r.toFixed(3); r.none = [sgNow({t: '???', p: 5, ts: 1}).none, sgNow(e).none];
+      const c = sgNow({t: '???', p: 5, ts: 1, day: 0, c0: 5.5}); r.close = [+c.r.toFixed(3), c.none];
+      const f0 = window.fetch, was = [LQ, lqTs, DATA.live_ts, DATA.results[0].live]; LQ = {}; lqTs = 0; delete DATA.live_ts; DATA.results[0].live = null;          // po pełnym skanie: meta bez live_ts
+      window.fetch = async (u, o) => { const x = await f0(u, o); if(!String(u).includes('swing/meta')) return x; const m = await x.json(); delete m.live_ts; return {json: async () => m}; };
+      await remotePoll(false); r.full = [Object.keys(LQ).length > 0, DATA.results[0].live]; window.fetch = f0; [LQ, lqTs, DATA.live_ts, DATA.results[0].live] = was;
+      return r; });
     out.tth = await page.evaluate(() => {
       const was = [LQ, DATA.last_bar, ST], now = Date.now() / 1000; ST = {watch: {}, trades: {}, cfg: {}}; DATA.last_bar = etDay(now - 86400 * 2);
       const f = (tt, q) => { LQ = {QQQ: q}; const x = tthNow({t: 'QQQ', p: 90, tt}); return [x.st, x.r == null ? null : +x.r.toFixed(3), x.R == null ? null : +x.R.toFixed(2), x.usd == null ? null : Math.round(x.usd), tthState(tt, x)[1]]; }, q = (p, hi) => ({p, hi: hi || p, ts: now});
