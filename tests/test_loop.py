@@ -93,3 +93,8 @@ def test_blad_przebiegu_nie_konczy_petli_w_sesji(loop, sc, monkeypatch, clock, t
     monkeypatch.setattr(sc, "run_scan_once", boom)
     sc.run_loop(argparse.Namespace(loop_minutes=30, mode="auto"), tmp_path)
     assert len(calls) > 1 and (tmp_path / ".continue").exists()
+
+
+def test_pelny_skan_po_skroconej_sesji(loop, db):
+    db.put("swing/meta", {"last_bar": "2026-12-23"})
+    assert loop(2026, 12, 24, 13, 20, 0)[0] == [("full", "13:20")]

@@ -76,10 +76,20 @@ def now_eastern():
         return dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=5)
 
 
+# Dni ze skróconą sesją (koniec o 13:00 ET, after-hours do 17:00)
+US_EARLY_CLOSE = {"2026-11-27", "2026-12-24", "2027-11-26"}
+
+
+def session_close(d, plus_min=0):
+    """Godzina końca sesji głównej w dniu d (16:00, a w dni skrócone 13:00), opcjonalnie + minuty."""
+    h = 13 if d.isoformat() in US_EARLY_CLOSE else 16
+    return dt.time(h + plus_min // 60, plus_min % 60)
+
+
 def session_in_progress():
     """True, gdy trwa sesja USA (dzisiejsza świeca dzienna jest jeszcze niepełna)."""
     n = now_eastern()
-    return n.weekday() < 5 and dt.time(9, 30) <= n.time() < dt.time(16, 10)
+    return n.weekday() < 5 and dt.time(9, 30) <= n.time() < session_close(n.date(), 10)
 
 
 # --------------------------------------------------------------------------- #
@@ -1066,9 +1076,10 @@ def us_session(n=None):
         return "night"
     if t < dt.time(9, 30):
         return "pre"
-    if t < dt.time(16, 0):
+    end = session_close(n.date())
+    if t < end:
         return "regular"
-    if t < dt.time(20, 0):
+    if t < dt.time(end.hour + 4, 0):
         return "after"
     if t < dt.time(21, 0):
         return "closed"
@@ -1212,6 +1223,7 @@ def live_quotes(tickers, chunk=80):
                 df = df.copy()
                 df.index = idx.tz_convert("America/New_York")
                 reg = df.between_time("09:30", "15:59")
+                reg = reg[[ts.time() < session_close(ts.date()) for ts in reg.index]]    # dni skrócone
                 cur = reg[reg.index.date == today]
                 old = reg[reg.index.date < today]
                 if cur.empty or old.empty:
@@ -1233,7 +1245,7 @@ def apply_live(recs, quotes):
     """Dopisuje do rekordów dane z bieżącej sesji i 'Mój filtr' liczony na żywo."""
     now = now_eastern()
     mins = (now - now.replace(hour=9, minute=30, second=0, microsecond=0)).total_seconds() / 60
-    frac = vol_frac(mins)
+    frac = vol_frac(mins * 6.5 / (session_close(now.date()).hour - 9.5))     # sesja skrócona = krzywa ściśnięta
     f = MY_FILTER
     for r in recs:
         q = quotes.get(r["ticker"])
@@ -2471,7 +2483,7 @@ def fb_upload_premarket(payload):
 
 def market_hours_now():
     n = now_eastern()
-    return n.weekday() < 5 and dt.time(9, 30) <= n.time() <= dt.time(16, 45)
+    return n.weekday() < 5 and dt.time(9, 30) <= n.time() <= session_close(n.date(), 45)
 
 
 # --------------------------------------------------------------------------- #
@@ -2520,8 +2532,8 @@ def auto_loop(args, out_dir):
             continue
         last = STATE.get("finished") or 0
         age_min = (time.time() - last) / 60
-        in_window = dt.time(9, 30) <= n.time() <= dt.time(16, 45)
-        close_dt = n.replace(hour=16, minute=10, second=0, microsecond=0)
+        in_window = dt.time(9, 30) <= n.time() <= session_close(n.date(), 45)
+        close_dt = n.replace(hour=session_close(n.date()).hour, minute=10, second=0, microsecond=0)
         after_close_due = n >= close_dt and last < close_dt.timestamp()
         if (in_window and age_min >= args.interval) or after_close_due:
             start_scan(args, out_dir)
@@ -2617,7 +2629,7 @@ def run_loop(args, out_dir):
         try:
             d_et = now.date().isoformat()
             need_full = False
-            if sess in ("after", "night") and now.time() >= dt.time(16, 15) and now.weekday() < 5:
+            if sess in ("after", "night") and now.time() >= session_close(now.date(), 15) and now.weekday() < 5:
                 meta = fb_get("swing/meta") or {}
                 need_full = meta.get("last_bar") != d_et and fb_get("swing/full_try") != d_et
             if need_full and left >= 40 and not full_tried:

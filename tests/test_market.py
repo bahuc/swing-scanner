@@ -12,6 +12,8 @@ from conftest import ET, bars, daily
     ((2026, 12, 23, 9, 30), "regular"), ((2026, 12, 23, 15, 59), "regular"), ((2026, 12, 23, 16, 0), "after"),
     ((2026, 12, 23, 20, 0), "closed"), ((2026, 12, 23, 21, 0), "night"),
     ((2026, 12, 24, 21, 0), "closed"), ((2026, 12, 25, 11, 0), "closed"),        # Boże Narodzenie
+    ((2026, 12, 24, 12, 59), "regular"), ((2026, 12, 24, 13, 0), "after"),       # Wigilia: sesja do 13:00
+    ((2026, 12, 24, 17, 0), "closed"),
     ((2026, 12, 18, 21, 30), "closed"), ((2026, 12, 19, 12, 0), "closed"),       # piątek wieczór, sobota
     ((2026, 12, 20, 20, 59), "closed"), ((2026, 12, 20, 21, 0), "night"),        # niedziela
 ])
@@ -85,3 +87,23 @@ def test_ceny_na_zywo_i_filtr_live(sc, clock, monkeypatch):
     assert rec["live"]["chg"] == pytest.approx(0.15)
     assert rec["live"]["rvol"] == pytest.approx(1e6 / (2e6 * 0.21), abs=0.01) and rec["mf_live"] == 1
     assert "live" not in gone and gone["mf_live"] is None
+
+
+def test_skrocona_sesja_wolumen_i_poprzednie_zamkniecie(sc, clock, monkeypatch):
+    rows = [("2026-12-23 15:55", 100, 1), ("2026-12-24 12:55", 105, 900_000), ("2026-12-24 14:00", 150, 7)]
+    monkeypatch.setattr(sc, "yf_download_intraday", lambda part: pd.concat({"AAA": bars(rows)}, axis=1))
+    clock.set(2026, 12, 24, 13, 0)
+    q = sc.live_quotes(["AAA"])                                   # transakcje po 13:00 to już after-hours
+    assert (q["AAA"]["p"], q["AAA"]["vol"]) == (105, 900_000)
+    rec = {"ticker": "AAA", "exch": "NYSE", "avg_vol": 900_000, "avg_dollar_vol": 9e7}
+    assert sc.apply_live([rec], q)[0]["live"]["rvol"] == 1.0      # koniec sesji = cały dzień wolumenu
+    rows.append(("2026-12-28 09:30", 110, 5))
+    clock.set(2026, 12, 28, 9, 40)
+    assert sc.live_quotes(["AAA"])["AAA"]["prev"] == 105
+
+
+def test_swieca_dzienna_kompletna_po_skroconej_sesji(sc, clock):
+    clock.set(2026, 12, 24, 13, 5)
+    assert sc.session_in_progress()
+    clock.set(2026, 12, 24, 13, 10)
+    assert not sc.session_in_progress()
