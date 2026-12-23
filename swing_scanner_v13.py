@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v15.9"
+VERSION = "v16"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -1969,7 +1969,7 @@ TRACK_DAYS = 183                   # jak długo śledzić spółkę od ostatnieg
 TRACK_H = (1, 3, 5, 10, 20)
 TRACK_GROUPS = [("all", "Wszystkie śledzone"), ("top", "Wysoki score (top listy)"), ("mf", "Mój filtr"),
                 ("s2", "Żółw: wybicie 55 dni"), ("s1", "Żółw: wybicie 20 dni"), ("near", "Żółw: blisko wybicia"),
-                ("dip", "Najlepszy czas (korekta w sile)"), ("ok", "Dobry czas"),
+                ("best", "Najlepszy czas (60+ pkt i zasady Żółwi)"), ("ok", "Dobry czas"), ("dip", "Korekta silnej spółki"),
                 ("far", "Za późno: uciekła od wybicia"), ("late", "Za późno: po dużym skoku"),
                 ("social", "Silne social"), ("watch", "★ obserwowane")]
 
@@ -1987,6 +1987,8 @@ def record_tags(r, top_set):
         tags.append("social")
     if r.get("moment") in ("dip", "ok", "far", "late"):
         tags.append(r["moment"])
+        if is_best(r, r["moment"], r.get("moment_why")):
+            tags.append("best")
     if r.get("watch"):
         tags.append("watch")
     return tags
@@ -2368,7 +2370,11 @@ SIG_DAYS, SIG_KEEP = 10, 200
 def signals():
     if SIGS["rows"] is None:
         d = fb_get("swing/signals") if FB["url"] else None
-        SIGS["rows"] = {k: v for k, v in d.items() if isinstance(v, dict) and v.get("t")} if isinstance(d, dict) else {}
+        rows = {k: v for k, v in d.items() if isinstance(v, dict) and v.get("t")} if isinstance(d, dict) else {}
+        bad = [k for k, v in rows.items() if v.get("k") == "dip"]      # „korekta” nie jest już sygnałem: 23.12 wysłała spółki bez warunków
+        if bad and fb_put("swing/signals", {k: None for k in bad}, critical=False, merge=True):
+            print(f"Sygnały: usunięto {len(bad)} wysłanych bez spełnienia warunków ({', '.join(rows[k]['t'] for k in bad)})")
+        SIGS["rows"] = {k: v for k, v in rows.items() if k not in bad}
     return SIGS["rows"]
 
 
@@ -2376,13 +2382,24 @@ def signals_active():
     return {e["t"] for e in signals().values() if not e.get("end")}
 
 
+TOP_SCORE = 60
+
+
+def is_best(r, k, why):
+    """„Najlepszy czas”: co najmniej 60 pkt i komplet zasad Żółwi, tak samo jak isBest() na stronie.
+    „ok” po wybiciu znaczy już: cena nad szczytem z 20 albo 55 dni, nie dalej niż 0,5N, S1 nie po zyskownym wybiciu, bez wyników w 7 dni."""
+    return k == "ok" and (why or "").startswith("wybicie") and (r.get("score") or 0) >= TOP_SCORE and "ryzyko pump" not in (r.get("flags") or [])
+
+
+def alert_moment(r):
+    """Moment wejścia na żywo; „ok” z kompletem warunków staje się „best”."""
+    k, why = live_moment(r)
+    return ("best" if is_best(r, k, why) else k), why
+
+
 def alert_ok(r, k):
-    """Moment wejścia wart alertu: co najmniej ALERT_OK_SCORE punktów, a przy korekcie („najlepszy czas”) też Mój filtr albo wybicie Żółwi.
-    (dobry czas ma filtr albo wybicie już w definicji). ★ sprawdza moment_alerts."""
-    if (r.get("score") or 0) < ALERT_OK_SCORE:
-        return False
-    mf = r["mf_live"] if r.get("mf_live") is not None else r.get("mf")
-    return k == "ok" or (k == "dip" and bool(mf or (r.get("turtle") or {}).get("st") in ("s1", "s2")))
+    """Moment wart alertu: „dobry” albo „najlepszy czas” i co najmniej ALERT_OK_SCORE punktów. ★ sprawdza moment_alerts."""
+    return k in ("ok", "best") and (r.get("score") or 0) >= ALERT_OK_SCORE
 
 
 def signal_kind(key, r, min_score):
@@ -2407,7 +2424,7 @@ def signals_add(keys, results, min_score=70, approx=None):
         t = key.split(":")[-1]
         r = recs.get(t)
         k = signal_kind(key, r, min_score) if r else None
-        if r and not k and approx and key.startswith("moment:") and t not in private:
+        if r and not k and approx and key.startswith(("moment:ok:", "moment:best:")) and t not in private:
             k = key.split(":")[1]                          # score mógł spaść od wysłania; ★ i pozycji nie ujawniamy
         p = r and (r.get("pm_price") or (r.get("live") or {}).get("p") or r.get("price"))
         if not k or not p or any(e["t"] == t and e["k"] == k and not e.get("end") for e in signals().values()):
@@ -2861,18 +2878,18 @@ def plan_text(price, n):
 def moment_alerts(res, watch):
     out = []
     for r in sorted(res, key=lambda r: -(r.get("score") or 0)):
-        k, why = live_moment(r)
-        if k not in ("dip", "ok") or not (alert_ok(r, k) or r["ticker"] in watch):
+        k, why = alert_moment(r)
+        if k not in ("best", "ok") or not (alert_ok(r, k) or r["ticker"] in watch):
             continue
-        les = lessons_for(k, why, r.get("lf"))
+        les = lessons_for("ok", why, r.get("lf"))
         if k == "ok" and les and all(x[0] < 0 for x in les) and r["ticker"] not in watch:
             continue                                   # w badaniu takie wejścia wypadały gorzej od rynku
         p = (r.get("live") or {}).get("p") or r["price"]
         n = (r.get("turtle") or {}).get("n") or r.get("atr") or 0
         hist = "".join(f"\n   {'✔ historia na plus' if g > 0 else '✖ historia na minus'}: {txt}" for g, txt in les)
-        out.append((f"moment:{k}:{r['ticker']}", f"{'⭐' if k == 'dip' else '✅'} {r['ticker']}: {'najlepszy' if k == 'dip' else 'dobry'} czas\n"
+        out.append((f"moment:{k}:{r['ticker']}", f"{'⭐' if k == 'best' else '✅'} {r['ticker']}: {f'NAJLEPSZY CZAS, {TOP_SCORE}+ pkt i komplet zasad Żółwi' if k == 'best' else 'dobry czas'}\n"
                                                  f"{plan_text(p, n)}\n   {why}{hist}"))
-    return sorted(out, key=lambda x: not x[0].startswith("moment:dip"))
+    return sorted(out, key=lambda x: not x[0].startswith("moment:best"))
 
 
 def buzz_alerts(rows):
@@ -2994,7 +3011,7 @@ def run_alerts(kind, payload):
     lines, more, keys = [], 0, []
     for key, text in build_alerts(kind, payload, PREV.get("latest"), min_score, pm_gap, watch_tickers(), opens):
         slow = key.startswith(("moment:", "buzz:"))
-        if key in sent or key in seen:
+        if key in sent or key in seen or key.replace("moment:ok:", "moment:best:") in seen:      # po „najlepszym” nie piszemy już „dobry”
             continue
         if slow:
             seen[key] = today_et
@@ -3670,6 +3687,7 @@ def run_loop(args, out_dir):
     fb_init()
     if not getattr(args, "no_alerts", False):
         tg_connect()
+    signals()                                   # przy starcie sprząta też sygnały wysłane bez spełnienia warunków
     last_quick = 0.0
     full_tried = False
     while True:

@@ -127,7 +127,7 @@ srv.listen(0, '127.0.0.1', async () => {
       setTab('scan'); ['onlyMF', 'onlyWatch', 'onlyRS'].forEach(i => { $('#' + i).checked = false; });
       const r = {def: 40}, was = $('#minScore').value; setMinScore(40); render();
       const rows = filtered(), hid = DATA.results.filter(x => !rows.includes(x));
-      r.ok = hid.length > 0 && hid.every(x => x.score < 40 && !isMine(x.ticker) && x.moment !== 'dip') && rows.some(x => x.score < 40);
+      r.ok = hid.length > 0 && hid.every(x => x.score < 40 && !isMine(x.ticker)) && rows.some(x => x.score < 40);
       $('#q').value = hid[0].ticker; r.search = filtered().some(x => x === hid[0]); $('#q').value = '';
       $('#lowBtn').click(); r.all = filtered().length === DATA.results.length; r.saved = localStorage.getItem('swing_min');
       $('#lowBtn').click(); r.back = filtered().length === rows.length; 
@@ -229,11 +229,11 @@ srv.listen(0, '127.0.0.1', async () => {
     });
     await page.evaluate(() => { setTab('scan'); openDetail(DATA.results.find(isGood).ticker); document.querySelector('#detail .plan').scrollIntoView(); });
     await page.screenshot({path: path.join(shots, 'plan.png')});
-    await page.evaluate(() => { closeDetail(); setTab('tt'); const x = document.querySelector('#tArea tr[data-tt]'); if(x) x.click(); $('#ttAcc').closest('.box').scrollIntoView(); });
+    await page.evaluate(() => { closeDetail(); setTab('tt'); $('#ttAcc').closest('.box').scrollIntoView(); });
     await page.waitForTimeout(700);
     await page.evaluate(() => $('#ttAcc').closest('.box').scrollIntoView());
     await page.screenshot({path: path.join(shots, 'tt.png')});
-    await page.evaluate(() => $('#ttDet').scrollIntoView());
+    await page.evaluate(() => { document.querySelector('#tArea tr[data-tt]').click(); });
     await page.screenshot({path: path.join(shots, 'tt_det.png')});
     await page.evaluate(() => closeDetail());
     // moment wejścia: filtr, opis na karcie, „za późno” liczone na żywo
@@ -241,7 +241,7 @@ srv.listen(0, '127.0.0.1', async () => {
       const d = DATA.results.find(r => r.moment === 'dip'), was = d.live, L = d.spark_close, k = L.length, now = Date.now() / 1000, r = {};
       setTab('scan'); $('#fMoment').value = 'dip'; render();
       const seen = [...document.querySelectorAll('#tableArea tbody tr')];
-      r.only = seen.length > 0 && seen.every(x => x.textContent.includes('najlepszy czas'));
+      r.only = seen.length > 0 && seen.every(x => x.textContent.includes('korekta silnej spółki'));
       $('#fMoment').value = 'good'; r.good = filtered().length >= seen.length && filtered().every(isGood); $('#fMoment').value = ''; render();
       const ed = d.earnings_date, tu = d.turtle; d.earnings_date = null; d.turtle = null;
       const live = p => { d.live = {p, prev: L[k - 1], ts: now, chg: 0, hi: p, lo: p}; return moment(d).k; };
@@ -250,9 +250,12 @@ srv.listen(0, '127.0.0.1', async () => {
       const z = (p, o = {}) => moment({ticker: 'ZZZ', atr: 2, price: 99, sma50_dist: .05, spark_close: [97, 97, 98, 98, 98, 99, 99, 99], moment: null, mf_live: 0,
         turtle: {st: 'none', hi20: 100, hi55: 100, prior20: 100, s1_last: 'loss'}, live: {p, hi: Math.max(p, o.hi || 0), lo: 98, prev: 99, ts: now, rvol: 2}, ...o.r}).k;
       r.zone = [z(100.8), z(101.5), z(102.5), z(100.8, {r: {earnings_date: todayET()}}), z(99.4), z(98, {r: {mf_live: 1}}), z(98)];
-      const was2 = BT; BT = {track: {groups: [{key: 'dip', h10: {n: 40, exc: .01}}, {key: 'ok', h10: {n: 5, exc: .01}}, {key: 'far', h10: {n: 40, exc: 0}}, {key: 'late', h10: {n: 40, exc: .02}}]}};
+      const was2 = BT; BT = {track: {groups: [{key: 'best', h10: {n: 3, exc: .01}}, {key: 'dip', h10: {n: 40, exc: .01}}, {key: 'ok', h10: {n: 5, exc: .01}}, {key: 'far', h10: {n: 40, exc: 0}}, {key: 'late', h10: {n: 40, exc: .02}}]}};
       const box = document.createElement('div'); box.innerHTML = verdictBox(); r.verdict = [...box.querySelectorAll('tbody tr')].map(x => x.lastElementChild.textContent); BT = was2;
-      openDetail(d.ticker); r.text = $('#detail').textContent.includes('jedyny układ'); closeDetail();
+      openDetail(d.ticker); r.text = $('#detail').textContent.includes('bot o niej nie pisze'); closeDetail();
+      const T = o => moment({ticker: 'ZZZ', atr: 2, price: 99, score: 60, flags: [], sma50_dist: .05, spark_close: [97, 97, 98, 98, 98, 99, 99, 99], moment: null, turtle: {st: 'none', hi20: 100, hi55: 100, prior20: 100, s1_last: 'loss'}, live: {p: 100.5, vol: 1, hi: 100.6, lo: 98, prev: 99, ts: now, rvol: 2}, ...o}).k;
+      r.best = [T({}), T({score: 59}), T({flags: ['ryzyko pump']}), T({live: {p: 101.5, hi: 101.6, lo: 98, prev: 99, ts: now, vol: 1}}), T({turtle: {st: 's1', hi20: 100, hi55: 110, prior20: 100, s1_last: 'win'}}), T({earnings_date: todayET()})];
+      const g0 = DATA.results.find(x => moment(x).k === 'ok'); openDetail(g0.ticker); r.list = document.querySelectorAll('#detail .best > div').length; closeDetail();
       setTab('bt'); r.study = $('#btArea').textContent.includes('Badanie momentu wejścia'); setTab('mf'); return r;
     });
     await page.evaluate(() => { setTab('scan'); render(); $('#lowBtn').scrollIntoView(); });
@@ -315,10 +318,13 @@ srv.listen(0, '127.0.0.1', async () => {
       DATA.last_bar = etDay(now); r.same = f({st: 'pending', entry_lvl: 100, now: 95, sys: 'S1'}, q(98, 101))[0]; [LQ, DATA.last_bar, ST] = was;
       renderTurtle(); const c = [...document.querySelectorAll('tr[data-tth]')].map(x => x.cells[1].querySelector('b')).filter(Boolean); r.col = c.length > 0 && c.every(b => b.className === (b.textContent.startsWith('-') ? 'neg' : 'pos') || /^[+-]0\.0%/.test(b.textContent));
       r.arr = [arrP({fill: 42.44, p: 40.83}), arrP({fill: 40, p: 41}), arrP({p: 41}), arrP({fill: 41, p: 41})].map(h => (h.match(/pos|neg/) || [''])[0] + h.replace(/<[^>]+>/g, ''));
-      document.querySelector('tr[data-tth]').click(); r.det = !!$('#tthDet .box'); return r;
+      document.querySelector('tr[data-tth]').click(); const D = $('#detail'), on = DATA.results.find(x => x.turtle);
+      r.det = D.classList.contains('open') && !!D.querySelector('.box'); closeDetail(); ttView = 'now'; renderTurtle();
+      const tr = document.querySelector('tr[data-tt]'); tr.click();
+      r.full = [D.classList.contains('open'), D.querySelector('h2').textContent.startsWith(tr.dataset.tt), ['Dokładki', 'Filary scoringu', 'Metryki', 'Kalkulator wielkości pozycji', 'Moment wejścia'].every(x => D.textContent.includes(x))]; r.shot = tr.dataset.tt; return r;
     });
     await page.waitForTimeout(900);
-    await page.evaluate(() => window.scrollTo(0, 0)); await page.screenshot({path: path.join(shots, 'tth.png')});
+    await page.evaluate(() => window.scrollTo(0, 0)); await page.screenshot({path: path.join(shots, 'tth.png')}); delete out.tth.shot; await page.evaluate(() => { closeDetail(); ttView = 'hist'; });
     await page.evaluate(() => { TTH.sel = null; renderTurtle(); document.querySelector('[data-s=tthist]').scrollIntoView(); }); await page.screenshot({path: path.join(shots, 'tth_tab.png')});
     out.ttp = await page.evaluate(() => {
       const was = DATA.last_bar, now = Date.now() / 1000, T = (st, live) => ({ticker: 'QQQ', price: 104, live, turtle: {st, n: 4, hi20: 106, hi55: 106, prior20: 101, prior55: 101, lo10: 90, lo20: 88}}), f = r => { const P = ttPlan(r, 'S1'), F = ttFrom(r); return [P.lvl, P.entry, P.broke, F && F.l]; };

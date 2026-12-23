@@ -1,6 +1,7 @@
 """Zapis do bazy, synchronizacja, alerty Telegram i spójność plików w repo."""
 import types
 import sys
+import time
 import argparse
 import json
 import re
@@ -211,7 +212,7 @@ def test_glosno_co_bylo_potem(sc):
     assert st["early"]["h5"]["med"] == 0.1 and st["early"]["h10"]["exc"] == pytest.approx(0.1) and st["pump"] == {"n": 0}
 
 
-GOOD = dict(REC, score=60.0, atr=1.0, moment="ok", moment_why="wybicie", sma50_dist=0.1, mf=0, spark_close=[18, 18.5, 19, 19, 19.5, 20],
+GOOD = dict(REC, score=55.0, atr=1.0, moment="ok", moment_why="wybicie", sma50_dist=0.1, mf=0, spark_close=[18, 18.5, 19, 19, 19.5, 20],
             turtle={"st": "s1", "s1_last": "loss", "hi20": 20.1, "hi55": 25, "prior20": 19.8, "n": 1.0})
 
 
@@ -220,7 +221,7 @@ def test_alert_dobry_czas_ze_stopem(sc, clock):
     f = lambda **ch: sc.moment_alerts([dict(GOOD, **ch)], set())
     key, text = f()[0]
     assert key == "moment:ok:AAA" and "🟢 Wejście: 20.00 $\n   🔴 Jak się nie uda, wyjdź po: 18.00 $ (−10.0%)\n   Masz 1000 $: kup 10 szt. za 200 $, strata na stopie ok. 20 $\n   Przy kupnie za całe 1000 $: strata ok. 100 $\n" in text
-    assert f(moment="dip")[0][0] == "moment:dip:AAA" and f(score=49.0) == [] and f(moment="far") == []
+    assert f(moment="dip") == [] and f(score=49.0) == [] and f(moment="far") == []
     live = lambda p, **k: {"p": p, "prev": 20, "hi": p, "ts": clock.t, **k}
     assert "Wejście: 20.40 $" in f(live=live(20.4))[0][1]                                       # wybicie na żywo, cena blisko
     assert f(live=live(21.5)) == [] and f(live=live(26.0)) == []                         # uciekła / za późno
@@ -420,15 +421,28 @@ def test_dluga_wiadomosc_idzie_w_czesciach(sc, monkeypatch):
     assert "\n\n".join(got).split("\n\n") == parts
 
 
-def test_najlepszy_czas_tylko_gdy_spelnia_warunki(sc, clock):   # 23.12: AGL, CROX, CALY, PLSE, FOSL z wynikiem 16-22 pkt
-    clock.set(2026, 12, 23, 16, 43)
-    none = dict(GOOD["turtle"], st="none")
-    f = lambda watch=(), **ch: [k for k, _ in sc.moment_alerts([dict(GOOD, moment="dip", **ch)], set(watch))]
-    assert f(score=16.0, turtle=none) == [] and f(score=80.0, turtle=none) == [] and f(score=49.0) == []
-    assert f(score=60.0, turtle=none, mf=1) == f(score=60.0) == ["moment:dip:AAA"]
-    assert f({"AAA"}, score=16.0, turtle=none) == ["moment:dip:AAA"]                 # ★ dostaje zawsze…
-    assert sc.signal_kind("moment:dip:AAA", {"score": 16, "turtle": none}, 70) is None     # …ale do publicznych Sygnałów nie trafia
-    assert sc.signal_kind("moment:dip:AAA", {"score": 60, "mf": 1}, 70) == "dip"
+def test_najlepszy_czas_wymaga_wszystkich_warunkow(sc):
+    """23.12 bot wysłał AGL, CROX, CALY, PLSE i FOSL (16–22 pkt) jako „najlepszy czas”, choć nie spełniały niczego."""
+    top = dict(GOOD, score=60.0, flags=[], moment="ok", moment_why="wybicie, a cena jest tylko 0,2 ATR nad poziomem 10")
+    f = lambda watch=(), **ch: sc.moment_alerts([dict(top, **ch)], set(watch))
+    (key, text), = f()
+    assert key == "moment:best:AAA" and text.startswith("⭐ AAA: NAJLEPSZY CZAS, 60+ pkt i komplet zasad Żółwi\n")
+    for ch in (dict(score=59.9), dict(flags=["ryzyko pump"]), dict(mf=1, moment_why="spełnia Mój filtr, jest nad średnią z 50 dni i nie uciekła")):
+        assert [k for k, _ in f(**ch)] == ["moment:ok:AAA"], ch                       # brak choć jednego warunku = zwykły „dobry czas”
+    assert f(moment="earn") == [] and f({"AAA"}, moment="earn") == []
+    win = dict(GOOD["turtle"], s1_last="win")                                          # na żywo: S1 po zysku i cena ponad 0,5N nad poziomem odpadają
+    live = lambda p: {"p": p, "prev": 20, "hi": p, "ts": time.time()}
+    assert [k for k, _ in f(live=live(20.4))] == ["moment:best:AAA"] and f(live=live(20.4), turtle=win) == [] and f(live=live(20.9)) == []
+    assert f(score=16.0) == [] and f({"AAA"}, moment="dip", score=95.0) == []          # korekta nie wysyła już niczego
+    assert [k for k, _ in f({"AAA"}, score=16.0)] == ["moment:ok:AAA"]                 # ★ dostaje „dobry czas” zawsze…
+    assert sc.signal_kind("moment:ok:AAA", dict(top, score=16.0), 70) is None          # …ale do publicznych Sygnałów nie trafia
+    assert sc.signal_kind("moment:best:AAA", top, 70) == "best" and "best" in sc.record_tags(dict(top), set())
+
+
+def test_falszywe_sygnaly_znikaja_z_bazy(sc, db):
+    row = lambda t, k: {"t": t, "k": k, "d": "2026-12-23", "ts": 1.0, "p": 5.0, "s": 20}
+    db.put("swing/signals", {f"2026-12-23_{t}_{k}": row(t, k) for t, k in (("AGL", "dip"), ("CROX", "dip"), ("NUAI", "buzz"), ("ANET", "ok"))})
+    assert sorted(sc.signals()) == ["2026-12-23_ANET_ok", "2026-12-23_NUAI_buzz"] == sorted(db.get("swing/signals"))
 
 
 def test_chwilowy_brak_ceny_nie_usuwa_spolki_z_sygnalow(sc, db, clock, monkeypatch):   # 23.12: 202 zamiast 203 cen

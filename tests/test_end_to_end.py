@@ -134,13 +134,13 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert out["chart"] == {"daily": True, "ranges": [True] * 10, "labels": "1 min,5 min,1 godz.,1 dzień,1 tydz.,1 mies.,3 mies.,6 mies.,1 rok,5 lat", "pc": True, "hours": True, "line": True, "candles": True, "vol": True, "stop": True, "read": True, "back": True, "none": True, "saved": "5y"}
     assert out["sig"] == {"rows": True, "det": True, "chart": True, "live": "+10.0%", "stop": "spadła do stopu", "filter": True}
     assert out["les"] == {"card": True, "box": True, "empty": True, "n": "80", "win": "50%", "verdict": {"duży": "na razie pomaga", "mały": "za mało danych (3 z 30)"}, "names": True}
-    assert out["moment"] == {"only": True, "good": True, "live": ["dip", "", "late"], "text": True, "study": True,
-                             "zone": ["ok", "", "far", "earn", "wait", "ok", ""], "verdict": ["na razie się sprawdza", "za mało danych (5 z 30)", "bez różnicy", "na razie się nie sprawdza"]}
+    assert out["moment"] == {"only": True, "good": True, "live": ["dip", "", "late"], "text": True, "study": True, "best": ["best", "ok", "ok", "", "", "earn"], "list": 6,
+                             "zone": ["ok", "", "far", "earn", "wait", "ok", ""], "verdict": ["za mało danych (3 z 30)", "za mało danych (5 z 30)", "na razie się sprawdza", "bez różnicy", "na razie się nie sprawdza"]}
     assert out["live"] == {"price": True, "scroll": 120, "form": "NVDA,12.5,S", "typing": True, "after": True, "detail": "true,3,150"}
     assert out["lq"] == {"load": True, "same": True, "sig": 0.1, "none": [True, False], "close": [0.1, False], "full": [True, None]}
     assert out["tth"] == {"live": ["open", 0.1, 1, 20, "otwarta"], "eve": ["open", 0.04, 0.4, 8, "otwarta"], "hit": ["open", -0.11, -1.1, -22, "spadła do stopu"],
                           "old": ["open", -0.038, -0.29, None, "otwarta"], "closed": ["exit", 0.2, 2, 40, "zamknięta z zyskiem"], "wait": ["pending", None, None, None, "czeka na wejście"],
-                          "today": ["open", -0.02, None, None, "wejście dziś"], "same": "pending", "col": True, "det": True,
+                          "today": ["open", -0.02, None, None, "wejście dziś"], "same": "pending", "col": True, "det": True, "full": [True, True, True],
                           "arr": ["neg▼ 40.83", "pos▲ 41.00", "41.00", "41.00"]}
     assert out["ttp"] == {"eve": [101, 104, True, 101], "eveLive": [101, 104, True, 101], "next": [106, 107, True, 106], "near": [106, 106.01, False, None]}
     assert out["brk"].startswith("Od wybicia") and out["brk"].endswith("|true")

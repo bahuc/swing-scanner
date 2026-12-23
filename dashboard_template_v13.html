@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v15.9</title>
+<title>Swing Scanner v16</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -184,7 +184,7 @@
 <body>
 <header>
   <div>
-    <h1>Swing Scanner<small>v15.9</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v16</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -218,7 +218,7 @@
     <label class="flt"><input type="checkbox" id="onlyMF"> <b>Mój filtr</b> (jak w Finviz)</label>
     <label class="flt"><input type="checkbox" id="onlyRS"> tylko silni (RS ≥ 70)</label>
     <label class="flt"><input type="checkbox" id="onlySocial"> tylko z danymi social</label>
-    <label class="flt">Moment wejścia <select id="fMoment"><option value="">wszystkie</option><option value="good">dobry i najlepszy czas</option><option value="dip">tylko najlepszy czas</option><option value="nolate">bez „za późno?”</option></select></label>
+    <label class="flt">Moment wejścia <select id="fMoment"><option value="">wszystkie</option><option value="good">dobry i najlepszy czas</option><option value="best">tylko najlepszy czas</option><option value="dip">korekta silnej spółki</option><option value="nolate">bez „za późno?”</option></select></label>
     <label class="flt"><input type="checkbox" id="hideEarn"> ukryj spółki z wynikami w 7 dni</label>
     <label class="flt"><input type="checkbox" id="hideFlag"> ukryj „ryzyko pump" i „rozciągnięte"</label>
     <label class="flt"><input type="checkbox" id="onlyWatch"> tylko ★ i moje pozycje</label>
@@ -585,7 +585,7 @@ const earnDays = r => { if(!r) return null; const n = r.earnings_date ? Math.rou
 const earnText = r => { const n = earnDays(r); return n == null ? '–' : n === 0 ? 'dziś' : n === 1 ? 'jutro' : n + ' d'; };
 const earnCell = r => { const n = earnDays(r); return `<td data-v="${n ?? ''}" class="${n != null && n <= 7 ? 'neg' : ''}">${n != null && n <= 7 ? '⚠ ' : ''}${earnText(r)}</td>`; };
 // Moment wejścia. Po sesji ocenę daje skaner; w trakcie sesji liczymy ją tu na żywo z tych samych progów (entry_moment w skanerze).
-function moment(r){
+function moment0(r){
   const s = r.spark_close || [], n = s.length, base = {k: r.moment || '', why: r.moment_why || ''};
   if(!(n > 5 && r.atr && liveOk(r) && r.live.prev && Math.abs(r.live.prev / s[n - 1] - 1) < .01)) return base;
   const p = r.live.p, a = r.atr, t = r.turtle, g = p / s[n - 5] - 1, rise = (p - s[n - 5]) / a, mf = isMF(r);
@@ -602,20 +602,30 @@ function moment(r){
   if(t && !lvl && t.hi20 - p <= .5 * a) return {k: 'wait', why: `blisko wybicia, poziom ${num(t.hi20)}`};
   return {k: '', why: ''};
 }
-const MOM = {dip: [5, 'green', '★ najlepszy czas'], ok: [4, 'green', 'dobry czas'], wait: [3, 'blue', 'czekaj na wybicie'], earn: [2, '', 'uwaga: wyniki'], far: [0, 'red', 'za późno?'], late: [0, 'red', 'za późno?']};
+// „najlepszy czas”: co najmniej 60 pkt i komplet zasad Żółwi (tak samo is_best w skanerze); „ok” po wybiciu pilnuje już reszty zasad
+const isBest = (r, m) => m.k === 'ok' && /^wybicie/.test(m.why) && r.score >= 60 && !arr(r.flags).includes('ryzyko pump');
+const moment = r => { const m = moment0(r); return isBest(r, m) ? {k: 'best', why: m.why} : m; };
+function bestChecks(r){          // ta sama zasada rozpisana na punkty do karty spółki
+  const t = r.turtle || {}, st = r.turtle ? ttStatus(r) : '', m = moment0(r), e = earnDays(r), brk = st === 's1' || st === 's2', ok = ['ok', 'earn'].includes(m.k) && /^wybicie/.test(m.why);
+  return [['co najmniej 60 pkt', r.score >= 60], ['Żółw: wybicie szczytu z 20 albo 55 dni', ok || brk], ['Żółw: poprzednie wybicie 20 dni nie skończyło się zyskiem (przy 55 dniach bez znaczenia)', ok || st === 's2' || (brk && t.s1_last !== 'win')],
+    ['Żółw: cena teraz nad poziomem wybicia, ale najwyżej o 0,5N', ok], ['brak wyników kwartalnych w ciągu 7 dni', m.k !== 'earn' && !(e != null && e <= 7)], ['bez ryzyka pump & dump', !arr(r.flags).includes('ryzyko pump')]];
+}
+const bestList = r => { const L = bestChecks(r), n = L.filter(x => x[1]).length; return `<div class="best" style="margin-top:8px"><b>Warunki „najlepszego czasu”: ${n} z ${L.length}</b>${L.map(([t, ok]) => `<div class="${ok ? 'pos' : 'neg'}">${ok ? '✔' : '✖'} ${esc(t)}</div>`).join('')}</div>`; };
+const MOM = {best: [6, 'green', '⭐ najlepszy czas'], dip: [3.5, 'blue', 'korekta silnej spółki'], ok: [4, 'green', 'dobry czas'], wait: [3, 'blue', 'czekaj na wybicie'], earn: [2, '', 'uwaga: wyniki'], far: [0, 'red', 'za późno?'], late: [0, 'red', 'za późno?']};
 const momentRank = r => (MOM[moment(r).k] || [1])[0];
-const isGood = r => ['dip', 'ok'].includes(moment(r).k), isLate = r => ['far', 'late'].includes(moment(r).k);
+const isGood = r => ['best', 'ok'].includes(moment(r).k), isLate = r => ['far', 'late'].includes(moment(r).k);
 const momentChip = r => { const m = MOM[moment(r).k]; return m ? `<span class="flag ${m[1]}">${m[2]}</span>` : ''; };
 const momentCell = r => `<td data-v="${momentRank(r)}">${momentChip(r) || '<span class="mut">–</span>'}</td>`;
 function momentSec(r){
   const m = moment(r), e = earnDays(r);
-  const t = {dip: 'Silna spółka po krótkim spadku. To jedyny układ, który w badaniu 5 lat notowań był lepszy od rynku: średnio o 0,6% po 10 sesjach. Przewaga jest mała, lepiej od rynku wypadła ok. połowa przypadków.',
+  const t = {best: 'Ma co najmniej 60 pkt i spełnia komplet zasad wejścia Żółwi. W badaniu 5 lat notowań samo takie wybicie (bez punktów, których wstecz nie da się policzyć) dawało po 10 sesjach wynik podobny do rynku. Żółwie zarabiały na nielicznych dużych trendach, dlatego stop i wyjście są ważniejsze niż samo wejście.',
+    dip: 'Silna spółka po krótkim spadku. Nie spełnia zasad wybicia Żółwi, więc bot o niej nie pisze. W badaniu taki układ był po 10 sesjach średnio o 0,6% lepszy od rynku, ale to mała przewaga.',
     ok: 'Jeszcze nie jest za późno. W badaniu kupno w takim momencie dawało po 10 sesjach wynik podobny do rynku, a kupno po ucieczce ceny wyraźnie gorszy. To nie znaczy, że kurs wzrośnie.',
     wait: 'Wybicia jeszcze nie było. Dobry czas może się pojawić, gdy cena przekroczy ten poziom.',
     earn: 'Układ jest w porządku, ale zaraz są wyniki kwartalne, więc skaner nie oznacza go jako dobry czas.',
     far: 'Cena uciekła. W badaniu kupno w takim momencie dawało po 10 sesjach wynik średnio o 0,2–0,7% gorszy od rynku.',
     late: 'Po dużym skoku. W badaniu kupno w takim momencie dawało po 10 sesjach wynik średnio o 1–3% gorszy od rynku.'}[m.k];
-  return `<div class="sec"><h3>Moment wejścia</h3><div>${t ? `${momentChip(r)} ${esc(m.why)}.<div class="note" style="margin-top:6px">${t}</div>` : 'Nic szczególnego: ani dobry układ, ani pogoń za ceną.'}</div>${planFor(r) ? planBox(planFor(r)) : ''}${lesSec(r)}${e != null && e <= 7 ? `<div class="neg" style="margin-top:6px">⚠ Wyniki kwartalne ${e > 1 ? 'za ' : ''}${earnText(r)}. Kurs może otworzyć się z dużą luką, a stop przed nią nie chroni.</div>` : ''}</div>`;
+  return `<div class="sec"><h3>Moment wejścia</h3><div>${t ? `${momentChip(r)} ${esc(m.why)}.<div class="note" style="margin-top:6px">${t}</div>` : 'Nic szczególnego: ani dobry układ, ani pogoń za ceną.'}</div>${['best', 'ok', 'earn', 'wait'].includes(m.k) ? bestList(r) : ''}${planFor(r) ? planBox(planFor(r)) : ''}${lesSec(r)}${e != null && e <= 7 ? `<div class="neg" style="margin-top:6px">⚠ Wyniki kwartalne ${e > 1 ? 'za ' : ''}${earnText(r)}. Kurs może otworzyć się z dużą luką, a stop przed nią nie chroni.</div>` : ''}</div>`;
 }
 const isMF = r => (liveOk(r) && r.mf_live != null) ? !!r.mf_live : !!r.mf;
 const liveTime = r => liveOk(r) ? new Date(r.live.ts * 1000).toLocaleTimeString('pl-PL', {hour: '2-digit', minute: '2-digit'}) : '';
@@ -645,8 +655,8 @@ function whyListed(r){
   if((r.scores.vol ?? 0) >= .5 && (r.scores.trend ?? 0) >= .5) w.push('rosnący wolumen i trend');
   return w.length ? w.join(' · ') : 'wolumen i trend na tle rynku';
 }
-// niski score chowamy tylko na liście; zostają ★, otwarte pozycje, „najlepszy czas”, wybrany filtr momentu i to, czego szukasz po nazwie
-const lowScore = (r, min, q) => r.score < min && !q && !isMine(r.ticker) && moment(r).k !== 'dip' && !['dip', 'good'].includes($('#fMoment').value);
+// niski score chowamy tylko na liście; zostają ★, otwarte pozycje, wybrany filtr momentu i to, czego szukasz po nazwie
+const lowScore = (r, min, q) => r.score < min && !q && !isMine(r.ticker) && !['dip', 'good', 'best'].includes($('#fMoment').value);
 function setMinScore(v){
   $('#minScore').value = v; $('#minScoreV').textContent = $('#minScore').value;
   try{ localStorage.setItem('swing_min', $('#minScore').value); }catch(e){}
@@ -666,7 +676,7 @@ function filtered(){
     if(onlyMF && !isMF(r)) return false;
     if(onlySocial && r.scores.social == null) return false;
     if(hideFlag && (r.flags.includes('ryzyko pump') || r.flags.includes('rozciągnięta'))) return false;
-    if(fm === 'dip' ? moment(r).k !== 'dip' : fm === 'good' ? !isGood(r) : fm === 'nolate' && isLate(r)) return false;
+    if(['dip', 'best'].includes(fm) ? moment(r).k !== fm : fm === 'good' ? !isGood(r) : fm === 'nolate' && isLate(r)) return false;
     if($('#hideEarn').checked && (earnDays(r) ?? 99) <= 7) return false;
     if(onlyWatch && !isMine(r.ticker)) return false;
     return true;
@@ -701,7 +711,7 @@ function render(){
     ['≥3 filary „na plus"', hot],
     ['Silne social (≥0.5)', soc],
     ['Mój filtr', all.filter(isMF).length],
-    ['Dobry / najlepszy czas', `${all.filter(r => moment(r).k === 'ok').length} / ${all.filter(r => moment(r).k === 'dip').length}`],
+    ['Dobry / najlepszy czas', `${all.filter(r => moment(r).k === 'ok').length} / ${all.filter(r => moment(r).k === 'best').length}`],
     ['Silni (RS ≥ 80)', all.filter(r => (r.rs_rank ?? 0) >= 80).length],
     ['Z flagą ryzyka', all.filter(r=>r.flags.includes('ryzyko pump')||r.flags.includes('rozciągnięta')).length],
   ].map(([k,v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
@@ -772,6 +782,7 @@ function volBars(vals, w=400, h=70){
 
 function openDetail(t){
   const r = DATA.results.find(x => x.ticker === t); if(!r) return;
+  const H = tab === 'tt' && ttView === 'hist' && BT && BT.track ? BT.track.rows.find(x => x.t === t && x.tt) : null;          // z zakładki Żółw: pełna karta z planem albo historią
   selected = t;
   const P = (lab, v) => `<div class="pill"><span class="lab">${lab}</span><span class="tr"><i style="width:${(v??0)*100}%"></i></span><span class="val">${v==null?'brak':Math.round(v*100)}</span></div>`;
   const sc = r.scores;
@@ -787,8 +798,9 @@ function openDetail(t){
       <div><span>Wczorajsze zamknięcie:</span> ${num(r.live.prev)}</div><div><span>Zakres dziś:</span> ${num(r.live.lo)}–${num(r.live.hi)}</div>
       <div><span>Wolumen dziś:</span> ${Number(r.live.vol || 0).toLocaleString('pl-PL')}</div><div><span>Wolumen względny dziś:</span> ${r.live.rvol != null ? num(r.live.rvol, 2) + '×' : '–'}</div></div>
       <div class="note">Score i sygnały liczone są z pełnych sesji dziennych. Ceny z Yahoo mogą mieć do 15 minut opóźnienia.</div></div>` : ''}
+    ${H ? tthDetail(H, true) : tab === 'tt' ? ttDetail(r.ticker) : ''}
     ${momentSec(r)}
-    ${chartBox(r.ticker, planFor(r))}
+    ${H ? chartBox(r.ticker, null, tthMarks(H)) : chartBox(r.ticker, planFor(r))}
     <div class="sec"><h3>Filary scoringu</h3>${P('Wolumen',sc.vol)}${P('Trend',sc.trend)}${P('Social',sc.social)}${P('Media',sc.media)}</div>
     ${mfSec(r)}
     <div class="sec"><h3>Siła względna i sektor</h3><div class="kv">
@@ -830,6 +842,8 @@ function openDetail(t){
   };
   ['cAcc','cRisk','cEntry','cK'].forEach(id => $('#'+id).addEventListener('input', calc));
   calc();
+  const tj = $('#ttToJ'); if(tj) tj.onclick = () => { const p = ttPlan(r, TT.sys);
+    jPrefill = {t: r.ticker, en: p.entry, st: p.stop, q: p.q, nt: `Żółw ${TT.sys}: jednostka 1/${TT.units}, N ${num(p.N)}, dokładka przy ${num(p.units[1] ? p.units[1].px : p.entry)}, wyjście poniżej ${num(p.exit)}`}; closeDetail(true); setTab('j'); };
   $('#btnToJ').onclick = () => { jPrefill = last; closeDetail(true); setTab('j'); };
   render();
 }
@@ -1063,8 +1077,8 @@ document.addEventListener('click', e => { const b = e.target.closest && e.target
   document.querySelectorAll('.chart[data-chart]').forEach(chMount); });
 
 // ===================== wnioski: co odróżniało udane wejścia od nieudanych =====================
-const LK = {dip: 'Najlepszy czas (korekta silnej spółki)', brk: 'Dobry czas po wybiciu', mf: 'Dobry czas z Mojego filtra', late: 'Za późno'};
-const lesKind = m => ({dip: 'dip', far: 'late', late: 'late'})[m.k] || (['ok', 'earn'].includes(m.k) ? (/^wybicie/.test(m.why) ? 'brk' : /^spełnia/.test(m.why) ? 'mf' : null) : null);
+const LK = {dip: 'Korekta silnej spółki', brk: 'Dobry czas po wybiciu', mf: 'Dobry czas z Mojego filtra', late: 'Za późno'};
+const lesKind = m => ({dip: 'dip', far: 'late', late: 'late'})[m.k] || (['ok', 'best', 'earn'].includes(m.k) ? (/^wybicie/.test(m.why) ? 'brk' : /^spełnia/.test(m.why) ? 'mf' : null) : null);
 const rng2 = (a, b, f) => { const [x, y] = [f(a), f(b)]; return x === y ? x : `${x} i ${y}`; };
 function lesSec(r){          // karta spółki: jak kończyły się podobne sytuacje
   const L = DATA && DATA.lessons, k = lesKind(moment(r)); if(!L || !k || !L.base[k]) return '';
@@ -1104,14 +1118,14 @@ function lesBox(){
 // ===================== Sygnały wysłane na Telegram =====================
 let SG = null, sgBusy = false, sgSel = null, sgTs = 0;
 const SF = {k: ''};
-const SK = {ok: ['green', 'dobry czas'], dip: ['green', '⭐ najlepszy czas'], buzz: ['blue', '🔥 głośno'], new: ['blue', '🔔 wysoki score'], pm: ['blue', '🌅 poza sesją']};
+const SK = {ok: ['green', 'dobry czas'], best: ['green', '⭐ najlepszy czas'], buzz: ['blue', '🔥 głośno'], new: ['blue', '🔔 wysoki score'], pm: ['blue', '🌅 poza sesją']};
 const SGD = 10;
 async function sgPoll(){
   if(!DB || LIVE || sgBusy || (SG && Date.now() / 1000 - sgTs < (tab === 'sg' ? 50 : 600))) return;
   sgBusy = true;
   try{
     const d = await (await fetch(`${DB}/swing/signals.json`, {cache: 'no-store'})).json(), was = JSON.stringify(SG);
-    SG = Object.entries(d || {}).map(([id, e]) => ({...e, id, c: arr(e.c)})).filter(e => e.t && e.p && !(e.k === 'dip' && (e.s || 0) < 50)); sgTs = Date.now() / 1000;
+    SG = Object.entries(d || {}).map(([id, e]) => ({...e, id, c: arr(e.c)})).filter(e => e.t && e.p && SK[e.k]); sgTs = Date.now() / 1000;
     if((tab === 'sg' || tab === 'bt') && JSON.stringify(SG) !== was) softRender();
   }catch(e){}
   finally{ sgBusy = false; }
@@ -1135,7 +1149,7 @@ function sgDetail(e){
 }
 const sgWhen = e => e.a ? dmy(e.d) : new Date(e.ts * 1000).toLocaleString('pl-PL', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
 function renderSG(){
-  const area = $('#sgArea'), intro = `<div class="intro" style="padding-left:0"><b>Sygnały</b> = spółki, o których bot napisał na Telegramie. Skaner zapisuje cenę z chwili wysłania i obserwuje każdą przez ${SGD} sesji, czyli 2 tygodnie. „Dobry” i „najlepszy czas” przychodzą tylko dla spółek z wynikiem co najmniej 50 pkt, które spełniają Mój filtr albo mają wybicie Żółwi (wyjątek: Twoje ★).</div>`;
+  const area = $('#sgArea'), intro = `<div class="intro" style="padding-left:0"><b>Sygnały</b> = spółki, o których bot napisał na Telegramie. Skaner zapisuje cenę z chwili wysłania i obserwuje każdą przez ${SGD} sesji, czyli 2 tygodnie. „Dobry czas” = co najmniej 50 pkt i Mój filtr albo wybicie Żółwi (o Twoich ★ bot pisze też przy niższym wyniku). „⭐ Najlepszy czas” = co najmniej 60 pkt i komplet zasad Żółwi, lista jest na karcie spółki.</div>`;
   if(!SG || !SG.length){ area.innerHTML = intro + `<div class="empty" style="padding:24px">${SG ? 'Jeszcze nic nie wysłano. Spółki pojawią się tu razem z następnym alertem.' : 'Ładuję…'}</div>`; return; }
   const all = SG.map(e => ({e, x: sgNow(e)})), rows = all.filter(z => !SF.k || z.e.k === SF.k).sort((a, b) => (a.e.end || 0) - (b.e.end || 0) || b.e.ts - a.e.ts), n = rows.length;
   const val = rows.filter(z => !z.x.none), up = val.filter(z => z.x.r > 0).length, avg = val.length ? val.reduce((a, z) => a + z.x.r, 0) / val.length : null, sel = all.find(z => z.e.id === sgSel);
@@ -1250,12 +1264,12 @@ const limNote = (t, add, sec) => limitsFor(t, add, sec).map(([u, m, l]) => `<div
 const capNote = C => C.base < C.acc ? `<div class="note warnc">Po stratach w tym roku (${usd(C.eq)}) liczę od ${usd(C.base)}, a nie od ${usd(C.acc)}. Pełna kwota wróci, gdy odrobisz stratę.</div>` : '';
 function planFor(r){
   const m = moment(r), t = r.turtle, N = t && t.n ? t.n : r.atr;
-  if(!N || !['dip', 'ok', 'wait'].includes(m.k)) return null;
+  if(!N || !['best', 'dip', 'ok', 'wait'].includes(m.k)) return null;
   const s2 = ttStatus(r) === 's2', x = s2 ? r.low20 : r.low10, days = s2 ? 20 : 10;
   const entry = m.k === 'wait' ? +(t.hi20 + .01).toFixed(2) : curPrice(r);
   const exit = m.k === 'dip' ? 'Po 10 sesjach, bo tak liczone było badanie, albo wcześniej na stopie.'
     : `Gdy cena spadnie poniżej najniższej ceny z ${days} ostatnich sesji (teraz ${num(x)}). Sprawdzaj ją wieczorem: gdy jest wyżej niż Twój stop, podnieś stop do niej. Stopu nigdy nie obniżaj.`;
-  return {t: r.ticker, entry, N, exit, why: MOM[m.k][2].replace('★ ', ''), wait: m.k === 'wait'};
+  return {t: r.ticker, entry, N, exit, why: MOM[m.k][2].replace('⭐ ', ''), wait: m.k === 'wait'};
 }
 const planLine = r => { const P = planFor(r); if(!P) return ''; const c = planCalc(P.entry, P.N); return `<div class="mrow"><span>${P.wait ? 'Wejście po wybiciu' : 'Wejście'} <b>${num(P.entry)}</b></span><span>stop <b class="neg">${num(c.stop)}</b></span><span>kup <b>${c.q}</b> szt. za ${num(c.cost, 0)} $, ryzyko <b class="neg">${num(c.loss, 0)} $</b></span></div>`; };
 const stopCell = r => { const P = planFor(r); return `<td>${P ? num(P.entry - 2 * P.N) : '<span class="mut">–</span>'}</td>`; };
@@ -1359,11 +1373,11 @@ function trkBind(){
   const m = $('#trkMore'); if(m) m.onclick = () => { TRK.open = true; re(); };
 }
 const STUDY = [['Wzrost ponad 25% w 5 dni', -2.11, -1.97], ['Luka ponad 5% w górę, wolumen ponad 3×, mocne zamknięcie', -1.00, -3.40], ['Wybicie 55 dni na wolumenie 1,5×', -.51, -.34],
-  ['Wybicie i cena ponad 1 ATR nad poziomem („za późno?”)', -.40, -.68], ['Wybicie 55 dni', -.14, -.03], ['Wybicie i cena do 0,5 ATR nad poziomem („dobry czas”)', -.01, 0], ['Mój filtr', -.07, .13], ['Mój filtr nad SMA50, bez pogoni („dobry czas”)', .03, .34], ['Korekta silnej spółki („najlepszy czas”)', .59, .64]];
+  ['Wybicie i cena ponad 1 ATR nad poziomem („za późno?”)', -.40, -.68], ['Wybicie 55 dni', -.14, -.03], ['Wybicie i cena do 0,5 ATR nad poziomem („dobry czas”)', -.01, 0], ['Mój filtr', -.07, .13], ['Mój filtr nad SMA50, bez pogoni („dobry czas”)', .03, .34], ['Korekta silnej spółki', .59, .64], ['Wybicie i naraz: Mój filtr, obrót ponad 100 mln $, wahania do 5%, siła od 80, S&amp;P nad średnią z 50 dni (2220 spółek, 352 przypadki)', .48, .84]];
 // wnioski z własnych danych: czy etykiety sprawdzają się od dnia ich wprowadzenia
 const VERD_MIN = 30;
 function verdictBox(){
-  const G = BT && BT.track ? BT.track.groups : [], L = [['dip', 1], ['ok', 1], ['far', -1], ['late', -1]];
+  const G = BT && BT.track ? BT.track.groups : [], L = [['best', 1], ['ok', 1], ['dip', 1], ['far', -1], ['late', -1]];
   const rows = L.map(([k, dir]) => { const g = G.find(x => x.key === k) || {}, h = g.h10 || {}, n = h.exc == null ? 0 : h.n;
     const v = n < VERD_MIN ? `<span class="mut">za mało danych (${n} z ${VERD_MIN})</span>` : h.exc * dir > .002 ? '<b class="pos">na razie się sprawdza</b>' : h.exc * dir < -.002 ? '<b class="neg">na razie się nie sprawdza</b>' : '<span class="warnc">bez różnicy</span>';
     return `<tr><td class="l">${MOM[k][2]}${k === 'far' ? ' (uciekła)' : k === 'late' ? ' (po skoku)' : ''}</td><td data-v="${n}">${n}</td><td data-v="${n ? h.exc : ''}" class="${n ? cls(h.exc) : ''}">${n ? spct(h.exc, 1) : '–'}</td><td class="l" style="white-space:normal">${v}</td></tr>`; }).join('');
@@ -1547,7 +1561,7 @@ function ttPlan(r, sys){
 function renderTurtle(){
   const area = $('#tArea');
   if(ttView === 'hist'){ area.innerHTML = ttViewBar() + ttHistHtml(); const hs = $('#ttHS'); if(hs) hs.onchange = e => { TTH.st = e.target.value; renderTurtle(); };
-    area.querySelectorAll('tr[data-tth]').forEach(tr => tr.addEventListener('click', () => { TTH.sel = TTH.sel === tr.dataset.tth ? null : tr.dataset.tth; renderTurtle(); if(TTH.sel) $('#tthDet').scrollIntoView({behavior: 'smooth', block: 'start'}); })); ttViewBind(); return; }
+    area.querySelectorAll('tr[data-tth]').forEach(tr => tr.addEventListener('click', () => { TTH.sel = tr.dataset.tth; renderTurtle(); tthOpen(TTH.sel); })); ttViewBind(); return; }
   const all = DATA ? DATA.results.filter(r => r.turtle) : [];
   if(!all.length){ area.innerHTML = ttViewBar() + `<div class="intro" style="padding-left:0">${ttIntro()}</div><div class="drop empty">Brak danych Żółwia. Pojawią się po pierwszym pełnym skanie w wersji v10 (GitHub → Actions → Run workflow → <b>full</b>).</div>`; ttViewBind(); return; }
   const filt = all.filter(r => { const st = ttStatus(r); return TT.show === 'all' ? ['s1', 's2', 'near'].includes(st) : st === TT.show; });
@@ -1573,15 +1587,13 @@ function renderTurtle(){
     <div class="cards" style="padding:4px 0 8px">${[['Wybicie 55 dni', cnt('s2')], ['Wybicie 20 dni', cnt('s1')], ['Blisko wybicia (≤ 0,5 N)', cnt('near')], ['Trend trwa', cnt('trend')]].map(([k, v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('')}</div>
     ${filt.length ? `<div class="tablewrap"><table data-s="tt" style="min-width:1120px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Status</th><th class="ns">Od wybicia</th><th class="ns">Cena</th><th class="ns">Moment</th><th class="ns">Dziś</th><th class="ns">N (zmienność)</th><th class="ns">Poziom wybicia</th><th class="ns">Do wybicia</th><th class="ns">Wejście</th><th class="ns">Stop 2N</th><th class="ns">Akcji / jedn.</th><th class="ns">Wyjście</th><th class="ns">Filtr S1</th><th class="ns">RS</th><th class="ns">Wyniki za</th></tr></thead><tbody>${rows}</tbody></table></div>`
       : '<div class="empty" style="padding:24px">Brak spółek w tym widoku.</div>'}
-    <div id="ttDet">${ttSel ? ttDetail(ttSel) : '<div class="note" style="padding:10px 0">Kliknij spółkę, żeby zobaczyć pełny plan: wejście, dokładki, stopy i wyjście.</div>'}</div>`;
+    <div class="note" style="padding:10px 0">Kliknij spółkę, żeby otworzyć jej pełny opis razem z planem Żółwia: wejście, dokładki, stopy i wyjście.</div>`;
   ttViewBind();
   const bind = (id, key, fn) => $('#' + id).addEventListener('change', e => { TT[key] = fn(e.target.value); ttSave(); renderTurtle(); });
   const bindC = (id, key, fn) => $('#' + id).addEventListener('change', e => { setCfg(key, fn(e.target.value)); renderTurtle(); });
   bindC('ttAcc', 'acc', v => Math.max(100, +v || 1000)); bindC('ttRisk', 'risk', v => Math.min(5, Math.max(0.1, +v || 1)));
   bind('ttSys', 'sys', v => v); bind('ttUnits', 'units', v => +v); bind('ttShow', 'show', v => v);
-  area.querySelectorAll('tr[data-tt]').forEach(tr => tr.addEventListener('click', () => { ttSel = tr.dataset.tt; renderTurtle(); $('#ttDet').scrollIntoView({behavior: 'smooth', block: 'start'}); }));
-  const b = $('#ttToJ'); if(b) b.onclick = () => { const r = DATA.results.find(x => x.ticker === ttSel), P = ttPlan(r, TT.sys);
-    jPrefill = {t: r.ticker, en: P.entry, st: P.stop, q: P.q, nt: `Żółw ${TT.sys}: jednostka 1/${TT.units}, N ${num(P.N)}, dokładka przy ${num(P.units[1] ? P.units[1].px : P.entry)}, wyjście poniżej ${num(P.exit)}`}; setTab('j'); };
+  area.querySelectorAll('tr[data-tt]').forEach(tr => tr.addEventListener('click', () => { ttSel = tr.dataset.tt; renderTurtle(); openDetail(ttSel); $('#detail').scrollTop = 0; }));
 }
 // ----- historia sygnałów Żółwia: czy było wejście i ile od niego zarobiłbyś -----
 const TTH = {st: 'all', sel: null};
@@ -1599,14 +1611,21 @@ const tthState = (t, x) => x.hit ? ['red', 'spadła do stopu'] : x.today ? ['gre
 const arrP = x => { const d = x.fill == null ? 0 : x.p - x.fill; return Math.abs(d) < .005 ? num(x.p) : `<b class="${cls(d)}">${d > 0 ? '▲' : '▼'} ${num(x.p)}</b>`; };          // cena teraz: wyżej czy niżej niż wejście
 const usdS = x => x == null ? '–' : `<span class="${cls(x)}">${x > 0 ? '+' : ''}${usd(x)}</span>`;
 const tthKind = t => t.broke == null ? t.sys : t.broke ? (t.sys === 'S2' ? 'wybicie 55 dni' : 'wybicie 20 dni') : 'blisko wybicia';
-function tthDetail(r){
-  const t = r.tt, x = tthNow(r), s = tthState(t, x), lv = x.fill != null ? [['wejście', x.fill], ...(x.stop > 0 ? [['stop', x.stop]] : [])] : t.entry_lvl ? [['wejście', t.entry_lvl]] : [];
-  return `<div class="box"><h3>${esc(r.t)} ${x.r != null ? bigPct(x.r) : ''}</h3><div style="margin:6px 0"><span class="flag ${s[0]}">${s[1]}</span></div>
+const tthMarks = r => { const x = tthNow(r); return x.fill != null ? [['wejście', x.fill], ...(x.stop > 0 ? [['stop', x.stop]] : [])] : r.tt.entry_lvl ? [['wejście', r.tt.entry_lvl]] : []; };
+function tthOpen(t){          // pełna karta, a gdy spółki nie ma na dzisiejszej liście: przebieg sygnału i wykres
+  const r = BT.track.rows.find(x => x.t === t && x.tt); if(!r) return;
+  if(DATA && DATA.results.some(x => x.ticker === t)) openDetail(t);
+  else { selected = null; $('#detail').innerHTML = `<button class="x" data-close="detail">×</button>${tthDetail(r)}<div class="note">Tej spółki nie ma na liście z ostatniego skanu, więc skaner nie ma dla niej punktów i pełnego opisu.</div>`; $('#detail').classList.add('open'); }
+  $('#detail').scrollTop = 0;
+}
+function tthDetail(r, inCard){
+  const t = r.tt, x = tthNow(r), s = tthState(t, x);
+  return `<div class="box"><h3>${inCard ? 'Historia sygnału Żółwia:' : esc(r.t)} ${x.r != null ? bigPct(x.r) : ''}</h3><div style="margin:6px 0"><span class="flag ${s[0]}">${s[1]}</span></div>
     <div class="kv"><div><span>Sygnał:</span> ${dmy(t.sig_d || r.d)} · ${esc(tthKind(t))}</div><div><span>Wejście:</span> ${x.fill != null ? `<b>${num(x.fill)}</b> ${x.today ? 'dziś' : dmy(t.fill_d)}` : t.entry_lvl ? `czeka na ${num(t.entry_lvl)}` : '–'}</div>
       <div><span>${t.exit != null ? 'Wyjście' : 'Teraz'}:</span> <b>${arrP(x)}</b> ${t.exit != null ? dmy(t.exit_d) : ''}</div><div><span>Stop loss (2N):</span> ${x.stop > 0 ? num(x.stop) : '–'}</div>
       ${x.fill != null ? `<div><span>Zysk albo strata przy kapitale ${usd(ACC())}:</span> <b>${usdS(x.usd)}</b></div><div><span>Wynik w R:</span> ${x.R != null ? `<b class="${cls(x.R)}">${num(x.R, 2)} R</b>` : '–'}</div><div><span>Najwyżej po drodze:</span> <b class="${cls(x.hi)}">${spct(x.hi)}</b></div>` : ''}
       ${x.st === 'open' && t.exit_lvl ? `<div><span>Wyjście, gdy spadnie poniżej:</span> ${num(t.exit_lvl)}</div>` : ''}</div>
-    ${chartBox(r.t, null, lv)}</div>`;
+    ${inCard ? '' : chartBox(r.t, null, tthMarks(r))}</div>`;
 }
 function ttHistHtml(){
   const K = BT && BT.track;
@@ -1615,19 +1634,18 @@ function ttHistHtml(){
   const filled = all.filter(z => z.x.fill != null), open = is('open'), closed = is('stop', 'exit'), pend = is('pending'), nofill = is('nofill');
   const avg = a => a.length ? a.reduce((s, z) => s + z.x.r, 0) / a.length : null, up = a => a.length ? `${a.filter(z => z.x.r > 0).length} z ${a.length}` : '–';
   const pick = {all, open, closed, pending: pend, nofill, filled}[TTH.st] || all, day = z => z.t.sig_d || z.r.d || '';
-  const rows = pick.slice().sort((a, b) => day(b).localeCompare(day(a))), sel = all.find(z => z.r.t === TTH.sel);
+  const rows = pick.slice().sort((a, b) => day(b).localeCompare(day(a)));
   const card = (k, v) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`;
   return `<div class="box" style="margin-top:14px"><h3>Historia sygnałów Żółwia</h3>
     <p>Każda spółka, która dała sygnał (wybicie albo „blisko wybicia”), sprawdzana według zasad: czy było wejście, ile jest od niego na plusie albo minusie i czy wybiło stop 2N.</p>
     <div class="cards" style="padding:4px 0 8px">${card('Na plusie', up(filled))}${card('Średnio od wejścia', filled.length ? bigPct(avg(filled)) : '–')}${card('Otwarte · średnio', open.length ? `${open.length} · ${bigPct(avg(open))}` : '0')}${card('Zamknięte · średnio', closed.length ? `${closed.length} · ${bigPct(avg(closed))}` : '0')}${card('Czeka na wejście', pend.length)}${card('Cena nie doszła', nofill.length)}</div>
     <div class="form"><label>Pokaż<select id="ttHS">${[['all', 'wszystkie sygnały'], ['filled', 'tylko z wejściem'], ['open', 'otwarte teraz'], ['closed', 'zamknięte'], ['pending', 'czekają na wejście'], ['nofill', 'cena nie doszła']].map(([v, l]) => `<option value="${v}"${TTH.st === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
-    <div id="tthDet">${sel ? tthDetail(sel.r) : ''}</div>
     ${rows.length ? `<div class="tablewrap"><table class="narrow" data-s="tthist" style="min-width:860px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Od wejścia</th><th class="ns">Wejście</th><th class="ns">Teraz</th><th class="l ns">Stan</th><th class="ns">Przy ${usd(ACC())}</th><th class="ns">Wynik w R</th><th class="ns">Najwyżej</th><th class="l ns">Sygnał</th><th class="ns">Dzień sygnału</th></tr></thead><tbody>
       ${rows.map(z => { const {r, t, x} = z, s = tthState(t, x), has = x.fill != null; return `<tr data-tth="${esc(r.t)}" class="${TTH.sel === r.t ? 'sel' : ''}" style="cursor:pointer"><td class="l tk">${esc(r.t)}${isW(r.t) ? ' ★' : ''}</td><td data-v="${has ? x.r : ''}">${has ? bigPct(x.r) : '<span class="mut">–</span>'}</td>
         <td data-v="${x.fill ?? t.entry_lvl ?? ''}">${has ? num(x.fill) : t.entry_lvl ? `<span class="mut">od ${num(t.entry_lvl)}</span>` : '–'}</td><td data-v="${x.p ?? ''}">${arrP(x)}${x.live ? '<span class="livedot">●</span>' : ''}</td><td class="l"><span class="flag ${s[0]}">${s[1]}</span></td>
         <td data-v="${x.usd ?? ''}">${usdS(x.usd)}</td><td data-v="${x.R ?? ''}" class="${cls(x.R)}">${x.R != null ? num(x.R, 2) + ' R' : '–'}</td><td data-v="${has ? x.hi : ''}" class="${cls(x.hi)}">${has ? spct(x.hi) : '–'}</td><td class="l">${esc(tthKind(t))}</td><td data-v="${esc(day(z))}">${dmy(day(z))}</td></tr>`; }).join('')}
     </tbody></table></div>` : '<div class="empty" style="padding:16px">Brak sygnałów w tym widoku. Historia zbiera się od pierwszego pełnego skanu v11, więc na początku będzie krótka.</div>'}
-    <div class="note">Dotknij spółki, żeby zobaczyć wykres z wejściem i stopem. <span class="pos">▲ zielone</span> = cena wyżej niż wejście, <span class="neg">▼ czerwone</span> = niżej. „Teraz” w sesji odświeża się co minutę, a przy zamkniętych to cena wyjścia. „Przy ${usd(ACC())}” = wynik jednej jednostki, dobranej tak, żeby na stopie stracić ok. ${num(RISK1N() * 2, 1)}% kapitału. −1 R to pełna strata na stopie.</div></div>`;
+    <div class="note">Dotknij spółki, żeby otworzyć jej pełny opis z wejściem, stopem i wykresem. <span class="pos">▲ zielone</span> = cena wyżej niż wejście, <span class="neg">▼ czerwone</span> = niżej. „Teraz” w sesji odświeża się co minutę, a przy zamkniętych to cena wyjścia. „Przy ${usd(ACC())}” = wynik jednej jednostki, dobranej tak, żeby na stopie stracić ok. ${num(RISK1N() * 2, 1)}% kapitału. −1 R to pełna strata na stopie.</div></div>`;
 }
 
 // ===================== zakładka MÓJ FILTR =====================
