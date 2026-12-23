@@ -137,6 +137,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert out["moment"] == {"only": True, "good": True, "live": ["dip", "", "late"], "text": True, "study": True,
                              "zone": ["ok", "", "far", "earn", "wait", "ok", ""], "verdict": ["na razie się sprawdza", "za mało danych (5 z 30)", "bez różnicy", "na razie się nie sprawdza"]}
     assert out["live"] == {"price": True, "scroll": 120, "form": "NVDA,12.5,S", "typing": True, "after": True, "detail": "true,3,150"}
+    assert out["lq"] == {"load": True, "same": True, "sig": 0.1, "none": [True, False]}
     assert out["tth"] == {"live": ["open", 0.1, 1, 20, "otwarta"], "eve": ["open", 0.04, 0.4, 8, "otwarta"], "hit": ["open", -0.11, -1.1, -22, "spadła do stopu"],
                           "old": ["open", -0.038, -0.29, None, "otwarta"], "closed": ["exit", 0.2, 2, 40, "zamknięta z zyskiem"], "wait": ["pending", None, None, None, "czeka na wejście"],
                           "today": ["open", -0.02, None, None, "wejście dziś"], "same": "pending", "col": True, "det": True,

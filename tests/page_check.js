@@ -299,6 +299,10 @@ srv.listen(0, '127.0.0.1', async () => {
     await page.click('[data-ttv="hist"]');
     for(const v of ['filled', 'open', 'closed', 'pending', 'nofill', 'all']) await page.selectOption('#ttHS', v);
     await see('hist', '#tArea');
+    await page.waitForFunction(() => Object.keys(LQ).length > 0, null, {timeout: 8000}).catch(() => {});
+    out.lq = await page.evaluate(async () => {          // giełda zamknięta: wyniki i ceny na żywo z tą samą godziną
+      const r = {load: Object.keys(LQ).length > 0 && DATA.live_ts === lqTs}; LQ = {}; lqTs = 0; await remotePoll(false); r.same = Object.keys(LQ).length > 0;
+      const t = Object.keys(LQ)[0], e = {t, p: LQ[t].p / 1.1, ts: LQ[t].ts - 60}; r.sig = +sgNow(e).r.toFixed(3); r.none = [sgNow({t: '???', p: 5, ts: 1}).none, sgNow(e).none]; return r; });
     out.tth = await page.evaluate(() => {
       const was = [LQ, DATA.last_bar, ST], now = Date.now() / 1000; ST = {watch: {}, trades: {}, cfg: {}}; DATA.last_bar = etDay(now - 86400 * 2);
       const f = (tt, q) => { LQ = {QQQ: q}; const x = tthNow({t: 'QQQ', p: 90, tt}); return [x.st, x.r == null ? null : +x.r.toFixed(3), x.R == null ? null : +x.R.toFixed(2), x.usd == null ? null : Math.round(x.usd), tthState(tt, x)[1]]; }, q = (p, hi) => ({p, hi: hi || p, ts: now});

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v15.4</title>
+<title>Swing Scanner v15.5</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -184,7 +184,7 @@
 <body>
 <header>
   <div>
-    <h1>Swing Scanner<small>v15.4</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v15.5</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -1118,8 +1118,8 @@ async function sgPoll(){
 }
 function sgNow(e){            // wynik teraz: w czasie obserwacji z ceny na żywo, potem z ostatniego dnia
   const q = LQ[e.t], live = !e.end && q && q.p != null && q.ts > e.ts - 600 && Date.now() / 1000 - q.ts < 4 * 86400;
-  const p = live ? q.p : e.last ?? e.p, r = p / e.p - 1;
-  return {p, r, live: live && Date.now() / 1000 - q.ts < 1200, hi: Math.max(e.hi ?? 0, r, 0), lo: Math.min(e.lo ?? 0, r, 0), stop: e.hit === 'dn' || (!e.hit && e.stop && p <= e.stop)};
+  const p = live ? q.p : e.last ?? e.p, r = p / e.p - 1, none = !live && e.last == null;
+  return {p, r, none, live: live && Date.now() / 1000 - q.ts < 1200, hi: Math.max(e.hi ?? 0, r, 0), lo: Math.min(e.lo ?? 0, r, 0), stop: e.hit === 'dn' || (!e.hit && e.stop && p <= e.stop)};
 }
 const sgState = (e, x) => x.stop ? ['red', 'spadła do stopu'] : e.hit === 'up' ? ['green', 'zysk 2N przed stopem'] : e.end ? (x.r > .02 ? ['green', 'w górę'] : x.r < -.02 ? ['red', 'w dół'] : ['', 'bez zmian']) : ['blue', 'obserwuję'];
 function sgDetail(e){
@@ -1144,7 +1144,7 @@ function renderSG(){
     <div id="sgDet">${sel ? sgDetail(sel.e) : ''}</div>
     <div class="box"><div class="tablewrap"><table class="narrow" data-s="sg" style="min-width:860px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Od sygnału</th><th class="ns">Cena sygnału</th><th class="ns">Teraz</th><th class="l ns">Stan</th><th class="l ns">Sygnał</th><th class="ns">Wysłano</th><th class="ns">Dzień</th><th class="ns">Najwyżej</th><th class="ns">Najniżej</th><th class="ns">vs S&amp;P</th></tr></thead><tbody>
       ${rows.map(({e, x}) => { const s = sgState(e, x), d = e.p < 1 ? 4 : 2; return `<tr data-sg="${esc(e.id)}" class="${sgSel === e.id ? 'sel' : ''}" style="cursor:pointer"><td class="l"><span class="tk">${esc(e.t)}</span>${isW(e.t) ? ' ★' : ''}<div class="mut" style="font-size:11px">${esc((e.name || '').slice(0, 24))}</div></td>
-        <td data-v="${x.r}"><b class="${cls(x.r)}">${spct(x.r)}</b></td><td data-v="${e.p}">${num(e.p, d)}${e.a ? '*' : ''}</td><td data-v="${x.p}">${num(x.p, d)}${x.live ? '<span class="livedot">●</span>' : ''}</td><td class="l"><span class="flag ${s[0]}">${s[1]}</span></td><td class="l"><span class="flag ${SK[e.k][0]}">${SK[e.k][1]}</span></td>
+        <td data-v="${x.none ? '' : x.r}">${x.none ? '<span class="mut">brak ceny</span>' : `<b class="${cls(x.r)}">${spct(x.r)}</b>`}</td><td data-v="${e.p}">${num(e.p, d)}${e.a ? '*' : ''}</td><td data-v="${x.p}">${num(x.p, d)}${x.live ? '<span class="livedot">●</span>' : ''}</td><td class="l"><span class="flag ${s[0]}">${s[1]}</span></td><td class="l"><span class="flag ${SK[e.k][0]}">${SK[e.k][1]}</span></td>
         <td data-v="${e.ts}">${sgWhen(e)}</td><td data-v="${e.day || 0}">${e.end ? 'koniec' : `${e.day || 0} z ${SGD}`}</td><td class="pos" data-v="${x.hi}">${spct(x.hi)}</td><td class="neg" data-v="${x.lo}">${spct(x.lo)}</td><td data-v="${e.x ?? ''}" class="${cls(e.x)}">${spct(e.x)}</td></tr>`; }).join('')}
     </tbody></table></div><div class="note">Dotknij spółki, żeby zobaczyć wykres od sygnału. Ceny w sesji co minutę, a „Dzień”, „Najwyżej”, „Najniżej” i „vs S&amp;P” po wieczornym skanie.${rows.some(z => z.e.a) ? ' * Cena przybliżona: alert sprzed powstania tej zakładki.' : ''} Alertów o ★ i Twoich pozycjach tu nie ma, bo baza jest publiczna. Wnioski z sygnałów są w zakładce Backtest.</div></div>`;
   $('#sgKind').onchange = e => { SF.k = e.target.value; e.target.blur(); renderSG(); };
@@ -1863,12 +1863,13 @@ function softRender(){
   if(selected && DATA && DATA.results.find(r => r.ticker === selected)) keepUI(det, false, () => openDetail(selected));
 }
 // małe swing/live: same ceny, dokładane do ostatniego pełnego wyniku
-let LQ = {};        // ostatnie ceny na żywo wszystkich spółek, także tych z zakładki Głośno
+let LQ = {}, lqTs = 0;        // ostatnie ceny na żywo wszystkich spółek, także tych z zakładek Głośno, Sygnały i Żółw
 function mergeLive(d, lv){
-  if(!d || !lv || !lv.q || !(lv.ts > (d.live_ts || 0))) return false;
-  d.results.forEach(r => { const q = lv.q[r.ticker]; if(q){ r.live = q; r.mf_live = q.mf; } });
-  d.live_ts = lv.ts; LQ = lv.q;
-  return true;
+  if(!d || !lv || !lv.q || !lv.ts) return false;
+  const fresh = lv.ts > (d.live_ts || 0), first = lv.ts > lqTs;
+  if(first){ LQ = lv.q; lqTs = lv.ts; }          // także wtedy, gdy wyniki mają już te same ceny (np. po zamknięciu giełdy)
+  if(fresh){ d.results.forEach(r => { const q = lv.q[r.ticker]; if(q){ r.live = q; r.mf_live = q.mf; } }); d.live_ts = lv.ts; }
+  return fresh || first;
 }
 function init(soft){
   if(DATA){
@@ -1921,7 +1922,7 @@ async function remotePoll(force){
     msg.className = 'mut';
     const lvAge = meta.live_ts && (Date.now() / 1000 - meta.live_ts) < 6 * 3600;
     msg.textContent = `Skan: ${ago(meta.generated_ts)}${lvAge ? ' · ceny na żywo: ' + ago(meta.live_ts) : ''} · ostatnia kompletna sesja: ${meta.last_bar || '?'}${meta.scan_mode ? ' · skan ' + (meta.scan_mode === 'quick' ? 'szybki' : 'pełny') : ''}`;
-    const key = meta.generated_ts, getLive = async d => (meta.live_ts || 0) > (d.live_ts || 0) && mergeLive(d, await (await fetch(`${DB}/swing/live.json`, {cache:'no-store'})).json());
+    const key = meta.generated_ts, getLive = async d => (meta.live_ts || 0) > Math.min(d.live_ts || 0, lqTs) && mergeLive(d, await (await fetch(`${DB}/swing/live.json`, {cache:'no-store'})).json());
     if(force || key !== remoteTs){
       const d = normalize(await (await fetch(`${DB}/swing/latest.json`, {cache:'no-store'})).json());
       if(d && d.results){
