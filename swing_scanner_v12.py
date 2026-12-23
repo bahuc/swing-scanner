@@ -2593,6 +2593,9 @@ def reset_run_state():
     LAST_BAR["date"] = None
 
 
+LOOP_MIN_LEFT = 120      # s: gdy do limitu zostało mniej, pętla nie zaczyna już nowego przebiegu
+
+
 def run_loop(args, out_dir):
     """Jedno uruchomienie GitHub Actions pracuje do args.loop_minutes minut i odświeża dane w pętli."""
     import copy
@@ -2602,7 +2605,7 @@ def run_loop(args, out_dir):
     full_tried = False
     while True:
         left = (t_end - time.time()) / 60
-        if left < 2:
+        if left * 60 < LOOP_MIN_LEFT:
             break
         reset_run_state()
         load_user_state()
@@ -2662,7 +2665,9 @@ def run_loop(args, out_dir):
             wait = 5 * 60
         # następny przebieg wyrównany do pełnych 5 / 15 minut
         nxt = (time.time() // wait + 1) * wait
-        if nxt > t_end - 60:
+        # (zapas 30 s: po przebudzeniu musi zostać co najmniej LOOP_MIN_LEFT, inaczej pętla
+        #  skończyłaby się na początku kolejnego obrotu, bez zamówienia następnej tury)
+        if nxt > t_end - LOOP_MIN_LEFT - 30:
             # limit czasu jednego uruchomienia: poproś GitHuba o następne, żeby nie czekać na harmonogram
             if us_session() in ("pre", "regular"):
                 try:
