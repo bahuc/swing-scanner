@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v15"
+VERSION = "v15.1"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -2310,10 +2310,13 @@ def signals_add(keys, results, min_score=70, approx=None):
     recs = {r["ticker"]: r for r in results or []}
     base = {r["ticker"]: r for r in (PREV.get("latest") or {}).get("results") or [] if r.get("ticker")}
     now, new = now_eastern(), {}
+    private = watch_tickers() if approx else set()
     for key in keys:
         t = key.split(":")[-1]
         r = recs.get(t)
         k = signal_kind(key, r, min_score) if r else None
+        if r and not k and approx and key.startswith("moment:") and t not in private:
+            k = key.split(":")[1]                          # score mógł spaść od wysłania; ★ i pozycji nie ujawniamy
         p = r and (r.get("pm_price") or (r.get("live") or {}).get("p") or r.get("price"))
         if not k or not p or any(e["t"] == t and e["k"] == k and not e.get("end") for e in signals().values()):
             continue
@@ -2841,9 +2844,19 @@ def run_alerts(kind, payload):
     cut = (now_eastern().date() - dt.timedelta(days=ALERT_REPEAT_DAYS)).isoformat()
     seen = {k: d for k, d in (st.get("seen") or {}).items() if d > cut}
     opens = {x["t"]: x for x in USER_STATE.get("open_trades", []) if x.get("t")}
-    if not signals() and st.get("seen"):                   # alerty wysłane, zanim powstała zakładka: cena przybliżona
-        buzz = fb_get("swing/buzz/rows") or []
-        signals_add(list(st["seen"]), list(payload.get("results") or []) + (list(buzz.values()) if isinstance(buzz, dict) else buzz), min_score, approx=st["seen"])
+    if not st.get("seeded"):                               # raz: alerty wysłane, zanim powstała zakładka (cena przybliżona)
+        old = {**{k: today_et for k in sent}, **(st.get("seen") or {})}
+        rows = {}
+        for x in (fb_get("swing/buzz/rows"), fb_get("swing/latest/results"), payload.get("results")):
+            for r in (x.values() if isinstance(x, dict) else x or []):
+                if r and r.get("ticker"):
+                    rows.setdefault(r["ticker"], {}).update({k: v for k, v in r.items() if v is not None})
+        try:
+            n = signals_add(list(old), list(rows.values()), min_score, approx=old) if old else 0
+            print(f"Sygnały sprzed zakładki: {n} dopisanych z {len(old)}")
+            fb_put("private/alert_state/seeded", True, critical=False)
+        except Exception as e:
+            print(f"  ! dopisanie dawnych sygnałów pominięte: {e.__class__.__name__}: {e}")
     lines, more, keys = [], 0, []
     for key, text in build_alerts(kind, payload, PREV.get("latest"), min_score, pm_gap, watch_tickers(), opens):
         slow = key.startswith(("moment:", "buzz:"))
@@ -2868,7 +2881,7 @@ def run_alerts(kind, payload):
     ok = tg_send(f"Swing Scanner · {head}\n\n" + "\n".join(x[1] for x in lines[:12])
                  + (f"\n…i jeszcze {more} na stronie" if more else "") + f"\n\n{SITE}" + ("#bz" if kind == "buzz" else ""), silent=quiet_now())
     if ok:
-        fb_put("private/alert_state", {"date": today_et, "keys": sorted(sent), "seen": seen}, critical=False)
+        fb_put("private/alert_state", {"date": today_et, "keys": sorted(sent), "seen": seen, "seeded": True}, critical=False)
         try:
             signals_add(keys[:12], payload.get("results"), min_score)
         except Exception as e:

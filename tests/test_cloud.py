@@ -286,6 +286,28 @@ def test_sygnaly_bez_prywatnych_i_sprzed_zakladki(sc, db, clock, monkeypatch):
     sg = db.get("swing/signals")
     assert sorted(sg) == ["2026-12-22_AAA_ok", "2026-12-22_NUAI_buzz"] and all(e["a"] == 1 for e in sg.values())
     assert sg["2026-12-22_NUAI_buzz"]["stop"] == 4.2 and sc.signals_active() == {"AAA", "NUAI"}
+    assert db.get("private/alert_state/seeded") is True
+
+
+def test_dawne_sygnaly_dopisane_mimo_pierwszego_skanu_glosno(sc, db, clock, monkeypatch):
+    """Tak było 23.12: pierwszy przebieg z „Głośno” znał tylko NUAI, a reszta wysłanych spółek przepadła."""
+    clock.set(2026, 12, 23, 14, 50)
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")
+    monkeypatch.setattr(sc, "tg_send", lambda text, silent=False: True)
+    db.put("private/tg_chat", "77")
+    seen = {f"moment:ok:{t}": "2026-12-22" for t in ("AAA", "LOW", "STAR")}
+    db.put("private/alert_state", {"date": "2026-12-23", "keys": ["new:NEW"], "seen": dict(seen, **{"buzz:NUAI": "2026-12-23"})})
+    db.put("swing/signals", {"2026-12-23_NUAI_buzz": {"t": "NUAI", "k": "buzz", "d": "2026-12-23", "ts": 1.0, "p": 5.61, "a": 1}})
+    db.put("swing/latest/results", [dict(GOOD), dict(GOOD, ticker="LOW", score=30.0), dict(GOOD, ticker="STAR"), dict(GOOD, ticker="NEW")])
+    sc.USER_STATE["watch"] = ["STAR"]
+    buzz = {"results": [{"ticker": "NUAI", "price": 5.7, "n": 0.4, "m": 6}]}
+    sc.run_alerts("buzz", buzz)
+    sg = db.get("swing/signals")
+    assert {(e["t"], e["k"]) for e in sg.values()} >= {("AAA", "ok"), ("LOW", "ok"), ("NEW", "new"), ("NUAI", "buzz")}
+    assert sg["2026-12-23_NUAI_buzz"]["p"] == 5.61 and sum(e["t"] == "NUAI" for e in sg.values()) == 1
+    n = len(sg)
+    sc.run_alerts("buzz", buzz)
+    assert len(db.get("swing/signals")) == n and db.get("private/alert_state/seeded") is True
 
 
 def path_df(closes, start="2026-12-01", spread=0.0):
