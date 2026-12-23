@@ -1,0 +1,87 @@
+"""Sesje, wskaźniki, Żółw, Mój filtr, ceny na żywo i poza sesją."""
+import datetime as dt
+
+import pandas as pd
+import pytest
+
+from conftest import ET, bars, daily
+
+
+@pytest.mark.parametrize("when, expected", [
+    ((2026, 12, 23, 3, 59), "night"), ((2026, 12, 23, 4, 0), "pre"), ((2026, 12, 23, 9, 29), "pre"),
+    ((2026, 12, 23, 9, 30), "regular"), ((2026, 12, 23, 15, 59), "regular"), ((2026, 12, 23, 16, 0), "after"),
+    ((2026, 12, 23, 20, 0), "closed"), ((2026, 12, 23, 21, 0), "night"),
+    ((2026, 12, 24, 21, 0), "closed"), ((2026, 12, 25, 11, 0), "closed"),        # Boże Narodzenie
+    ((2026, 12, 18, 21, 30), "closed"), ((2026, 12, 19, 12, 0), "closed"),       # piątek wieczór, sobota
+    ((2026, 12, 20, 20, 59), "closed"), ((2026, 12, 20, 21, 0), "night"),        # niedziela
+])
+def test_sesje(sc, when, expected):
+    assert sc.us_session(dt.datetime(*when, tzinfo=ET)) == expected
+
+
+def test_vol_frac_rosnie_do_jednosci(sc):
+    xs = [sc.vol_frac(m) for m in range(0, 391, 5)]
+    assert xs == sorted(xs) and xs[-1] == 1.0
+    assert sc.vol_frac(60) == pytest.approx(0.21)
+
+
+def test_wagi_sumuja_sie_do_jednosci(sc):
+    assert sum(sc.WEIGHTS.values()) == pytest.approx(1)
+
+
+def test_metryki_wolumenu(sc):
+    m = sc.tech_metrics(daily([50.0] * 80, [1e6] * 77 + [3e6] * 3))
+    assert m["vol_ratio_3d"] == pytest.approx(3) and m["days_vol_up"] == 3
+    assert m["avg_dollar_vol"] == pytest.approx(50 * (17 * 1e6 + 3 * 3e6) / 20)
+
+
+def test_za_krotka_historia(sc):
+    assert sc.tech_metrics(daily([50.0] * 59)) is None
+
+
+@pytest.mark.parametrize("last, status", [(100.0, "none"), (100.9, "near"), (102.0, "s1"), (111.0, "s2")])
+def test_zolw_status(sc, last, status):
+    # szczyt 110 sprzed ok. 40 sesji, potem płasko 100 z maksimum 101
+    closes = [100.0] * 40 + [109.0] + [100.0] * 39 + [last]
+    df = daily(closes)
+    df.loc[df.index[41]:df.index[-2], "High"] = 101.6
+    df.iloc[-1, df.columns.get_loc("High")] = max(last, 100.5)
+    t = sc.turtle_info(df)
+    assert t["prior20"] == pytest.approx(101.6) and t["prior55"] == pytest.approx(110)
+    assert t["st"] == status
+
+
+def test_zolw_n_przy_stalym_zakresie(sc):
+    assert sc.turtle_info(daily([100.0] * 80))["n"] == pytest.approx(2)
+
+
+def test_moj_filtr(sc):
+    ok = {"price": 20.0, "avg_vol20": 1e6, "avg_dollar_vol": 2e7, "vol_ratio_1d": 1.5, "vol_last": 1.5e6}
+    sc.EXCH.update(AAA="NASDAQ", BBB="NYSE American")
+    assert sc.my_filter_ok("AAA", ok)
+    assert not sc.my_filter_ok("BBB", ok)
+    for k, v in dict(price=5.0, avg_vol20=5e5, avg_dollar_vol=1e7, vol_ratio_1d=1.49, vol_last=5e5).items():
+        assert not sc.my_filter_ok("AAA", {**ok, k: v}), k
+
+
+INTRADAY = [("2026-12-22 15:50", 99, 500), ("2026-12-22 15:55", 100, 500), ("2026-12-22 16:30", 104, 200),
+            ("2026-12-23 08:00", 110, 300), ("2026-12-23 09:30", 112, 400_000), ("2026-12-23 10:25", 115, 600_000)]
+
+
+def test_poza_sesja_liczona_od_zamkniecia(sc):
+    m = sc.ext_metrics(bars(INTRADAY[:4]), "pre", dt.date(2026, 12, 23))
+    assert (m["ref_close"], m["pm_price"], m["pm_vol"]) == (100, 110, 500)
+    assert m["ses"]["after"]["v"] == 200 and m["ses"]["pre"]["p"] == 110
+
+
+def test_ceny_na_zywo_i_filtr_live(sc, clock, monkeypatch):
+    clock.set(2026, 12, 23, 10, 30)
+    monkeypatch.setattr(sc, "yf_download_intraday", lambda part: pd.concat({"AAA": bars(INTRADAY)}, axis=1))
+    q = sc.live_quotes(["AAA"])
+    assert (q["AAA"]["p"], q["AAA"]["prev"], q["AAA"]["vol"]) == (115, 100, 1_000_000)
+    rec = {"ticker": "AAA", "exch": "NYSE", "avg_vol": 2_000_000, "avg_dollar_vol": 2e8}
+    gone = {"ticker": "ZZZ", "live": {"p": 1}, "mf_live": 1}
+    sc.apply_live([rec, gone], q)
+    assert rec["live"]["chg"] == pytest.approx(0.15)
+    assert rec["live"]["rvol"] == pytest.approx(1e6 / (2e6 * 0.21), abs=0.01) and rec["mf_live"] == 1
+    assert "live" not in gone and gone["mf_live"] is None

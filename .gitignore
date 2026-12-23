@@ -1,0 +1,4 @@
+__pycache__/
+.pytest_cache/
+scan_out/
+swing_out/
