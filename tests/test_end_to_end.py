@@ -1,5 +1,6 @@
 """Cała ścieżka na sztucznym rynku: dwa wieczorne pełne skany i skan w sesji → baza → strona w przeglądarce."""
 import argparse
+import datetime
 import json
 import os
 import re
@@ -58,7 +59,9 @@ class FakeYahoo:
 
 @pytest.fixture
 def scanned(sc, db, clock, monkeypatch, tmp_path):
-    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(download=FakeYahoo(clock).download))
+    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(
+        download=FakeYahoo(clock).download,
+        Ticker=lambda t: types.SimpleNamespace(calendar={"Earnings Date": [datetime.date(2026, 12, 28)]} if t < "M" else {})))
     monkeypatch.setattr(sc, "load_universe", lambda: (sc.EXCH.update({t: "NYSE" for t in NAMES}), {t: f"Spółka {t}" for t in NAMES})[1])
     monkeypatch.setattr(sc, "fetch_sectors", lambda *a, **k: False)
     monkeypatch.setattr(sc, "fetch_apewisdom", lambda **k: {"AAA": {"mentions": 50, "mentions_24h_ago": 10, "rank": 1, "name": "<b>x</b>"}})
@@ -83,6 +86,12 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     meta, bt = scanned.get("swing/meta"), scanned.get("swing/backtest")
     assert meta["last_bar"] == "2026-12-23" and meta["scan_mode"] == "quick" and meta["live_ts"]
     assert scanned.get("swing/pm_meta/session") == "pre"
+    recs = {r["ticker"]: r for r in scanned.get("swing/latest/results")}
+    assert recs["AAA"]["earnings_date"] == "2026-12-28" and "wyniki za 4 d" in recs["AAA"]["flags"]
+    assert scanned.get("swing/earnings/AAA/c") == "2026-12-24"              # po 3 dniach data sprawdzona ponownie
+    dips = [r for r in recs.values() if r.get("moment") == "dip"]
+    assert dips and set(r["ticker"] for r in dips) <= set(scanned.get("swing/strong"))
+    assert {"dip"} <= {g["key"] for g in bt["track"]["groups"] if g["n"]}
     rows = bt["track"]["rows"]
     assert any(r.get("mfp", {}).get("days") for r in rows), "brak historii Mojego filtra"
     assert any(r.get("tt", {}).get("fill") for r in rows), "brak wejść Żółwia"
@@ -103,6 +112,8 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert "Wejście nastąpiło" in t["hist"] and "✓" in t["hist"]
     assert out["filtered"] and out["detail"]
     assert out["badSort"] == []
+    assert out["earn"] == {"cell": "⚠ 4 d", "hidden": True, "first": True}
+    assert out["moment"] == {"only": True, "live": ["dip", "late"], "text": True, "study": True}
     assert out["live"] == {"price": True, "scroll": 120, "form": "NVDA,12.5,S", "typing": True, "after": True, "detail": "true,3,150"}
     assert {"mfnow", "mfhist", "trk", "trkgrp", "btlast", "jopen", "jclosed", "tt", "tthist"} <= {k for k, n in out["sorted"].items() if n > 1}
     assert out["keep"] == {"mf": True, "trk": True, "vis": 60, "all": out["keep"]["all"]} and out["keep"]["all"] > 60

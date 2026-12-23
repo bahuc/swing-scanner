@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v13.2"
+VERSION = "v13.3"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -433,6 +433,8 @@ def tech_metrics(df, light=False):
     down = -delta.clip(upper=0)
     rs = up.ewm(alpha=1 / 14, adjust=False).mean() / down.ewm(alpha=1 / 14, adjust=False).mean()
     rsi = float((100 - 100 / (1 + rs)).fillna(50).iloc[-1])
+    rs2 = up.ewm(alpha=1 / 2, adjust=False).mean().iloc[-1] / max(down.ewm(alpha=1 / 2, adjust=False).mean().iloc[-1], 1e-12)
+    day_rng = float(h.iloc[-1] - lo.iloc[-1])
 
     pc = c.shift(1)
     tr = pd.concat([h - lo, (h - pc).abs(), (lo - pc).abs()], axis=1).max(axis=1)
@@ -463,6 +465,10 @@ def tech_metrics(df, light=False):
         "brk20": bool(last > prior20), "brk55": bool(prior55 is not None and last > prior55),
         "low10": float(lo.tail(10).min()), "low20": float(lo.tail(20).min()),
         "rsi": rsi,
+        "rsi2": float(100 - 100 / (1 + rs2)),
+        "gap": float(df["Open"].iloc[-1] / c.iloc[-2] - 1) if "Open" in df else 0.0,
+        "clv": float((last - lo.iloc[-1]) / day_rng) if day_rng > 0 else 0.5,      # 1 = zamknięcie na szczycie dnia
+        "mom12": float(c.iloc[-22] / c.iloc[max(-253, -len(c))] - 1) if len(c) >= 245 else None,   # rok bez ostatniego miesiąca
         "atr": atr,
         "turtle": turtle_info(df) if not light else None,
         "atr_pct": atr / last,
@@ -703,6 +709,38 @@ def history_baseline(hist, today, ticker, key, min_days=2, max_days=10):
 # --------------------------------------------------------------------------- #
 # Scoring + flagi + sygnały tekstowe
 # --------------------------------------------------------------------------- #
+# Moment wejścia: tylko to, co przeszło badanie z 23.12.2026 (1644 spółki, 10.2021-12.2026, kupno na otwarciu
+# następnej sesji, wynik po 10 sesjach względem średniej wszystkich spółek; do 06.2024 / od 07.2024):
+#   wzrost > 25% w 5 dni: -2,1% / -2,0%;  luka > 5% na wolumenie > 3x z mocnym zamknięciem: -1,0% / -3,4%;
+#   silna spółka (top 20% rocznego wzrostu) z RSI(2) < 10: +0,6% / +0,6% (słaba przewaga, przed kosztami).
+# Wybicia, ciasne konsolidacje i cofnięcia do średniej przewagi nie miały, dlatego ich tu nie ma.
+DIP_MAX = 25
+
+
+def in_study_universe(m):
+    return m["price"] > 5 and m["avg_dollar_vol"] > 10e6 and 0.01 <= m["atr_pct"] <= 0.12
+
+
+def strong_tickers(metrics):
+    """Spółki z najwyższych 20% rocznego wzrostu (bez ostatniego miesiąca): ticker -> percentyl 80-99."""
+    xs = sorted((m["mom12"], t) for t, m in metrics.items() if m.get("mom12") is not None and in_study_universe(m))
+    n = len(xs)
+    if n < 50:
+        return {}
+    return {t: min(99, int(100 * (i + 1) / n)) for i, (_, t) in enumerate(xs) if (i + 1) / n > 0.8}
+
+
+def entry_moment(m, strong=None):
+    """('late' | 'dip' | None, wyjaśnienie)"""
+    if m["ret_5d"] > 0.25:
+        return "late", f"wzrost {m['ret_5d'] * 100:.0f}% w 5 dni"
+    if m.get("gap", 0) > 0.05 and m["vol_ratio_1d"] > 3 and m.get("clv", 0) > 0.6:
+        return "late", f"luka +{m['gap'] * 100:.0f}% na wolumenie {m['vol_ratio_1d']:.1f}×"
+    if strong and m.get("rsi2", 50) < 10 and in_study_universe(m):
+        return "dip", f"roczny wzrost lepszy niż u {strong}% spółek, a RSI(2) spadło do {m['rsi2']:.0f}"
+    return None, None
+
+
 def build_record(sym, name, m, social, hist, today, fv=None, ctx=None):
     s_vol = vol_score(m)
     s_trend = trend_score(m)
@@ -768,8 +806,16 @@ def build_record(sym, name, m, social, hist, today, fv=None, ctx=None):
         flags.append("mały float")
     if fv.get("short_float") and fv["short_float"] >= 20:
         flags.append("wysoki short")
-    if fv.get("earnings_days") is not None and 0 <= fv["earnings_days"] <= 7:
-        flags.append(f"wyniki za {fv['earnings_days']} d")
+    earn_date = (((ctx or {}).get("earnings") or {}).get(sym) or {}).get("d")
+    earn_days = fv.get("earnings_days")
+    if earn_date and earn_date != "-":              # data z Yahoo (bez konta Finviz)
+        earn_days = (dt.date.fromisoformat(earn_date) - now_eastern().date()).days
+        if earn_days < 0:
+            earn_date = earn_days = None
+    else:
+        earn_date = None
+    if earn_days is not None and 0 <= earn_days <= 7:
+        flags.append({0: "wyniki dziś", 1: "wyniki jutro"}.get(earn_days, f"wyniki za {earn_days} d"))
 
     # --- siła względna i sektor (ctx pochodzi z fetch_market_context / cache sektorów)
     ctx = ctx or {}
@@ -787,6 +833,7 @@ def build_record(sym, name, m, social, hist, today, fv=None, ctx=None):
     if sec_rs20 is not None and sec_rs20 < -0.03:
         flags.append("słaby sektor")
 
+    moment, moment_why = entry_moment(m, (ctx.get("strong") or {}).get(sym))
     sig = []
     if m.get("brk55"):
         sig.append("Wybicie ponad 55-dniowe maksimum (styl Żółwi)")
@@ -859,7 +906,8 @@ def build_record(sym, name, m, social, hist, today, fv=None, ctx=None):
         "low10": r2(m.get("low10")), "low20": r2(m.get("low20")),
         "mcap": r2(fv.get("mcap"), 0), "float": r2(fv.get("float"), 0),
         "short_float": r2(fv.get("short_float"), 1), "fv_rel_vol": r2(fv.get("rel_vol")),
-        "earnings_days": fv.get("earnings_days"),
+        "earnings_days": earn_days, "earnings_date": earn_date,
+        "moment": moment, "moment_why": moment_why,
     }
     return rec
 
@@ -1022,6 +1070,39 @@ def rs_percentile(x, breaks):
         return None
     import bisect
     return int(max(0, min(99, bisect.bisect_right(breaks, x) - 1)))
+
+
+def fetch_earnings(tickers, cache, budget_s=90):
+    """Daty najbliższych wyników kwartalnych z Yahoo. cache: ticker -> {d: data albo '-', c: dzień sprawdzenia}.
+    Pytamy ponownie, gdy data minęła albo wpis jest starszy niż 3 dni (Yahoo często zmienia daty szacunkowe)."""
+    import yfinance as yf
+    today = now_eastern().date()
+
+    def stale(e):
+        try:
+            return (today - dt.date.fromisoformat(e["c"])).days >= 3 or (e["d"] != "-" and e["d"] < today.isoformat())
+        except (KeyError, TypeError, ValueError):
+            return True
+    t0, added, fails = time.time(), 0, 0
+    for t in tickers:
+        if not stale(cache.get(t)):
+            continue
+        if time.time() - t0 > budget_s:
+            break
+        try:
+            ds = (yf.Ticker(t).calendar or {}).get("Earnings Date") or []
+            ds = sorted(d.isoformat()[:10] for d in (ds if isinstance(ds, (list, tuple)) else [ds]))
+            cache[t] = {"d": next((d for d in ds if d >= today.isoformat()), "-"), "c": today.isoformat()}
+            added, fails = added + 1, 0
+        except Exception:
+            fails += 1
+            if fails >= 6:
+                SOURCE_STATUS["daty_wynikow"] = "zablokowane"
+                break
+        time.sleep(0.1)
+    known = sum(1 for t in tickers if (cache.get(t) or {}).get("d", "-") != "-")
+    SOURCE_STATUS.setdefault("daty_wynikow", f"ok ({known} spółek)" if known else "brak")
+    return added
 
 
 def fetch_sectors(tickers, cache, limit=60):
@@ -1589,6 +1670,7 @@ TRACK_DAYS = 183                   # jak długo śledzić spółkę od ostatnieg
 TRACK_H = (1, 3, 5, 10, 20)
 TRACK_GROUPS = [("all", "Wszystkie śledzone"), ("top", "Wysoki score (top listy)"), ("mf", "Mój filtr"),
                 ("s2", "Żółw: wybicie 55 dni"), ("s1", "Żółw: wybicie 20 dni"), ("near", "Żółw: blisko wybicia"),
+                ("dip", "Korekta silnej spółki"), ("late", "Za późno (po dużym skoku)"),
                 ("social", "Silne social"), ("watch", "★ obserwowane")]
 
 
@@ -1603,6 +1685,8 @@ def record_tags(r, top_set):
         tags.append(st)
     if (r.get("scores") or {}).get("social") is not None and (r["scores"]["social"] or 0) >= 0.5:
         tags.append("social")
+    if r.get("moment"):
+        tags.append(r["moment"])
     if r.get("watch"):
         tags.append("watch")
     return tags
@@ -2172,6 +2256,12 @@ def run_live(args, out_dir, today):
         if isinstance(rs_breaks, dict):
             rs_breaks = list(rs_breaks.values())
 
+    if scan_mode == "full":
+        strong = EXTRA["strong"] = strong_tickers(metrics)
+    else:
+        strong = fb_get("swing/strong") if FB["url"] else None
+        strong = strong if isinstance(strong, dict) else {}
+
     # kandydaci: najlepsi technicznie + wszystko, co jest na topie w social + ★ i pozycje
     pre = sorted(metrics, key=lambda t: -(0.55 * vol_score(metrics[t]) + 0.45 * trend_score(metrics[t])))
     cand = list(pre[:args.candidates])
@@ -2189,6 +2279,10 @@ def run_live(args, out_dir, today):
     order = {"s2": 0, "s1": 1, "near": 2}
     tq.sort(key=lambda t: (order[metrics[t]["turtle"]["st"]], -(metrics[t].get("ret_60d") or 0)))
     for t in tq[:TURTLE_MAX]:
+        if t not in cand:
+            cand.append(t)
+    dips = sorted((t for t in strong if t in metrics and entry_moment(metrics[t], strong[t])[0] == "dip"), key=lambda t: -strong[t])
+    for t in dips[:DIP_MAX]:
         if t not in cand:
             cand.append(t)
     if scan_mode == "full":
@@ -2213,6 +2307,18 @@ def run_live(args, out_dir, today):
             EXTRA["sectors"] = sec_cache
             if not FB["url"]:
                 sp.write_text(json.dumps(sec_cache), encoding="utf-8")
+
+    earn = {}
+    if not getattr(args, "no_sectors", False):
+        ep = out_dir / "earnings.json"
+        earn = (fb_get("swing/earnings") if FB["url"] else load_history(ep) if ep.exists() else None) or {}
+        if not isinstance(earn, dict):
+            earn = {}
+        if fetch_earnings(cand, earn):
+            old = (now_eastern().date() - dt.timedelta(days=30)).isoformat()
+            EXTRA["earnings"] = {t: e for t, e in earn.items() if e.get("c", "") >= old}
+            if not FB["url"]:
+                ep.write_text(json.dumps(EXTRA["earnings"]), encoding="utf-8")
 
     token = os.environ.get("X_BEARER_TOKEN")
     SOURCE_STATUS["x_api"] = "ok" if token else "pominięte (brak X_BEARER_TOKEN)"
@@ -2256,7 +2362,7 @@ def run_live(args, out_dir, today):
         SOURCE_STATUS["yahoo_newsy"] = "ok" if any(v.get("news") for v in social_all.values()) else "brak"
 
     log("[5/5] Liczę scoring i zapisuję wyniki...")
-    ctx = {"bench": (market or {}).get("bench"), "rs_breaks": rs_breaks, "sector_of": sec_cache,
+    ctx = {"bench": (market or {}).get("bench"), "rs_breaks": rs_breaks, "sector_of": sec_cache, "earnings": earn, "strong": strong,
            "sector_rs": {x["etf"]: x["rs_20d"] for x in (market or {}).get("sectors", []) if x.get("rs_20d") is not None}}
     recs = []
     for t in cand:
@@ -2537,6 +2643,10 @@ def fb_upload_extras():
         fb_put("swing/rs_dist", EXTRA["rs_breaks"], critical=False)
     if EXTRA.get("sectors"):
         fb_put("swing/sectors", EXTRA["sectors"], critical=False)
+    if EXTRA.get("strong"):
+        fb_put("swing/strong", EXTRA["strong"], critical=False)
+    if EXTRA.get("earnings"):
+        fb_put("swing/earnings", EXTRA["earnings"], critical=False)
 
 
 def fb_upload_premarket(payload):

@@ -111,6 +111,37 @@ srv.listen(0, '127.0.0.1', async () => {
     await page.click('#tabs button[data-tab="mf"]');
     out.filtered = await page.evaluate(() => DATA.results.filter(isMF).length);
     for(const v of ['ret', 'low', 'mfe', 'd']) await page.selectOption('#mfS', v);
+    // daty wyników: kolumna, sortowanie od najbliższych i filtr
+    out.earn = await page.evaluate(() => {
+      const has = DATA.results.filter(r => earnDays(r) != null).map(r => r.ticker), was = {...sort};
+      setTab('scan'); ['onlyMF', 'onlyWatch', 'onlyRS'].forEach(i => { $('#' + i).checked = false; });
+      sort = {key: 'earn', dir: firstDir(COLS, 'earn')}; render();
+      const top = document.querySelector('#tableArea tbody tr'), n = COLS.findIndex(c => c.k === 'earn');
+      const r = {cell: top.children[n].textContent, first: has.includes(top.dataset.t)};
+      $('#hideEarn').checked = true; render();
+      r.hidden = has.length > 0 && ![...document.querySelectorAll('#tableArea tbody tr')].some(x => has.includes(x.dataset.t));
+      $('#hideEarn').checked = false; sort = was; render(); setTab('mf'); return r;
+    });
+    // moment wejścia: filtr, opis na karcie, „za późno” liczone na żywo
+    out.moment = await page.evaluate(() => {
+      const d = DATA.results.find(r => r.moment === 'dip'), was = d.live, L = d.spark_close, k = L.length, now = Date.now() / 1000, r = {};
+      setTab('scan'); $('#fMoment').value = 'dip'; render();
+      const seen = [...document.querySelectorAll('#tableArea tbody tr')];
+      r.only = seen.length > 0 && seen.every(x => x.textContent.includes('korekta w sile')); $('#fMoment').value = ''; render();
+      const live = x => { d.live = {p: L[k - 5] * x, prev: L[k - 1], ts: now, chg: 0}; return moment(d).k; };
+      r.live = [live(1.1), live(1.3)]; d.live = was;
+      openDetail(d.ticker); r.text = $('#detail').textContent.includes('Korekta silnej spółki'); closeDetail();
+      setTab('bt'); r.study = $('#btArea').textContent.includes('Badanie momentu wejścia'); setTab('mf'); return r;
+    });
+    await page.evaluate(() => { setTab('scan'); $('#fMoment').value = 'dip'; render(); });
+    await page.screenshot({path: path.join(shots, 'moment_list.png')});
+    await page.evaluate(() => { $('#fMoment').value = ''; render(); openDetail(DATA.results.find(r => r.moment === 'dip').ticker); });
+    await page.waitForTimeout(400);
+    await page.screenshot({path: path.join(shots, 'moment.png')});
+    await page.evaluate(() => { closeDetail(); setTab('bt'); });
+    await page.waitForTimeout(400);
+    await page.locator('.box', {hasText: 'Badanie momentu wejścia'}).screenshot({path: path.join(shots, 'study.png')});
+    await page.evaluate(() => setTab('mf'));
     // ceny na żywo dochodzą w tle: nowa cena w tabeli, a przewinięcie, sortowanie i wpisywany formularz zostają
     out.live = await page.evaluate(async db => {
       const put = (p, v) => fetch(`${db}/swing/${p}.json`, {method: 'PUT', body: JSON.stringify(v)});

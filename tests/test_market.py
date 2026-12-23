@@ -1,4 +1,6 @@
 """Sesje, wskaźniki, Żółw, Mój filtr, ceny na żywo i poza sesją."""
+import types
+import sys
 import datetime as dt
 
 import pandas as pd
@@ -107,3 +109,47 @@ def test_swieca_dzienna_kompletna_po_skroconej_sesji(sc, clock):
     assert sc.session_in_progress()
     clock.set(2026, 12, 24, 13, 10)
     assert not sc.session_in_progress()
+
+
+def test_daty_wynikow(sc, clock, monkeypatch):
+    clock.set(2026, 12, 23, 23, 30)                       # w Nowym Jorku nadal 23.12, w UTC już 24.12
+    D, asked = dt.date, []
+    cal = {"AAA": [D(2026, 12, 23), D(2026, 12, 28)], "BBB": [D(2026, 11, 2)], "CCC": []}
+
+    class Ticker:
+        def __init__(self, t):
+            asked.append(t)
+            self.calendar = {"Earnings Date": cal[t]} if t in cal else (_ for _ in ()).throw(OSError("blokada"))
+
+    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(Ticker=Ticker))
+    cache = {"OLD": {"d": "2027-02-01", "c": "2026-12-21"}}
+    assert sc.fetch_earnings(["AAA", "BBB", "CCC", "OLD"], cache) == 3
+    assert [cache[t]["d"] for t in ("AAA", "BBB", "CCC")] == ["2026-12-23", "-", "-"] and "OLD" not in asked
+    clock.set(2026, 12, 24, 10, 0)                        # data minęła: pytamy ponownie tylko o AAA
+    asked.clear()
+    assert sc.fetch_earnings(["AAA", "BBB", "CCC", "OLD"], cache) == 1 and asked == ["AAA", "OLD"]     # OLD: 3 dni, pytanie nieudane
+    assert cache["AAA"]["d"] == "2026-12-28"
+    sc.SOURCE_STATUS.clear()
+    sc.fetch_earnings([f"X{i}" for i in range(20)], {})
+    assert sc.SOURCE_STATUS["daty_wynikow"] == "zablokowane"
+
+
+def test_moment_wejscia(sc):
+    m = {"ret_5d": 0.02, "gap": 0.0, "vol_ratio_1d": 1.0, "clv": 0.5, "rsi2": 6, "price": 50, "avg_dollar_vol": 5e7, "atr_pct": 0.03}
+    k = lambda strong=None, **ch: sc.entry_moment(dict(m, **ch), strong)[0]
+    assert (k(90), k(None), k(90, rsi2=12), k(90, price=4)) == ("dip", None, None, None)
+    assert (k(90, ret_5d=0.26), k(gap=0.06, vol_ratio_1d=3.5, clv=0.8), k(gap=0.06, vol_ratio_1d=2)) == ("late", "late", None)
+    ms = {f"T{i}": dict(m, mom12=i / 100) for i in range(100)}
+    ms["NEW"], ms["TANI"] = dict(m, mom12=None), dict(m, mom12=9, price=2)
+    st = sc.strong_tickers(ms)
+    assert len(st) == 20 and min(st.values()) == 81 and st["T99"] == 99
+
+
+def test_wskazniki_momentu(sc):
+    c = list(range(100, 360)) + [340]
+    df = pd.DataFrame({"Open": c, "High": [x + 1 for x in c], "Low": [x - 1 for x in c], "Close": c, "Volume": 1e6},
+                      index=pd.bdate_range("2025-12-01", periods=261), dtype=float)
+    r = sc.tech_metrics(df)
+    assert r["mom12"] == pytest.approx(c[-22] / c[-253] - 1) and r["rsi2"] < 10 and r["clv"] == 0.5
+    assert r["gap"] == pytest.approx(340 / 359 - 1)
+    assert sc.tech_metrics(df.tail(130))["mom12"] is None and sc.tech_metrics(df.iloc[:-1])["rsi2"] > 99

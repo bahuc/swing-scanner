@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v13.2</title>
+<title>Swing Scanner v13.3</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -68,6 +68,7 @@
   .flag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:5px;background:#2a2314;color:var(--warn);border:1px solid #5a4a26;margin-right:4px}
   .flag.red{background:#2c1718;color:var(--bad);border-color:#5e2b2c}
   .livedot{color:var(--good);font-size:9px;margin-left:4px;vertical-align:middle}
+  .flag.green{background:#12291f;color:var(--good,#4cc2a0);border-color:#245a45}
   .flag.blue{background:#13233a;color:var(--accent2);border-color:#264769}
   .star{color:#3a465c;font-size:16px;cursor:pointer} .star.on{color:var(--warn)}
   .empty{padding:50px 24px;text-align:center;color:var(--muted)}
@@ -165,7 +166,7 @@
 <body>
 <header>
   <div>
-    <h1>Swing Scanner<small>v13.2</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v13.3</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -197,6 +198,8 @@
     <label class="flt"><input type="checkbox" id="onlyMF"> <b>Mój filtr</b> (jak w Finviz)</label>
     <label class="flt"><input type="checkbox" id="onlyRS"> tylko silni (RS ≥ 70)</label>
     <label class="flt"><input type="checkbox" id="onlySocial"> tylko z danymi social</label>
+    <label class="flt">Moment wejścia <select id="fMoment"><option value="">wszystkie</option><option value="dip">tylko korekta w sile</option><option value="nolate">bez „za późno?”</option></select></label>
+    <label class="flt"><input type="checkbox" id="hideEarn"> ukryj spółki z wynikami w 7 dni</label>
     <label class="flt"><input type="checkbox" id="hideFlag"> ukryj „ryzyko pump" i „rozciągnięte"</label>
     <label class="flt"><input type="checkbox" id="onlyWatch"> tylko ★ i moje pozycje</label>
     <label class="flt">Dodaj ★ <input type="text" id="addT" placeholder="np. NVDA" maxlength="5" style="width:90px;text-transform:uppercase"> <button id="btnAddT" type="button" class="sm">+</button></label>
@@ -450,7 +453,7 @@ function cmpVals(x, y, dir){
   if(nx || ny) return nx - ny;
   return dir * (typeof x === 'string' || typeof y === 'string' ? String(x).localeCompare(String(y), 'pl') : x - y);
 }
-const firstDir = (cols, k) => { const c = cols.find(x => x.k === k); return c && c.l && k !== 'flags' ? 1 : -1; };
+const firstDir = (cols, k) => { const c = cols.find(x => x.k === k); return c && (c.asc || (c.l && k !== 'flags')) ? 1 : -1; };
 // lista „Sortuj" i przycisk kierunku nad kartami (telefon – karty nie mają nagłówków)
 function sortBar(selId, dirId, cols, so){
   const sel = $(selId);
@@ -505,6 +508,7 @@ const COLS = [
   { k:'pillars', t:'Filary', get:r=>r.pillars },
   { k:'rs', t:'RS', m:'Siła względna (RS)', get:r=>r.rs_rank },
   { k:'price', t:'Cena', get:r=>curPrice(r) },
+  { k:'moment', t:'Moment', m:'Moment wejścia', get:r=>momentRank(r) },
   { k:'today', t:'Dziś', m:'Zmiana dziś (na żywo)', get:r=>liveOk(r) ? r.live.chg : null },
   { k:'rvol', t:'Wol. dziś', m:'Wolumen dziś', get:r=>liveOk(r) ? r.live.rvol : null },
   { k:'ret_1d', t:'1d', m:'Zmiana 1 dzień', get:r=>r.ret_1d },
@@ -518,6 +522,7 @@ const COLS = [
   { k:'media', t:'Media', get:r=>r.news_3d },
   { k:'fv', t:'Float · Short', m:'Float', get:r=>r.float },
   { k:'avg_dollar_vol', t:'Obrót/d', m:'Średni obrót', get:r=>r.avg_dollar_vol },
+  { k:'earn', t:'Wyniki za', m:'Dni do wyników', asc:true, get:r=>earnDays(r) },
   { k:'flags', t:'Flagi', m:'Liczba flag', l:true, get:r=>r.flags.length },
   { k:'spark', t:'30d', nosort:true, get:r=>0 },
 ];
@@ -550,6 +555,28 @@ function mfSec(r){
 const liveOk = r => !!(r && r.live && r.live.p != null && (Date.now() / 1000 - (r.live.ts || 0)) < 6 * 3600);
 const curPrice = r => liveOk(r) ? r.live.p : r.price;
 const dayCell = r => { const c = liveOk(r) ? r.live.chg : r.ret_1d; return `<td class="${cls(c)}">${liveOk(r) ? '<b>' + pct(c) + '</b>' : pct(c)}</td>`; };      // zmiana dziś, a poza sesją z ostatniej sesji
+// dni do wyników kwartalnych liczone na bieżąco z daty (Nowy Jork), nie z chwili skanu
+const earnDays = r => { if(!r) return null; const n = r.earnings_date ? Math.round((Date.parse(r.earnings_date) - Date.parse(todayET())) / 864e5) : r.earnings_days; return n != null && n >= 0 ? n : null; };
+const earnText = r => { const n = earnDays(r); return n == null ? '–' : n === 0 ? 'dziś' : n === 1 ? 'jutro' : n + ' d'; };
+const earnCell = r => { const n = earnDays(r); return `<td data-v="${n ?? ''}" class="${n != null && n <= 7 ? 'neg' : ''}">${n != null && n <= 7 ? '⚠ ' : ''}${earnText(r)}</td>`; };
+// moment wejścia: ocena z ostatniej pełnej sesji, a „za późno” także na żywo (wzrost ponad 25% w 5 sesji razem z dzisiejszą)
+function moment(r){
+  const s = r.spark_close || [], n = s.length;
+  if(r.moment !== 'late' && n > 5 && liveOk(r) && r.live.prev && Math.abs(r.live.prev / s[n - 1] - 1) < .005){
+    const g = r.live.p / s[n - 5] - 1;
+    if(g > .25) return {k: 'late', why: `wzrost ${Math.round(g * 100)}% w 5 dni (razem z dzisiejszą sesją)`};
+  }
+  return {k: r.moment || '', why: r.moment_why || ''};
+}
+const momentRank = r => ({dip: 2, late: 0})[moment(r).k] ?? 1;
+const momentChip = r => ({dip: '<span class="flag green">korekta w sile</span>', late: '<span class="flag red">za późno?</span>'})[moment(r).k] || '';
+const momentCell = r => `<td data-v="${momentRank(r)}">${momentChip(r) || '<span class="mut">–</span>'}</td>`;
+function momentSec(r){
+  const m = moment(r), e = earnDays(r);
+  const t = {dip: `<b class="pos">Korekta silnej spółki</b>: ${esc(m.why)}. W badaniu 5 lat notowań takie spółki były po 10 sesjach średnio o 0,6% lepsze od rynku. To mała przewaga: tylko ok. połowa przypadków wypadła lepiej.`,
+    late: `<b class="neg">Możliwe, że za późno</b>: ${esc(m.why)}. W badaniu kupno w takim momencie dawało po 10 sesjach wynik średnio o 1–3% gorszy od rynku.`}[m.k] || 'Nic szczególnego: ani świeża korekta silnej spółki, ani pogoń za dużym skokiem.';
+  return `<div class="sec"><h3>Moment wejścia</h3><div>${t}</div>${e != null && e <= 7 ? `<div class="neg" style="margin-top:6px">⚠ Wyniki kwartalne ${e > 1 ? 'za ' : ''}${earnText(r)}. Kurs może otworzyć się z dużą luką, a stop przed nią nie chroni.</div>` : ''}</div>`;
+}
 const isMF = r => (liveOk(r) && r.mf_live != null) ? !!r.mf_live : !!r.mf;
 const liveTime = r => liveOk(r) ? new Date(r.live.ts * 1000).toLocaleTimeString('pl-PL', {hour: '2-digit', minute: '2-digit'}) : '';
 const flagHtml = f => `<span class="flag ${(f==='ryzyko pump'||f==='wysoki short')?'red':((f==='poza listą skanera'||f==='★ / pozycja')?'blue':'')}">${esc(f)}</span>`;
@@ -571,6 +598,7 @@ function filtered(){
   const q = $('#q').value.trim().toLowerCase();
   const minS = +$('#minScore').value, minV = +$('#minVol').value, sec = $('#fSector').value;
   const onlySocial = $('#onlySocial').checked, hideFlag = $('#hideFlag').checked, onlyWatch = $('#onlyWatch').checked, onlyRS = $('#onlyRS').checked, onlyMF = $('#onlyMF').checked;
+  const fm = $('#fMoment').value;
   let rows = DATA.results.filter(r => {
     if(q && !(r.ticker.toLowerCase().includes(q) || (r.name||'').toLowerCase().includes(q))) return false;
     if(r.score < minS) return false;
@@ -580,6 +608,8 @@ function filtered(){
     if(onlyMF && !isMF(r)) return false;
     if(onlySocial && r.scores.social == null) return false;
     if(hideFlag && (r.flags.includes('ryzyko pump') || r.flags.includes('rozciągnięta'))) return false;
+    if(fm === 'dip' ? moment(r).k !== 'dip' : fm === 'nolate' && moment(r).k === 'late') return false;
+    if($('#hideEarn').checked && (earnDays(r) ?? 99) <= 7) return false;
     if(onlyWatch && !isMine(r.ticker)) return false;
     return true;
   });
@@ -613,6 +643,7 @@ function render(){
     ['≥3 filary „na plus"', hot],
     ['Silne social (≥0.5)', soc],
     ['Mój filtr', all.filter(isMF).length],
+    ['Korekta w sile', all.filter(r => moment(r).k === 'dip').length],
     ['Silni (RS ≥ 80)', all.filter(r => (r.rs_rank ?? 0) >= 80).length],
     ['Z flagą ryzyka', all.filter(r=>r.flags.includes('ryzyko pump')||r.flags.includes('rozciągnięta')).length],
   ].map(([k,v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
@@ -634,7 +665,7 @@ function render(){
       <td><b>${num(r.score,1)}</b><span class="scorebar"><i style="width:${r.score}%"></i></span></td>
       <td>${r.pillars}/4</td><td>${rs}</td>
       <td>${num(curPrice(r))}${liveOk(r) ? '<span class="livedot" title="na żywo">●</span>' : ''}</td>
-      <td class="${liveOk(r) ? cls(r.live.chg) : ''}">${liveOk(r) ? '<b>' + pct(r.live.chg) + '</b>' : '<span class="mut">–</span>'}</td>
+      ${momentCell(r)}<td class="${liveOk(r) ? cls(r.live.chg) : ''}">${liveOk(r) ? '<b>' + pct(r.live.chg) + '</b>' : '<span class="mut">–</span>'}</td>
       <td>${liveOk(r) && r.live.rvol != null ? `<b class="${r.live.rvol >= 1.5 ? 'pos' : ''}">${num(r.live.rvol, 1)}×</b>` : '<span class="mut">–</span>'}</td>
       <td class="${cls(r.ret_1d)}">${pct(r.ret_1d)}</td>
       <td class="${cls(r.ret_5d)}">${pct(r.ret_5d)}</td>
@@ -644,12 +675,12 @@ function render(){
       <td class="${r.rsi>75?'neg':''}">${num(r.rsi,0)}</td>
       <td>${reddit}</td><td>${st}</td><td>${media}</td>
       <td>${r.float!=null||r.short_float!=null?`${r.float!=null?money(r.float):'–'} · <span class="${(r.short_float||0)>=20?'neg':''}">${r.short_float!=null?num(r.short_float,1)+'%':'–'}</span>`:'<span class="mut">–</span>'}</td>
-      <td>${money(r.avg_dollar_vol)}</td>
+      <td>${money(r.avg_dollar_vol)}</td>${earnCell(r)}
       <td class="l">${flags}</td>
       <td>${spark(r.spark_close)}</td></tr>`;
   }).join('');
   const mcards = rows.map(r => {
-    const flags = (isMF(r) ? '<span class="flag blue">Mój filtr</span>' : '') + r.flags.map(flagHtml).join('');
+    const flags = momentChip(r) + (isMF(r) ? '<span class="flag blue">Mój filtr</span>' : '') + r.flags.map(flagHtml).join('');
     const soc = [r.reddit_mentions!=null?`Reddit ${r.reddit_mentions} <span class="${(r.reddit_growth||0)>=1.5?'pos':''}">×${num(r.reddit_growth,1)}</span>`:null,
                  r.st_msgs_day!=null?`ST ${Math.round(r.st_msgs_day)}/d${r.st_trending?' 🔥':''}`:null,
                  r.news_3d!=null?`${r.news_3d} news`:null].filter(Boolean).join(' · ');
@@ -693,6 +724,7 @@ function openDetail(t){
       <div><span>Wczorajsze zamknięcie:</span> ${num(r.live.prev)}</div><div><span>Zakres dziś:</span> ${num(r.live.lo)}–${num(r.live.hi)}</div>
       <div><span>Wolumen dziś:</span> ${Number(r.live.vol || 0).toLocaleString('pl-PL')}</div><div><span>Wolumen względny dziś:</span> ${r.live.rvol != null ? num(r.live.rvol, 2) + '×' : '–'}</div></div>
       <div class="note">Score i sygnały liczone są z pełnych sesji dziennych. Ceny z Yahoo mogą mieć do 15 minut opóźnienia.</div></div>` : ''}
+    ${momentSec(r)}
     <div class="sec"><h3>Cena – 30 dni</h3>${spark(r.spark_close, 420, 80)}</div>
     <div class="sec"><h3>Wolumen – 30 dni (niebieskie = ostatnie 5 dni, linia = średnia bazowa)</h3>${volBars(r.spark_vol)}</div>
     <div class="sec"><h3>Filary scoringu</h3>${P('Wolumen',sc.vol)}${P('Trend',sc.trend)}${P('Social',sc.social)}${P('Media',sc.media)}</div>
@@ -712,7 +744,7 @@ function openDetail(t){
       <div><span>vs SMA20 / SMA50:</span> ${pct(r.sma20_dist)} / ${pct(r.sma50_dist)}</div><div><span>Do 20d szczytu:</span> ${pct(r.dist_high20)}</div>
       <div><span>Reddit:</span> ${r.reddit_mentions ?? '–'} (rank ${r.reddit_rank ?? '–'}, ×${num(r.reddit_growth,1)})</div><div><span>StockTwits:</span> ${r.st_msgs_day!=null?Math.round(r.st_msgs_day)+'/d':'–'} ${r.st_bull!=null?'· '+Math.round(r.st_bull*100)+'% bycze':''}</div>
       <div><span>Branża:</span> ${esc(r.industry||'–')}</div><div><span>Kapitalizacja:</span> ${r.mcap!=null?money(r.mcap)+' USD':'–'}</div>
-      <div><span>Float / Short float:</span> ${r.float!=null?money(r.float):'–'} / ${r.short_float!=null?num(r.short_float,1)+'%':'–'}</div><div><span>Wyniki kwartalne za:</span> ${r.earnings_days!=null?r.earnings_days+' d':'–'}</div>
+      <div><span>Float / Short float:</span> ${r.float!=null?money(r.float):'–'} / ${r.short_float!=null?num(r.short_float,1)+'%':'–'}</div><div><span>Wyniki kwartalne za:</span> ${earnText(r)}${r.earnings_date?' ('+dmy(r.earnings_date)+')':''}</div>
       <div><span>Finviz rel. vol:</span> ${r.fv_rel_vol!=null?num(r.fv_rel_vol,1)+'×':'–'}</div><div><span>Google Trends:</span> ${r.trends_ratio!=null?'×'+num(r.trends_ratio,1):'–'}</div>
       <div><span>X (cashtag):</span> ${r.x_ratio!=null?'×'+num(r.x_ratio,1)+' ('+r.x_count_7d+'/7d)':'–'}</div>
       <div><span>Wybicie 20d / 55d:</span> ${r.brk20?'<b class="pos">tak</b>':'nie'} / ${r.brk55?'<b class="pos">tak</b>':'nie'}</div>
@@ -929,6 +961,11 @@ function trkBind(){
   $('#trkQ').onchange = e => { TRK.q = e.target.value.trim(); re(); };
   const m = $('#trkMore'); if(m) m.onclick = () => { TRK.open = true; re(); };
 }
+const STUDY = [['Wzrost ponad 25% w 5 dni', -2.11, -1.97], ['Luka ponad 5% w górę, wolumen ponad 3×, mocne zamknięcie', -1.00, -3.40], ['Wybicie 55 dni na wolumenie 1,5×', -.51, -.34],
+  ['Wybicie 55 dni (Żółw)', -.14, -.03], ['Mój filtr', -.07, .13], ['Korekta silnej spółki: top 20% roku i RSI(2) poniżej 10', .59, .64]];
+const studyBox = () => `<div class="box"><h3>Badanie momentu wejścia (23.12.2026)</h3><div class="tablewrap"><table class="narrow" data-s="study"><thead><tr><th class="l ns">Kupno po sygnale</th><th class="ns">10.2021–06.2024</th><th class="ns">07.2024–12.2026</th></tr></thead><tbody>
+  ${STUDY.map(([l, a, b]) => `<tr><td class="l" style="white-space:normal">${l}</td><td data-v="${a}" class="${cls(a)}">${spct(a / 100, 1)}</td><td data-v="${b}" class="${cls(b)}">${spct(b / 100, 1)}</td></tr>`).join('')}</tbody></table></div>
+  <div class="note">Wynik po 10 sesjach w porównaniu ze średnią wszystkich spółek z tego samego dnia. Próba: 1644 spółki z USA, kupno na otwarciu następnej sesji, bez kosztów i stopów. Brakuje spółek, które zniknęły z giełdy. Sprawdziłem ponad 30 warunków, więc część wyników może być przypadkiem. To średnie z przeszłości, nie prognoza.</div></div>`;
 function renderBT(){
   const area = $('#btArea');
   if(!BT || (!BT.hist && !BT.live && !BT.track)){
@@ -961,7 +998,7 @@ function renderBT(){
       ${L.rows.map(r => `<tr><td class="l" data-v="${esc(r.d)}">${esc(r.d)}</td><td class="l tk">${esc(r.t)}</td><td>${num(r.s, 0)}</td>${[1, 3, 5, 10].map(h => `<td class="${cls(r['r' + h])}">${spct(r['r' + h])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
       : '<div class="empty" style="padding:20px">Jeszcze za wcześnie: potrzeba co najmniej jednej sesji po zapisaniu pierwszego skanu.</div>'}</div>`;
   }
-  area.innerHTML = out;
+  area.innerHTML = out + studyBox();
   trkBind();
 }
 
@@ -1002,8 +1039,9 @@ function renderJournal(){
       stat('Najlepsza / najgorsza', `${usd(S.best)} / ${usd(S.worst)}`), stat('Średni czas', num(S.days, 1) + ' d')].join('')
     : `<div class="intro" style="padding:0 0 8px">Statystyki pojawią się po zamknięciu pierwszej transakcji.</div>`;
   const curve = S && S.n >= 2 ? (() => { const sorted = S.rows.slice().sort((a, b) => (a.t.cd || '').localeCompare(b.t.cd || '')); let c = 0; const v = [0].concat(sorted.map(x => (c += x.pl))); return `<div class="box"><h3>Krzywa kapitału (zamknięte transakcje, USD)</h3>${spark(v, 700, 90, '#5aa9ff')}</div>`; })() : '';
+  const rec = k => DATA && DATA.results.find(r => r.ticker === k);
   const openRows = opens.map(t => { const lp = lastPrice(t.t), c = lp ? tradeCalc(t, lp.p) : null;
-    return `<tr><td class="l tk">${esc(t.t)}</td><td>${t.sd === 'S' ? 'Short' : 'Long'}</td><td>${num(t.en)}</td><td>${lp ? num(lp.p) + ` <span class="mut">(${lp.src})</span>` : '<span class="mut">brak</span>'}</td>
+    return `<tr><td class="l tk">${esc(t.t)}${(earnDays(rec(t.t)) ?? 99) <= 7 ? `<div class="neg" style="font-size:11px">⚠ wyniki: ${earnText(rec(t.t))}</div>` : ''}</td><td>${t.sd === 'S' ? 'Short' : 'Long'}</td><td>${num(t.en)}</td><td>${lp ? num(lp.p) + ` <span class="mut">(${lp.src})</span>` : '<span class="mut">brak</span>'}</td>
       <td class="${cls(c && c.pl)}">${c ? usd(c.pl) : '–'}</td><td class="${cls(c && c.plp)}">${c ? spct(c.plp) : '–'}</td><td class="${cls(c && c.R)}">${c && c.R != null ? num(c.R, 2) + ' R' : '–'}</td>
       <td>${num(t.st)}</td><td>${t.tg ? num(t.tg) : '–'}</td><td>${t.q}</td><td>${c ? usd(c.risk$) : '–'}</td><td>${daysBetween(t.od, todayISO())} d</td>
       <td class="l"><button class="sm" data-jclose="${esc(t.id)}">Zamknij</button> <button class="sm" data-jstop="${esc(t.id)}">Stop</button> <button class="sm" data-jdel="${esc(t.id)}">Usuń</button></td></tr>`; }).join('');
@@ -1104,11 +1142,11 @@ function renderTurtle(){
   const rows = filt.map(r => { const t = r.turtle, st = ttStatus(r), P = ttPlan(r, TT.sys);
     return `<tr data-tt="${esc(r.ticker)}" class="${ttSel === r.ticker ? 'sel' : ''}"><td class="l"><span class="tk">${esc(r.ticker)}</span>${isW(r.ticker) ? ' ★' : ''}<div class="mut" style="font-size:11px">${esc((r.name || '').slice(0, 26))}</div></td>
       <td class="${TTST[st][1]}" data-v="${4 - ord[st]}"><b>${TTST[st][0]}</b>${liveOk(r) && (st === 's1' || st === 's2') && t.st !== st ? ' <span class="livedot">●</span>' : ''}</td>
-      <td>${num(curPrice(r))}</td>${dayCell(r)}<td data-v="${t.n / curPrice(r)}">${num(t.n)} <span class="mut">(${pct(t.n / curPrice(r), 1)})</span></td>
+      <td>${num(curPrice(r))}</td>${momentCell(r)}${dayCell(r)}<td data-v="${t.n / curPrice(r)}">${num(t.n)} <span class="mut">(${pct(t.n / curPrice(r), 1)})</span></td>
       <td>${num(P.lvl)}</td><td>${st === 'near' ? num(t.dist, 2) + ' N' : '–'}</td>
       <td><b>${num(P.entry)}</b>${P.late ? ' <span class="warnc">za daleko</span>' : ''}</td><td>${num(P.stop)}</td><td>${P.q}</td><td>${num(P.exit)}</td>
       <td>${TT.sys === 'S1' ? (t.s1_last === 'win' ? '<span class="warnc">pomiń S1</span>' : t.s1_last === 'loss' ? '<span class="pos">OK</span>' : '<span class="mut">–</span>') : '<span class="mut">n/d</span>'}</td>
-      <td class="${(r.rs_rank ?? 0) >= 70 ? 'pos' : ''}">${r.rs_rank ?? '–'}</td></tr>`; }).join('');
+      <td class="${(r.rs_rank ?? 0) >= 70 ? 'pos' : ''}">${r.rs_rank ?? '–'}</td>${earnCell(r)}</tr>`; }).join('');
   area.innerHTML = ttViewBar() + `<div class="intro" style="padding-left:0">${ttIntro()}</div>
     <div class="box"><h3>Twoje ustawienia</h3><div class="form">
       <label>Kapitał (USD)<input id="ttAcc" type="number" min="100" step="100" value="${TT.acc}"></label>
@@ -1118,7 +1156,7 @@ function renderTurtle(){
       <label>Pokaż<select id="ttShow">${[['all', 'wybicia + blisko wybicia'], ['s2', 'tylko wybicia 55 dni'], ['s1', 'tylko wybicia 20 dni'], ['near', 'tylko blisko wybicia'], ['trend', 'trend trwa']].map(([v, l]) => `<option value="${v}"${TT.show === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
     </div><div class="note">Jedna jednostka = tyle akcji, żeby ruch ceny o 1N zmieniał wartość pozycji o ${num(TT.risk, 1)}% kapitału (${usd(TT.acc * TT.risk / 100)}). Ze stopem 2N ryzyko jednej jednostki wynosi ok. ${num(TT.risk * 2, 1)}% kapitału. Otwarte pozycje Żółwia w dzienniku: <b>${opensT}</b> (limit w oryginalnych zasadach: 12 jednostek w jednym kierunku).</div></div>
     <div class="cards" style="padding:4px 0 8px">${[['Wybicie 55 dni', cnt('s2')], ['Wybicie 20 dni', cnt('s1')], ['Blisko wybicia (≤ 0,5 N)', cnt('near')], ['Trend trwa', cnt('trend')]].map(([k, v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('')}</div>
-    ${filt.length ? `<div class="tablewrap"><table data-s="tt" style="min-width:1120px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Status</th><th class="ns">Cena</th><th class="ns">Dziś</th><th class="ns">N (zmienność)</th><th class="ns">Poziom wybicia</th><th class="ns">Do wybicia</th><th class="ns">Wejście</th><th class="ns">Stop 2N</th><th class="ns">Akcji / jedn.</th><th class="ns">Wyjście</th><th class="ns">Filtr S1</th><th class="ns">RS</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    ${filt.length ? `<div class="tablewrap"><table data-s="tt" style="min-width:1120px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Status</th><th class="ns">Cena</th><th class="ns">Moment</th><th class="ns">Dziś</th><th class="ns">N (zmienność)</th><th class="ns">Poziom wybicia</th><th class="ns">Do wybicia</th><th class="ns">Wejście</th><th class="ns">Stop 2N</th><th class="ns">Akcji / jedn.</th><th class="ns">Wyjście</th><th class="ns">Filtr S1</th><th class="ns">RS</th><th class="ns">Wyniki za</th></tr></thead><tbody>${rows}</tbody></table></div>`
       : '<div class="empty" style="padding:24px">Brak spółek w tym widoku.</div>'}
     <div id="ttDet">${ttSel ? ttDetail(ttSel) : '<div class="note" style="padding:10px 0">Kliknij spółkę, żeby zobaczyć pełny plan: wejście, dokładki, stopy i wyjście.</div>'}</div>`;
   ttViewBind();
@@ -1186,11 +1224,11 @@ function renderMF(){
   const gc = h => h ? `${spct(h.avg, 1)} · ${Math.round((h.win || 0) * 100)}%` : '–';
   area.innerHTML = `<div class="intro" style="padding-left:0"><b>Mój filtr</b> = Twój screener z Finviz: Nasdaq lub NYSE, cena powyżej $5, średni wolumen powyżej 500 tys., średni obrót powyżej $10 mln, wolumen względny co najmniej 1,5× i wolumen sesji powyżej 500 tys. W czasie sesji liczony na żywo.</div>
     <div class="box"><h3>Teraz w filtrze: ${now.length} ${now.length === 1 ? 'spółka' : 'spółek'}</h3>
-    ${now.length ? `<div class="tablewrap"><table class="narrow" data-s="mfnow" style="min-width:1040px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Cena</th><th class="ns">Dziś</th><th class="ns">5 dni</th><th class="ns">Zmienność</th><th class="ns">Wol. względny</th><th class="ns">Wolumen</th><th class="ns">Score</th><th class="ns">RS</th><th class="l ns">Sektor</th><th class="ns">W filtrze od</th><th class="ns">Od tego dnia</th></tr></thead><tbody>
+    ${now.length ? `<div class="tablewrap"><table class="narrow" data-s="mfnow" style="min-width:1040px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Cena</th><th class="ns">Moment</th><th class="ns">Dziś</th><th class="ns">5 dni</th><th class="ns">Zmienność</th><th class="ns">Wol. względny</th><th class="ns">Wolumen</th><th class="ns">Score</th><th class="ns">RS</th><th class="ns">Wyniki za</th><th class="l ns">Sektor</th><th class="ns">W filtrze od</th><th class="ns">Od tego dnia</th></tr></thead><tbody>
       ${now.map(r => { const s = mfSince(r.ticker), L = liveOk(r); return `<tr data-mfo="${esc(r.ticker)}" style="cursor:pointer"><td class="l"><span class="tk">${esc(r.ticker)}</span>${isW(r.ticker) ? ' ★' : ''}<div class="mut" style="font-size:11px">${esc((r.name || '').slice(0, 28))}</div></td>
-        <td>${num(curPrice(r))}${L ? '<span class="livedot">●</span>' : ''}</td>${dayCell(r)}<td class="${cls(r.ret_5d)}">${pct(r.ret_5d)}</td><td>${pct(r.atr_pct)}</td>
+        <td>${num(curPrice(r))}${L ? '<span class="livedot">●</span>' : ''}</td>${momentCell(r)}${dayCell(r)}<td class="${cls(r.ret_5d)}">${pct(r.ret_5d)}</td><td>${pct(r.atr_pct)}</td>
         <td><b class="pos">${num(lv(r), 1)}×</b>${L ? '' : ' <span class="mut">(ost. sesja)</span>'}</td><td>${money(L ? r.live.vol : r.vol_last)}</td>
-        <td>${num(r.score, 0)}</td><td class="${(r.rs_rank ?? 0) >= 70 ? 'pos' : ''}">${r.rs_rank ?? '–'}</td><td class="l mut">${esc(r.sector || '')}</td>
+        <td>${num(r.score, 0)}</td><td class="${(r.rs_rank ?? 0) >= 70 ? 'pos' : ''}">${r.rs_rank ?? '–'}</td>${earnCell(r)}<td class="l mut">${esc(r.sector || '')}</td>
         <td data-v="${s ? esc(s.d) : todayET()}">${s ? dmy(s.d) : '<span class="mut">dziś</span>'}</td><td>${s && s.days ? `<b class="${cls(s.ret)}">${spct(s.ret, 1)}</b>` : '–'}</td></tr>`; }).join('')}
     </tbody></table></div><div class="note">Kliknij spółkę, żeby otworzyć jej pełną kartę.</div>` : '<div class="empty" style="padding:16px">W tej chwili żadna spółka nie spełnia filtra (albo dane jeszcze się nie załadowały).</div>'}</div>
     <div class="box"><h3>Historia: co działo się ze spółkami po wejściu do filtra</h3>
@@ -1342,7 +1380,7 @@ document.addEventListener('change', e => {
 });
 try { $('#onlyMF').checked = localStorage.getItem('swing_mf') === '1'; } catch(e) {}
 $('#onlyMF').addEventListener('change', () => { try { localStorage.setItem('swing_mf', $('#onlyMF').checked ? '1' : '0'); } catch(e) {} });
-['q','minScore','minVol','onlySocial','hideFlag','onlyWatch','onlyRS','onlyMF','fSector'].forEach(id => $('#'+id).addEventListener('input', () => {
+['q','minScore','minVol','onlySocial','fMoment','hideEarn','hideFlag','onlyWatch','onlyRS','onlyMF','fSector'].forEach(id => $('#'+id).addEventListener('input', () => {
   $('#minScoreV').textContent = $('#minScore').value; $('#minVolV').textContent = (+$('#minVol').value).toFixed(1)+'×'; render();
 }));
 ['pmGap','pmMine','pmHideSmall','pmUp'].forEach(id => $('#'+id).addEventListener('input', renderPM));
