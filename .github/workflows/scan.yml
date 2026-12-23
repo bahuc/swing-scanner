@@ -56,11 +56,11 @@ jobs:
           fi
           echo "Tryb: $MODE"
           if [ "$MODE" = "telegram_test" ]; then
-            python swing_scanner_v12.py --firebase --telegram-test
+            python swing_scanner_v13.py --firebase --telegram-test
           elif [ "$MODE" = "auto" ]; then
-            python swing_scanner_v12.py --firebase --mode auto --loop-minutes 330 --out scan_out
+            python swing_scanner_v13.py --firebase --mode auto --loop-minutes 330 --out scan_out
           else
-            python swing_scanner_v12.py --firebase --mode "$MODE" --out scan_out
+            python swing_scanner_v13.py --firebase --mode "$MODE" --out scan_out
           fi
 
       - name: Następna tura (premarket / sesja)

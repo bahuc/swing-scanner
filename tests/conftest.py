@@ -98,6 +98,7 @@ def db(sc, monkeypatch):
             body = json.dumps(obj).encode()
             self.send_response(200)
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("Access-Control-Allow-Origin", "*")      # strona w testach ma inny adres
             self.end_headers()
             self.wfile.write(body)
 

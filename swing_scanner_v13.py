@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Swing Scanner v12
+Swing Scanner v13
 ================
 Skanuje rynek USA w poszukiwaniu spółek, które od kilku dni mają:
   * rosnący wolumen (i zdrową strukturę trendu),
@@ -13,16 +13,16 @@ Wynik: results.json, results.csv oraz samodzielny raport HTML (swing_report.html
 
 Uruchomienie (po zamknięciu sesji USA, żeby ostatnia świeca była kompletna):
     pip install yfinance pandas requests pytrends
-    python swing_scanner_v12.py                       # cały rynek USA (jednorazowo)
-    python swing_scanner_v12.py --serve               # strona na żywo: localhost + przycisk Odśwież + auto
-    python swing_scanner_v12.py --tickers PBF,MXL,OSS # tylko Twoja lista
-    python swing_scanner_v12.py --finviz-csv export.csv      # uniwersum z screenera Finviz (CSV)
-    python swing_scanner_v12.py --finviz-url "<URL screenera>"  # Finviz Elite (FINVIZ_API_KEY)
-    python swing_scanner_v12.py --firebase --mode quick   # chmura (GitHub Actions): zapis wyników do Firebase
-    python swing_scanner_v12.py --firebase --mode ext     # poza sesją USA: after-hours, noc, premarket
-    python swing_scanner_v12.py --firebase --mode auto    # chmura: sam wybiera quick / ext / pomija przerwę
-    python swing_scanner_v12.py --firebase --mode auto --loop-minutes 50   # pętla: ceny na żywo co 5 min
-    python swing_scanner_v12.py --demo                # podgląd na danych syntetycznych
+    python swing_scanner_v13.py                       # cały rynek USA (jednorazowo)
+    python swing_scanner_v13.py --serve               # strona na żywo: localhost + przycisk Odśwież + auto
+    python swing_scanner_v13.py --tickers PBF,MXL,OSS # tylko Twoja lista
+    python swing_scanner_v13.py --finviz-csv export.csv      # uniwersum z screenera Finviz (CSV)
+    python swing_scanner_v13.py --finviz-url "<URL screenera>"  # Finviz Elite (FINVIZ_API_KEY)
+    python swing_scanner_v13.py --firebase --mode quick   # chmura (GitHub Actions): zapis wyników do Firebase
+    python swing_scanner_v13.py --firebase --mode ext     # poza sesją USA: after-hours, noc, premarket
+    python swing_scanner_v13.py --firebase --mode auto    # chmura: sam wybiera quick / ext / pomija przerwę
+    python swing_scanner_v13.py --firebase --mode auto --loop-minutes 50   # pętla: ceny na żywo co 5 min
+    python swing_scanner_v13.py --demo                # podgląd na danych syntetycznych
 
 Opcjonalnie X (płatne API): ustaw zmienną środowiskową X_BEARER_TOKEN.
 
@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v12"
+VERSION = "v13"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -1634,32 +1634,62 @@ def seed_tracker_from_snaps(tr, snaps):
 
 
 def _sim_turtle(df, tp):
-    """Symulacja transakcji Żółwia od dnia setupu: wypełnienie, stop 2N, wyjście na minimum 10/20 dni. Wynik w R."""
+    """Symulacja transakcji Żółwia od dnia sygnału: czy wejście się wypełniło, stop 2N, wyjście na minimum 10/20 dni.
+    Zwraca też daty, ceny i zmianę w %, żeby na stronie było widać przebieg krok po kroku."""
     dates = [x.date().isoformat() for x in df.index]
     if tp["d"] not in dates:
         return None
     i = dates.index(tp["d"])
     H, L, C, O = (df[k].astype(float).values for k in ("High", "Low", "Close", "Open"))
     N, entry, look = float(tp["n"]), float(tp["entry"]), (20 if tp["sys"] == "S2" else 10)
+    last = float(C[-1])
+    base = {"sig_d": tp["d"], "entry_lvl": r2(entry), "now": r2(last), "stop0": None}
     if tp.get("broke"):
-        fill, j0 = entry, i + 1
+        fill, jf = entry, i
     else:
         fill = None
         for j in range(i + 1, min(i + 11, len(H))):
             if H[j] >= entry:
-                fill, j0 = max(entry, O[j]), j + 1
+                fill, jf = max(entry, O[j]), j
                 break
         if fill is None:
-            return {"st": "pending" if len(H) - 1 - i < 10 else "nofill"}
+            near = (entry - last) / N if N else None
+            return dict(base, st="pending" if len(H) - 1 - i < 10 else "nofill",
+                        to_entry=r2((entry / last - 1), 4) if last else None, to_entry_n=r2(near, 2))
     stop = fill - 2 * N
-    for k in range(j0, len(H)):
+    base.update(fill=r2(fill), fill_d=dates[jf], stop0=r2(stop))
+    hi = fill
+    for k in range(jf + 1, len(H)):
         if L[k] <= stop:
-            return {"st": "stop", "fill": r2(fill), "exit": r2(stop), "R": -1.0, "days": k - j0 + 1}
+            ex = min(stop, O[k])                    # luka w dół poniżej stopu: realne wyjście po cenie otwarcia
+            return dict(base, st="stop", exit=r2(ex), exit_d=dates[k], R=r2((ex - fill) / (2 * N)), pct=r2(ex / fill - 1, 4),
+                        days=k - jf, mfe=r2(hi / fill - 1, 4))
         lvl = float(L[max(0, k - look):k].min())
         if L[k] < lvl:
             ex = min(lvl, O[k]) if O[k] < lvl else lvl
-            return {"st": "exit", "fill": r2(fill), "exit": r2(ex), "R": r2((ex - fill) / (2 * N)), "days": k - j0 + 1}
-    return {"st": "open", "fill": r2(fill), "now": r2(C[-1]), "R": r2((C[-1] - fill) / (2 * N)), "days": len(H) - j0}
+            return dict(base, st="exit", exit=r2(ex), exit_d=dates[k], R=r2((ex - fill) / (2 * N)),
+                        pct=r2(ex / fill - 1, 4), days=k - jf, mfe=r2(max(hi, H[k]) / fill - 1, 4))
+        hi = max(hi, H[k])
+    exit_now = float(L[max(0, len(L) - look):].min())
+    return dict(base, st="open", R=r2((last - fill) / (2 * N)), pct=r2(last / fill - 1, 4), days=len(H) - 1 - jf,
+                mfe=r2(hi / fill - 1, 4), exit_lvl=r2(exit_now))
+
+
+def _perf_full(df, d):
+    """Od dnia d: cena wtedy, teraz, zmiana, największy wzrost i spadek po drodze, liczba sesji."""
+    dates = [x.date().isoformat() for x in df.index]
+    later = [k for k, x in enumerate(dates) if x >= d]
+    if not later:
+        return None
+    i0 = later[0]
+    c, h, lo = (df[k].astype(float).values for k in ("Close", "High", "Low"))
+    p0 = float(c[i0])
+    if p0 <= 0:
+        return None
+    days = len(c) - 1 - i0
+    return {"d": dates[i0], "p0": r2(p0), "ret": r2(c[-1] / p0 - 1, 4), "days": days,
+            "mfe": r2(h[i0 + 1:].max() / p0 - 1, 4) if days > 0 else None,
+            "mae": r2(lo[i0 + 1:].min() / p0 - 1, 4) if days > 0 else None}
 
 
 def _perf(df, d, spy_c, spy_dates):
@@ -1685,7 +1715,7 @@ def _perf(df, d, spy_c, spy_dates):
     return out
 
 
-def evaluate_tracker(tr, prices, spy_df, on_list):
+def evaluate_tracker(tr, prices, spy_df, on_list, mf_now=None):
     rows = []
     gperf = {k: [] for k, _ in TRACK_GROUPS}
     spy_c = spy_df["Close"].dropna() if spy_df is not None else None
@@ -1710,7 +1740,7 @@ def evaluate_tracker(tr, prices, spy_df, on_list):
             continue
         days = len(c) - 1 - i0
         row = {"t": t, "d": d, "g0": e.get("g0") or [], "g": e.get("g") or [], "s": e.get("s"), "p0": r2(p0),
-               "p": r2(c[-1]), "ret": r2(c[-1] / p0 - 1, 4), "days": days, "on": 1 if t in on_list else 0,
+               "p": r2(c[-1]), "ret": r2(c[-1] / p0 - 1, 4), "days": days, "on": 1 if t in on_list else 0, "mfn": 1 if t in (mf_now or ()) else 0,
                "n": e.get("n"), "last": e.get("last"),
                "mfe": r2(h[i0 + 1:].max() / p0 - 1, 4) if days > 0 else None,
                "mae": r2(lo[i0 + 1:].min() / p0 - 1, 4) if days > 0 else None}
@@ -1731,11 +1761,18 @@ def evaluate_tracker(tr, prices, spy_df, on_list):
                 pf = _perf(df, dd, spy_c, spy_dates)
                 if pf:
                     gperf[key].append(pf)
+        if gd.get("mf"):
+            try:
+                pm = _perf_full(df, gd["mf"])
+                if pm:
+                    row["mfp"] = pm
+            except Exception:
+                pass
         if e.get("tp"):
             try:
                 sim = _sim_turtle(df, e["tp"])
                 if sim:
-                    row["tt"] = dict(sim, sys=e["tp"]["sys"])
+                    row["tt"] = dict(sim, sys=e["tp"]["sys"], broke=e["tp"].get("broke", 0), lvl=e["tp"].get("lvl"))
             except Exception:
                 pass
         rows.append(row)
@@ -2252,7 +2289,8 @@ def run_live(args, out_dir, today):
             if missing:
                 log(f"      śledzone spółki spoza dzisiejszej listy notowań: {len(missing)} – dopobieram")
                 prices.update(download_prices(missing, period="1y", track=False))
-            bt["track"] = evaluate_tracker(tr, prices, MKT_PX.get("SPY"), {r["ticker"] for r in recs})
+            bt["track"] = evaluate_tracker(tr, prices, MKT_PX.get("SPY"), {r["ticker"] for r in recs},
+                                           {r["ticker"] for r in recs if r.get("mf")})
             EXTRA["tracker"] = tr
             if not FB["url"]:
                 tp_path.write_text(json.dumps(tr), encoding="utf-8")

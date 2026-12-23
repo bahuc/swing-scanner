@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v12</title>
+<title>Swing Scanner v13</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -164,7 +164,7 @@
 <body>
 <header>
   <div>
-    <h1>Swing Scanner<small>v12</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v13</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -178,6 +178,7 @@
 
 <nav id="tabs" class="tabs">
   <button data-tab="scan" class="on">Skaner</button>
+  <button data-tab="mf">Mój filtr</button>
   <button data-tab="pm">Poza sesją</button>
   <button data-tab="bt">Backtest</button>
   <button data-tab="j">Dziennik</button>
@@ -217,6 +218,7 @@
   <main><div id="tableArea"></div></main>
 </section>
 
+<section id="tabMF" class="tab" hidden><div class="pad" id="mfArea"></div></section>
 <section id="tabPM" class="tab" hidden>
   <div class="intro" id="pmIntro"></div>
   <div class="bar" id="pmBar">
@@ -405,14 +407,14 @@ function openModal(){ renderModal(); $('#modal').hidden = false; }
 function setTab(n){
   tab = n;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === n));
-  const ids = {scan:'#tabScan', pm:'#tabPM', bt:'#tabBT', j:'#tabJ', tt:'#tabT', rules:'#tabR'};
+  const ids = {scan:'#tabScan', mf:'#tabMF', pm:'#tabPM', bt:'#tabBT', j:'#tabJ', tt:'#tabT', rules:'#tabR'};
   Object.keys(ids).forEach(k => { $(ids[k]).hidden = k !== n; });
   try { history.replaceState(null, '', n === 'scan' ? location.pathname + location.search : '#' + n); } catch(e) {}
-  if(n === 'bt') loadBT(false);
+  if(n === 'bt' || n === 'tt' || n === 'mf') loadBT(false);
   if(n === 'pm') pmPoll(false);
   renderTab();
 }
-function renderTab(){ if(tab === 'scan') render(); else if(tab === 'pm') renderPM(); else if(tab === 'bt') renderBT(); else if(tab === 'j') renderJournal(); else if(tab === 'tt') renderTurtle(); else renderRules(); }
+function renderTab(){ if(tab === 'scan') render(); else if(tab === 'pm') renderPM(); else if(tab === 'bt') renderBT(); else if(tab === 'j') renderJournal(); else if(tab === 'tt') renderTurtle(); else if(tab === 'mf') renderMF(); else renderRules(); }
 function refreshAll(){ renderMarket(); renderTab(); }
 
 // ===================== pasek rynku =====================
@@ -542,7 +544,7 @@ function render(){
       return; }
     if(REMOTE){ area.innerHTML = `<div class="drop empty"><b>Ładuję dane z bazy…</b><br>Jeśli to trwa długo: baza jest pusta (uruchom skaner w GitHub: Actions → Run workflow) albo adres bazy jest błędny.</div>`; return; }
     if(LIVE){ area.innerHTML = `<div class="drop empty"><b>Trwa pierwsze skanowanie rynku…</b><br>To potrwa od kilku do kilkunastu minut (pobieranie notowań tysięcy spółek). Strona sama się odświeży, gdy wyniki będą gotowe.</div>`; return; }
-    area.innerHTML = `<div class="drop empty"><b>Brak danych.</b><br>Uruchom skaner (<code>python swing_scanner_v12.py</code>), a raport pojawi się w <code>swing_out/swing_report.html</code>,<br>albo wczytaj plik <code>results.json</code> przyciskiem u góry (można też przeciągnąć go na tę stronę).</div>`;
+    area.innerHTML = `<div class="drop empty"><b>Brak danych.</b><br>Uruchom skaner (<code>python swing_scanner_v13.py</code>), a raport pojawi się w <code>swing_out/swing_report.html</code>,<br>albo wczytaj plik <code>results.json</code> przyciskiem u góry (można też przeciągnąć go na tę stronę).</div>`;
     return;
   }
   const rows = filtered();
@@ -812,7 +814,7 @@ async function loadBT(force){
   if(!force && BT && Date.now() - btLoadedAt < 600000) return;
   try{
     const b = await (await fetch(`${DB}/swing/backtest.json`, {cache: 'no-store'})).json();
-    if(b){ BT = normBT(b); btLoadedAt = Date.now(); try { localStorage.setItem('swing_bt', JSON.stringify(BT)); } catch(e) {} if(tab === 'bt') renderBT(); }
+    if(b){ BT = normBT(b); btLoadedAt = Date.now(); try { localStorage.setItem('swing_bt', JSON.stringify(BT)); } catch(e) {} if(tab === 'bt') renderBT(); else if(tab === 'tt') renderTurtle(); else if(tab === 'mf') renderMF(); }
     else if(tab === 'bt') renderBT();
   }catch(e){}
 }
@@ -994,7 +996,9 @@ function jCsvExport(){
 // ===================== zakładka ŻÓŁW (system w stylu Żółwi) =====================
 const TT = (() => { try { return Object.assign({acc: 10000, risk: 1, sys: 'S1', units: 4, show: 'all'}, JSON.parse(localStorage.getItem('swing_tt') || '{}')); } catch(e) { return {acc: 10000, risk: 1, sys: 'S1', units: 4, show: 'all'}; } })();
 const ttSave = () => { try { localStorage.setItem('swing_tt', JSON.stringify(TT)); } catch(e) {} };
-let ttSel = null;
+let ttSel = null, ttView = 'now';
+const ttViewBar = () => `<div class="dbtns" style="margin:0 0 10px"><button type="button" data-ttv="now" class="${ttView === 'now' ? 'pri' : ''}">Sygnały teraz i plan transakcji</button> <button type="button" data-ttv="hist" class="${ttView === 'hist' ? 'pri' : ''}">Historia sygnałów: było wejście? ile zarobiło?</button></div>`;
+const ttViewBind = () => document.querySelectorAll('#tArea [data-ttv]').forEach(b => b.onclick = () => { ttView = b.dataset.ttv; renderTurtle(); });
 const TTST = {s2: ['Wybicie 55 dni', 'pos'], s1: ['Wybicie 20 dni', 'pos'], near: ['Blisko wybicia', 'warnc'], trend: ['Trend trwa', 'mut'], none: ['–', 'mut']};
 function ttStatus(r){
   const t = r.turtle; if(!t) return null;
@@ -1030,8 +1034,9 @@ function ttPlan(r, sys){
 }
 function renderTurtle(){
   const area = $('#tArea');
+  if(ttView === 'hist'){ area.innerHTML = ttViewBar() + ttHistHtml(); const hs = $('#ttHS'); if(hs) hs.onchange = e => { TTH.st = e.target.value; renderTurtle(); }; ttViewBind(); return; }
   const all = DATA ? DATA.results.filter(r => r.turtle) : [];
-  if(!all.length){ area.innerHTML = `<div class="intro" style="padding-left:0">${ttIntro()}</div><div class="drop empty">Brak danych Żółwia. Pojawią się po pierwszym pełnym skanie w wersji v10 (GitHub → Actions → Run workflow → <b>full</b>).</div>`; return; }
+  if(!all.length){ area.innerHTML = ttViewBar() + `<div class="intro" style="padding-left:0">${ttIntro()}</div><div class="drop empty">Brak danych Żółwia. Pojawią się po pierwszym pełnym skanie w wersji v10 (GitHub → Actions → Run workflow → <b>full</b>).</div>`; ttViewBind(); return; }
   const filt = all.filter(r => { const st = ttStatus(r); return TT.show === 'all' ? ['s1', 's2', 'near'].includes(st) : st === TT.show; });
   const ord = {s2: 0, s1: 1, near: 2, trend: 3, none: 4};
   filt.sort((a, b) => (ord[ttStatus(a)] - ord[ttStatus(b)]) || ((b.rs_rank ?? 0) - (a.rs_rank ?? 0)));
@@ -1045,7 +1050,7 @@ function renderTurtle(){
       <td><b>${num(P.entry)}</b>${P.late ? ' <span class="warnc">za daleko</span>' : ''}</td><td>${num(P.stop)}</td><td>${P.q}</td><td>${num(P.exit)}</td>
       <td>${TT.sys === 'S1' ? (t.s1_last === 'win' ? '<span class="warnc">pomiń S1</span>' : t.s1_last === 'loss' ? '<span class="pos">OK</span>' : '<span class="mut">–</span>') : '<span class="mut">n/d</span>'}</td>
       <td class="${(r.rs_rank ?? 0) >= 70 ? 'pos' : ''}">${r.rs_rank ?? '–'}</td></tr>`; }).join('');
-  area.innerHTML = `<div class="intro" style="padding-left:0">${ttIntro()}</div>
+  area.innerHTML = ttViewBar() + `<div class="intro" style="padding-left:0">${ttIntro()}</div>
     <div class="box"><h3>Twoje ustawienia</h3><div class="form">
       <label>Kapitał (USD)<input id="ttAcc" type="number" min="100" step="100" value="${TT.acc}"></label>
       <label>Ryzyko na jednostkę (% kapitału przy ruchu o 1N)<input id="ttRisk" type="number" min="0.1" max="5" step="0.1" value="${TT.risk}"></label>
@@ -1057,6 +1062,7 @@ function renderTurtle(){
     ${filt.length ? `<div class="tablewrap"><table style="min-width:1050px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Status</th><th class="ns">Cena</th><th class="ns">N (zmienność)</th><th class="ns">Poziom wybicia</th><th class="ns">Do wybicia</th><th class="ns">Wejście</th><th class="ns">Stop 2N</th><th class="ns">Akcji / jedn.</th><th class="ns">Wyjście</th><th class="ns">Filtr S1</th><th class="ns">RS</th></tr></thead><tbody>${rows}</tbody></table></div>`
       : '<div class="empty" style="padding:24px">Brak spółek w tym widoku.</div>'}
     <div id="ttDet">${ttSel ? ttDetail(ttSel) : '<div class="note" style="padding:10px 0">Kliknij spółkę, żeby zobaczyć pełny plan: wejście, dokładki, stopy i wyjście.</div>'}</div>`;
+  ttViewBind();
   const bind = (id, key, fn) => $('#' + id).addEventListener('change', e => { TT[key] = fn(e.target.value); ttSave(); renderTurtle(); });
   bind('ttAcc', 'acc', v => Math.max(100, +v || 10000)); bind('ttRisk', 'risk', v => Math.min(5, Math.max(0.1, +v || 1)));
   bind('ttSys', 'sys', v => v); bind('ttUnits', 'units', v => +v); bind('ttShow', 'show', v => v);
@@ -1064,6 +1070,82 @@ function renderTurtle(){
   const b = $('#ttToJ'); if(b) b.onclick = () => { const r = DATA.results.find(x => x.ticker === ttSel), P = ttPlan(r, TT.sys);
     jPrefill = {t: r.ticker, en: P.entry, st: P.stop, q: P.q, nt: `Żółw ${TT.sys}: jednostka 1/${TT.units}, N ${num(P.N)}, dokładka przy ${num(P.units[1] ? P.units[1].px : P.entry)}, wyjście poniżej ${num(P.exit)}`}; setTab('j'); };
 }
+// ----- historia sygnałów Żółwia: czy było wejście i ile od niego zarobiłbyś -----
+const TTH = {st: 'all'};
+const dmy = d => d ? d.slice(8, 10) + '.' + d.slice(5, 7) : '';
+function ttHistHtml(){
+  const K = BT && BT.track;
+  if(!K) return `<div class="box" style="margin-top:14px"><h3>Historia sygnałów Żółwia</h3><div class="empty" style="padding:14px">Ładuję historię… Jeśli się nie pojawi, wypełni się po najbliższym wieczornym pełnym skanie.</div></div>`;
+  const all = K.rows.filter(r => r.tt);
+  const T = r => r.tt;
+  const filled = all.filter(r => T(r).fill != null), open = all.filter(r => T(r).st === 'open'), closed = all.filter(r => ['stop', 'exit'].includes(T(r).st));
+  const wins = closed.filter(r => T(r).R > 0), pend = all.filter(r => T(r).st === 'pending'), nofill = all.filter(r => T(r).st === 'nofill');
+  const avg = (a, f) => a.length ? a.reduce((s, x) => s + f(x), 0) / a.length : null;
+  const avgR = avg(closed, r => T(r).R), avgOpen = avg(open, r => T(r).pct || 0);
+  const pick = {all: all, open: open, closed: closed, pending: pend, nofill: nofill, filled: filled}[TTH.st] || all;
+  const rows = pick.slice().sort((a, b) => (T(b).sig_d || '').localeCompare(T(a).sig_d || ''));
+  const kind = r => r.tt.broke ? (r.tt.sys === 'S2' ? 'Wybicie 55 dni' : 'Wybicie 20 dni') : 'Blisko wybicia';
+  const entryCell = t => t.fill != null ? `<span class="pos">✓ ${dmy(t.fill_d)}</span> po <b>${num(t.fill)}</b>`
+    : t.st === 'pending' ? `<span class="warnc">⏳ czeka</span> <span class="mut">brakuje ${spct(t.to_entry, 1)}</span>` : '<span class="mut">✗ cena nie doszła</span>';
+  const statusCell = t => t.st === 'open' ? `<span class="pos">otwarta</span> <span class="mut">· wyjście poniżej ${num(t.exit_lvl)}</span>`
+    : t.st === 'stop' ? `<span class="neg">zamknięta: stop</span> <span class="mut">${dmy(t.exit_d)} po ${num(t.exit)}</span>`
+    : t.st === 'exit' ? `<span class="${cls(t.R)}">zamknięta: wyjście na minimum</span> <span class="mut">${dmy(t.exit_d)} po ${num(t.exit)}</span>`
+    : t.st === 'pending' ? '<span class="mut">czeka na wejście (do 10 sesji)</span>' : '<span class="mut">bez transakcji</span>';
+  const card = (k, v, c) => `<div class="card"><div class="k">${k}</div><div class="v ${c || ''}">${v}</div></div>`;
+  return `<div class="box" style="margin-top:14px"><h3>Historia sygnałów Żółwia</h3>
+    <p>Każda spółka, która dała sygnał (wybicie albo „blisko wybicia”), jest tu sprawdzana dzień po dniu według zasad: czy cena doszła do poziomu wejścia, czy wybiło stop 2N, czy było wyjście na minimum. Ceny z zamknięć sesji, aktualizacja co wieczór.</p>
+    <div class="cards" style="padding:4px 0 8px">
+      ${card('Sygnałów', all.length)}${card('Wejście nastąpiło', filled.length)}${card('Czeka na wejście', pend.length)}${card('Cena nie doszła', nofill.length)}
+      ${card('Otwarte teraz · średnio', open.length ? `${open.length} · ${spct(avgOpen, 1)}` : '0', cls(avgOpen))}
+      ${card('Zamknięte · wygrane', closed.length ? `${closed.length} · ${Math.round(wins.length / closed.length * 100)}%` : '0')}
+      ${card('Zamknięte · średnio', avgR != null ? num(avgR, 2) + ' R' : '–', cls(avgR))}
+    </div>
+    <div class="form"><label>Pokaż<select id="ttHS">${[['all', 'wszystkie sygnały'], ['filled', 'tylko z wejściem'], ['open', 'otwarte teraz'], ['closed', 'zamknięte'], ['pending', 'czekają na wejście'], ['nofill', 'cena nie doszła']].map(([v, l]) => `<option value="${v}"${TTH.st === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
+    ${rows.length ? `<div class="tablewrap"><table class="narrow" style="min-width:1000px"><thead><tr><th class="l ns">Spółka</th><th class="l ns">Sygnał</th><th class="ns">Poziom wejścia</th><th class="l ns">Wejście</th><th class="ns">Cena teraz</th><th class="ns">Zmiana od wejścia</th><th class="ns">Najwyżej po drodze</th><th class="l ns">Status</th></tr></thead><tbody>
+      ${rows.map(r => { const t = r.tt; return `<tr><td class="l tk">${esc(r.t)}</td><td class="l">${dmy(t.sig_d)} · ${kind(r)} <span class="mut">(${esc(t.sys)})</span></td><td>${num(t.entry_lvl)}</td><td class="l">${entryCell(t)}</td><td>${num(t.now)}</td>
+        <td>${t.pct != null ? `<b class="${cls(t.pct)}">${spct(t.pct, 1)}</b> <span class="mut">(${num(t.R, 2)} R)</span>` : '<span class="mut">–</span>'}</td><td>${t.mfe != null ? `<span class="pos">${spct(t.mfe, 1)}</span>` : '–'}</td><td class="l">${statusCell(t)}</td></tr>`; }).join('')}
+    </tbody></table></div>` : '<div class="empty" style="padding:16px">Brak sygnałów w tym widoku. Historia zbiera się od pierwszego pełnego skanu v11, więc na początku będzie krótka.</div>'}
+    <div class="note">„Zmiana od wejścia” liczona jest od ceny wejścia do dzisiejszego zamknięcia (otwarte) albo do ceny wyjścia (zamknięte). R = wynik w jednostkach ryzyka: −1 R to pełny stop, +2 R to dwa razy tyle zysku, ile ryzykowałeś.</div></div>`;
+}
+
+// ===================== zakładka MÓJ FILTR =====================
+const MFS = {sort: 'd'};
+function mfSince(t){
+  const r = BT && BT.track && BT.track.rows.find(x => x.t === t);
+  return r && r.mfp ? r.mfp : null;
+}
+function renderMF(){
+  const area = $('#mfArea');
+  const now = (DATA ? DATA.results : []).filter(isMF);
+  const lv = r => liveOk(r) ? r.live.rvol : r.vol_ratio_1d;
+  now.sort((a, b) => (lv(b) || 0) - (lv(a) || 0));
+  const K = BT && BT.track, G = K && K.groups.find(g => g.key === 'mf');
+  const hist = K ? K.rows.filter(r => r.mfp) : [];
+  const sk = {d: r => r.mfp.d, ret: r => r.mfp.ret, low: r => -(r.mfp.ret), mfe: r => r.mfp.mfe ?? -9}[MFS.sort];
+  hist.sort((a, b) => { const x = sk(a), y = sk(b); return y > x ? 1 : y < x ? -1 : 0; });
+  const card = (k, v, c) => `<div class="card"><div class="k">${k}</div><div class="v ${c || ''}">${v}</div></div>`;
+  const gc = h => h ? `${spct(h.avg, 1)} · ${Math.round((h.win || 0) * 100)}%` : '–';
+  area.innerHTML = `<div class="intro" style="padding-left:0"><b>Mój filtr</b> = Twój screener z Finviz: Nasdaq lub NYSE, cena powyżej $5, średni wolumen powyżej 500 tys., średni obrót powyżej $10 mln, wolumen względny co najmniej 1,5× i wolumen sesji powyżej 500 tys. W czasie sesji liczony na żywo.</div>
+    <div class="box"><h3>Teraz w filtrze: ${now.length} ${now.length === 1 ? 'spółka' : 'spółek'}</h3>
+    ${now.length ? `<div class="tablewrap"><table class="narrow" style="min-width:900px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Cena</th><th class="ns">Dziś</th><th class="ns">Wol. względny</th><th class="ns">Wolumen</th><th class="ns">Score</th><th class="ns">RS</th><th class="l ns">Sektor</th><th class="ns">W filtrze od</th><th class="ns">Od tego dnia</th></tr></thead><tbody>
+      ${now.map(r => { const s = mfSince(r.ticker), L = liveOk(r); return `<tr data-mfo="${esc(r.ticker)}" style="cursor:pointer"><td class="l"><span class="tk">${esc(r.ticker)}</span>${isW(r.ticker) ? ' ★' : ''}<div class="mut" style="font-size:11px">${esc((r.name || '').slice(0, 28))}</div></td>
+        <td>${num(curPrice(r))}${L ? '<span class="livedot">●</span>' : ''}</td><td class="${L ? cls(r.live.chg) : cls(r.ret_1d)}">${L ? '<b>' + pct(r.live.chg) + '</b>' : pct(r.ret_1d)}</td>
+        <td><b class="pos">${num(lv(r), 1)}×</b>${L ? '' : ' <span class="mut">(ost. sesja)</span>'}</td><td>${money(L ? r.live.vol : r.vol_last)}</td>
+        <td>${num(r.score, 0)}</td><td class="${(r.rs_rank ?? 0) >= 70 ? 'pos' : ''}">${r.rs_rank ?? '–'}</td><td class="l mut">${esc(r.sector || '')}</td>
+        <td>${s ? dmy(s.d) : '<span class="mut">dziś</span>'}</td><td>${s && s.days ? `<b class="${cls(s.ret)}">${spct(s.ret, 1)}</b>` : '–'}</td></tr>`; }).join('')}
+    </tbody></table></div><div class="note">Kliknij spółkę, żeby otworzyć jej pełną kartę.</div>` : '<div class="empty" style="padding:16px">W tej chwili żadna spółka nie spełnia filtra (albo dane jeszcze się nie załadowały).</div>'}</div>
+    <div class="box"><h3>Historia: co działo się ze spółkami po wejściu do filtra</h3>
+    ${K ? `<div class="cards" style="padding:4px 0 8px">${card('Spółek w historii', hist.length)}${card('Średnio do dziś · % na plusie', G && G.avg != null ? `${spct(G.avg, 1)} · ${Math.round((G.win || 0) * 100)}%` : '–', G ? cls(G.avg) : '')}${card('vs S&P 500', G && G.exc != null ? spct(G.exc, 1) : '–', G ? cls(G.exc) : '')}${card('Po 5 sesjach', gc(G && G.h5))}${card('Po 10 sesjach', gc(G && G.h10))}${card('Po 20 sesjach', gc(G && G.h20))}</div>
+      <div class="form"><label>Sortuj<select id="mfS">${[['d', 'najnowsze'], ['ret', 'największy zysk'], ['low', 'największa strata'], ['mfe', 'największy wzrost po drodze']].map(([v, l]) => `<option value="${v}"${MFS.sort === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
+      ${hist.length ? `<div class="tablewrap"><table class="narrow" style="min-width:820px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Weszła do filtra</th><th class="ns">Cena wtedy</th><th class="ns">Teraz</th><th class="ns">Zmiana</th><th class="ns">Najwyżej po drodze</th><th class="ns">Najniżej po drodze</th><th class="ns">Sesji</th><th class="ns">Dziś w filtrze</th></tr></thead><tbody>
+        ${hist.map(r => { const m = r.mfp; return `<tr><td class="l tk">${esc(r.t)}</td><td>${dmy(m.d)}</td><td>${num(m.p0)}</td><td>${num(r.p)}</td><td><b class="${cls(m.ret)}">${m.days ? spct(m.ret, 1) : '–'}</b></td><td class="pos">${m.mfe != null ? spct(m.mfe, 1) : '–'}</td><td class="neg">${m.mae != null ? spct(m.mae, 1) : '–'}</td><td>${m.days}</td><td>${r.mfn ? '<span class="pos">tak</span>' : '<span class="mut">nie</span>'}</td></tr>`; }).join('')}
+      </tbody></table></div>` : '<div class="empty" style="padding:16px">Historia zbiera się od pierwszego pełnego skanu v11.</div>'}
+      <div class="note">„Cena wtedy” to zamknięcie z dnia, w którym spółka pierwszy raz spełniła filtr (wg wieczornego skanu). Spółki zostają w historii przez ok. 6 miesięcy, także gdy z filtra wypadną. Statystyki na górze nabiorą sensu po kilku tygodniach.</div>`
+      : '<div class="empty" style="padding:16px">Ładuję historię…</div>'}</div>`;
+  const s = $('#mfS'); if(s) s.onchange = e => { MFS.sort = e.target.value; renderMF(); };
+  area.querySelectorAll('tr[data-mfo]').forEach(tr => tr.addEventListener('click', () => openDetail(tr.dataset.mfo)));
+}
+
 function ttIntro(){
   return `<b>System w stylu Żółwi</b> szuka spółek, które wybijają się na nowe maksimum z 20 dni (system S1) albo 55 dni (S2), i liczy wszystko, co potrzebne do transakcji: wielkość pozycji ze zmienności (N), stop 2N, dokładki co 0,5N i wyjście na minimum z 10 albo 20 dni. To mechaniczne zasady podążania za trendem. Większość wybić się nie udaje, a zarabia się na kilku dużych trendach, więc liczy się dyscyplina i małe ryzyko na transakcję. Narzędzie liczy arytmetykę, nie jest to rekomendacja.`;
 }
@@ -1300,7 +1382,7 @@ if(REMOTE){
 if(DB && !LIVE){ pmPoll(true); setInterval(() => pmPoll(false), 30000); syncNow(); setInterval(syncNow, 60000); }
 if('serviceWorker' in navigator && location.protocol.startsWith('http') && !LIVE){ navigator.serviceWorker.register('sw.js').catch(() => {}); }
 
-{ const h = location.hash.slice(1); if(['pm', 'bt', 'j', 'tt', 'rules'].includes(h)) tab = h; }
+{ const h = location.hash.slice(1); if(['mf', 'pm', 'bt', 'j', 'tt', 'rules'].includes(h)) tab = h; }
 init();
 setTab(tab);
 if(SYNC) setSync('', '');

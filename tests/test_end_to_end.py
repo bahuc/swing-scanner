@@ -1,0 +1,107 @@
+"""Cała ścieżka na sztucznym rynku: dwa wieczorne pełne skany i skan w sesji → baza → strona w przeglądarce."""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import types
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from conftest import ROOT
+
+NAMES = [f"A{a}{b}" for a in "ABCDEFGHIJKLMNO" for b in "ABCDEFGHIJKLMNOPQRST"]      # 300 spółek
+
+
+class FakeYahoo:
+    """Udaje yfinance: stałe w czasie notowania dzienne i 5-minutowe, przycięte do „teraz”."""
+
+    def __init__(self, clock):
+        self.clock, self.cache = clock, {}
+        self.days = pd.bdate_range("2025-12-01", "2026-12-24")
+
+    def full(self, t):
+        if t not in self.cache:
+            rng = np.random.default_rng(sum(ord(c) * 131 ** i for i, c in enumerate(t)))
+            n = len(self.days)
+            c = (18.0 if t == "^VIX" else 60.0) * np.exp(np.cumsum(rng.normal(0.0008, 0.018, n)))
+            v = rng.lognormal(14.8, 0.25, n)
+            if t in NAMES and NAMES.index(t) % 6 == 0:                  # część spółek: wybicie na dużym wolumenie
+                c[-4:] *= np.array([1.03, 1.07, 1.11, 1.13])
+                v[-4:] *= 3
+            o = np.r_[c[0], c[:-1]] * (1 + rng.normal(0, 0.003, n))
+            hi, lo = np.maximum(o, c) * 1.008, np.minimum(o, c) * 0.992
+            self.cache[t] = pd.DataFrame({"Open": o, "High": hi, "Low": lo, "Close": c, "Volume": v}, index=self.days)
+        return self.cache[t]
+
+    def download(self, tickers, interval="1d", **kw):
+        now = pd.Timestamp(self.clock.now())
+        return pd.concat({t: self.daily(t, now) if interval == "1d" else self.intraday(t, now) for t in tickers}, axis=1)
+
+    def daily(self, t, now):
+        return self.full(t)[:now.tz_localize(None).normalize()]
+
+    def intraday(self, t, now):
+        out = []
+        for d, r in self.daily(t, now).tail(5).iterrows():
+            idx = pd.date_range(f"{d:%Y-%m-%d} 08:00", f"{d:%Y-%m-%d} 17:55", freq="5min", tz="America/New_York")
+            p = np.linspace(r.Open, r.Close, len(idx))
+            out.append(pd.DataFrame({"Open": p, "High": p, "Low": p, "Close": p, "Volume": r.Volume / 78}, index=idx))
+        df = pd.concat(out)
+        return df[df.index <= now]
+
+
+@pytest.fixture
+def scanned(sc, db, clock, monkeypatch, tmp_path):
+    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(download=FakeYahoo(clock).download))
+    monkeypatch.setattr(sc, "load_universe", lambda: (sc.EXCH.update({t: "NYSE" for t in NAMES}), {t: f"Spółka {t}" for t in NAMES})[1])
+    monkeypatch.setattr(sc, "fetch_sectors", lambda *a, **k: False)
+    monkeypatch.setattr(sc, "fetch_apewisdom", lambda **k: {"AAA": {"mentions": 50, "mentions_24h_ago": 10, "rank": 1, "name": "<b>x</b>"}})
+    full_bt = sc.hist_backtest                    # sztuczny zegar nie odmierza limitu czasu, więc mniejsza próba
+    monkeypatch.setattr(sc, "hist_backtest", lambda *a, **k: full_bt(*a, **dict(k, max_tickers=6, step=10)))
+    monkeypatch.setattr(sys, "argv", ["x", "--firebase", "--mode", "auto", "--loop-minutes", "60", "--out", str(tmp_path)])
+
+    def run(*when):
+        clock.set(*when)
+        sc.main()
+
+    run(2026, 12, 21, 16, 30)
+    run(2026, 12, 22, 16, 30)
+    run(2026, 12, 23, 10, 0)
+    run(2026, 12, 23, 16, 30)
+    run(2026, 12, 24, 8, 0)
+    run(2026, 12, 24, 10, 0)
+    return db
+
+
+def test_od_skanu_do_strony(scanned, tmp_path):
+    meta, bt = scanned.get("swing/meta"), scanned.get("swing/backtest")
+    assert meta["last_bar"] == "2026-12-23" and meta["scan_mode"] == "quick" and meta["live_ts"]
+    assert scanned.get("swing/pm_meta/session") == "pre"
+    rows = bt["track"]["rows"]
+    assert any(r.get("mfp", {}).get("days") for r in rows), "brak historii Mojego filtra"
+    assert any(r.get("tt", {}).get("fill") for r in rows), "brak wejść Żółwia"
+    assert "błąd" not in json.dumps(scanned.get("swing/latest/sources"), ensure_ascii=False)
+
+    node = shutil.which("node")
+    if not node or subprocess.run([node, "-e", "require('playwright')"], capture_output=True).returncode:
+        pytest.skip("baza sprawdzona; test strony wymaga Node i Playwright")
+    shots = os.environ.get("SHOTS", str(tmp_path))
+    p = subprocess.run([node, str(Path(__file__).with_name("page_check.js")), str(ROOT), os.environ["FIREBASE_DB_URL"], shots],
+                       capture_output=True, text=True, timeout=90)
+    assert p.returncode == 0, p.stderr
+    out = json.loads(p.stdout)
+    assert out["errors"] == []
+    t = out["text"]
+    assert re.search(r"Teraz w filtrze: [1-9]\d* ", t["mf"]) and "Weszła do filtra" in t["mf"]
+    assert "Sygnały teraz i plan transakcji" in t["tt"]
+    assert "Wejście nastąpiło" in t["hist"] and "✓" in t["hist"]
+    assert out["filtered"] and out["detail"]
+    for k, v in t.items():
+        assert not re.search(r"\bNaN\b|undefined|\[object", v), k
+    assert max(out["overflow"].values()) <= 0, out["overflow"]
