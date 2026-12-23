@@ -331,6 +331,42 @@ def test_sygnal_droga_ceny(sc):
     assert (x["p"], x["stop"], x["r"]) == (50.0, 45.0, 0.06)
 
 
+def test_symulator_zasady_zolwi(sc):
+    """Kupno w cenie z wiadomości; sprzedaż na stopie 2N albo pod minimum z 10 sesji (20 po wybiciu 55 dni), z luką po otwarciu."""
+    base = [95 + i * 0.1 for i in range(20)]                                          # 20 sesji przed sygnałem, minimum ostatnich 10: 96.0
+    d = pd.bdate_range("2026-11-02", periods=60)
+    day = d[19].date().isoformat()
+    ts = pd.Timestamp(f"{day} 11:00", tz="America/New_York").timestamp()
+    ev = lambda after, spy=None, **k: sc.sim_eval(dict({"t": "AAA", "k": "ok", "d": day, "ts": ts, "p": 100.0, "n": 5.0, "stop": 90.0}, **k), path_df(base + after, start="2026-11-02"), spy)["sim"]
+    s = ev([101, 102, 103])
+    assert (s["st"], s["n"], s["p"], s["win"]) == ("open", 3, 103.0, 10) and s["lv"] == pytest.approx(96.3) and "w" not in s     # najniższa z 10 ostatnich sesji
+    s = ev([101, 102, 103, 104, 105, 106])
+    assert s["w"] == 0.05 and s["st"] == "open"                                       # po 5 sesjach
+    s = ev([101, 89.0, 120, 121, 122, 123])                                            # luka w dół poniżej obu poziomów: sprzedaż po otwarciu
+    assert (s["st"], s["x"], s["n"], s["w"], s["xd"]) == ("low", 89.0, 2, -0.11, d[21].date().isoformat())
+    s = ev([101, 89.0], n=1.6, stop=96.8)
+    assert (s["st"], s["x"]) == ("stop", 89.0)                                         # stop 96,8 był wyżej niż minimum z 10 sesji
+    s = ev([110 + 2 * i for i in range(20)] + [115.0])
+    assert (s["st"], s["x"], s["n"]) == ("low", 115.0, 21) and s["w"] == 0.18           # trend się skończył, zysk zostaje
+    spy = path_df([100.0] * 20 + [110.0] * 3, start="2026-11-02")["Close"]
+    assert ev([101, 102, 103], spy)["sp"] == 0.1
+    e = {"t": "AAA", "k": "ok", "d": day, "ts": ts, "p": 100.0, "n": 1.0, "stop": 98.0}
+    assert sc.sim_eval(dict(e), path_df(base + [101], start="2026-11-02"))["sim"]["xd"] == day      # zamknięcie w dniu sygnału już pod stopem
+    done = dict(e, sim={"st": "stop", "x": 98.0})
+    assert sc.sim_eval(dict(done), path_df(base + [150], start="2026-11-02")) == done               # sprzedana: już nic się nie zmienia
+
+
+def test_symulator_trzyma_dluzej_niz_obserwacja(sc, db, clock, monkeypatch):
+    clock.set(2026, 12, 23, 17, 0)
+    up = path_df([100 + i for i in range(40)], start="2026-10-29")
+    d = up.index[19].date().isoformat()
+    e = {"t": "AAA", "k": "ok", "d": d, "ts": pd.Timestamp(f"{d} 11:00", tz="America/New_York").timestamp(), "p": 119.0, "n": 5.0, "stop": 109.0}
+    db.put("swing/signals", {"x": e, "y": dict(e, t="BBB", end=1, sim={"st": "stop", "x": 109.0, "xd": d})})
+    sc.signals_update({"AAA": up})
+    x = db.get("swing/signals/x")
+    assert x["end"] == 1 and x["day"] == 10 and x["sim"]["st"] == "open" and x["sim"]["n"] == 20 and sc.signals_active() == {"AAA"}     # obserwacja skończona, symulator trzyma dalej
+
+
 def test_wykresy_swiece(sc, db):
     df = path_df([10 + i * 0.1 for i in range(300)], start="2025-10-01", spread=0.05)
     b = sc.chart_daily(df)

@@ -194,6 +194,18 @@ srv.listen(0, '127.0.0.1', async () => {
     });
     await page.evaluate(() => $('#sgDet').scrollIntoView());
     await page.screenshot({path: path.join(shots, 'sg_det.png')});
+    // symulator: kupno za 1000 $, sprzedaż według Żółwi, cena na żywo
+    out.sim = await page.evaluate(() => {
+      const was = [SG, LQ], now = Date.now() / 1000, D = n => etDay(now + n * 86400), r = {}, mk = (id, o) => ({id, t: id, k: 'ok', d: D(-3), ts: now - 3 * 86400, p: 100, stop: 90, day: 2, c: [], ...o});
+      const f = (o, q) => { LQ = q ? {A: q} : {}; const x = simNow(mk('A', o)); return [x.st, x.r == null ? null : +x.r.toFixed(3), x.lv, x.n]; }, sim = {st: 'open', lv: 95, p: 104, n: 2, ld: D(-1)};
+      r.now = {eve: f({sim}), live: f({sim}, {p: 110, lo: 104, ts: now}), cut: f({sim}, {p: 97, lo: 94, open: 103, ts: now}), gap: f({sim}, {p: 97, lo: 90, open: 92, ts: now}), sold: f({sim: {st: 'low', x: 130, xd: D(-1), n: 9}}, {p: 50, ts: now}), fresh: f({day: 0, d: D(0), ts: now - 60}, null), first: f({day: 0, d: D(0), ts: now - 60}, {p: 101, lo: 80, ts: now})};
+      SG = [mk('A', {sim}), mk('B', {k: 'best', sim: {st: 'stop', x: 90, xd: D(-1), n: 1, w: -.1, sp: .01}}), mk('A2', {t: 'A', ts: now - 86400, d: D(-1)}), mk('B2', {t: 'B', ts: now, d: D(0), day: 0})]; LQ = {}; setTab('sim');
+      const A = $('#simArea'), tr = () => [...A.querySelectorAll('[data-sim]')].map(x => x.dataset.sim).sort().join(); r.rows = tr(); r.cards = [...A.querySelectorAll('.simtop .big, .simtop .r, .card .v')].map(x => x.textContent); r.col = ['A', 'B', 'B2'].map(k => A.querySelector(`[data-sim=${k}]`).className); r.pc = A.querySelector('[data-sim=B] .pc').textContent;
+      $('#simSo').value = 'up'; $('#simSo').onchange({target: $('#simSo')}); r.sort = [...A.querySelectorAll('[data-sim]')].map(x => x.dataset.sim).join(); SIMF.so = 'ts'; LQ = {A: {p: 100.02, ts: now}}; renderSim(); r.flat = A.querySelector('[data-sim=A] .pc').className + A.querySelector('[data-sim=A] .pc').textContent; LQ = {}; renderSim(); r.kinds = A.querySelectorAll('table[data-s=simk] tbody tr').length;
+      $('#simSt').value = 'sold'; $('#simSt').onchange({target: $('#simSt')}); r.sold = tr(); SIMF.st = ''; [SG, LQ] = was; renderSim(); r.real = tr().length > 0;
+      A.querySelector('[data-sim]').click(); r.open = $('#detail').classList.contains('open'); closeDetail(); return r;
+    });
+    await page.evaluate(() => window.scrollTo(0, 0)); await page.screenshot({path: path.join(shots, 'sim.png')});
     // wnioski: karta spółki, tabela z badania i własne sygnały
     out.les = await page.evaluate(() => {
       const r = {}, was = SG, g = DATA.results.find(isGood), o = g.lf; g.lf = ['big', 'hivol', 'mkt5']; r.card = /na (plus|minus)/.test(lesSec(g)) || lesKind(moment(g)) === 'mf'; g.lf = o;

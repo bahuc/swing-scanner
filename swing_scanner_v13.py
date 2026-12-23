@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v17"
+VERSION = "v18"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -2405,7 +2405,11 @@ def signals():
 
 
 def signals_active():
-    return {e["t"] for e in signals().values() if not e.get("end")}
+    return {e["t"] for e in signals().values() if not e.get("end") or sim_open(e)}
+
+
+def sim_open(e):
+    return (e.get("sim") or {}).get("st", "open") == "open"
 
 
 TOP_SCORE = 60
@@ -2471,23 +2475,71 @@ def signals_add(keys, results, min_score=70, approx=None):
     return len(new)
 
 
-def signal_eval(e, df, spy=None):
-    """Droga ceny od wysłania: wynik, najwyżej, najniżej i czy najpierw był stop 2N (dn), czy zysk 2N (up)."""
-    df = df.dropna(subset=["High", "Low", "Close"])
+def signal_sessions(e, df):
+    """(daty, numery sesji po wysłaniu, czy wysłany przed sesją). Po splicie przelicza też dawną cenę i stop sygnału."""
     dates = [x.date().isoformat() for x in df.index]
     sent = dt.datetime.fromtimestamp(e["ts"], dt.timezone.utc).astimezone(now_eastern().tzinfo)
     pre = not e.get("a") and sent.date().isoformat() == e["d"] and sent.time() < dt.time(9, 30)     # przed sesją: liczy się cały dzień
-    after = [i for i, x in enumerate(dates) if x > e["d"] or (pre and x == e["d"])]
     i0 = next((i for i in reversed(range(len(dates))) if dates[i] <= e["d"]), None)
     if i0 is not None:                                   # split lub dywidenda zmienia dawne ceny: skalujemy cenę sygnału
         ref = float(df["Close"].iloc[i0])
         if e.get("c0") and e.get("c0d") == dates[i0]:
             f = ref / e["c0"]
             if abs(f - 1) > 1e-3:
-                for k in ("p", "stop", "n"):
+                for k in ("p", "stop", "n", "last"):
                     if e.get(k):
                         e[k] = r2(e[k] * f, 4)
         e["c0"], e["c0d"] = ref, dates[i0]
+    return dates, [i for i, x in enumerate(dates) if x > e["d"] or (pre and x == e["d"])], pre
+
+
+SIM_WEEK = 5
+
+
+def sim_eval(e, df, spy=None):
+    """Symulator: kupno w cenie z wiadomości, sprzedaż według Żółwi, czyli na stopie 2N albo pod minimum z 10 sesji
+    (20, gdy przy sygnale było wybicie 55 dni). Luka w dół: sprzedaż po cenie otwarcia. w = wynik po tygodniu na tych samych zasadach."""
+    if not sim_open(e):
+        return e
+    df = df.dropna(subset=["Open", "High", "Low", "Close"])
+    dates, after, pre = signal_sessions(e, df)
+    O, H, L, C = (df[k].astype(float).to_numpy() for k in ("Open", "High", "Low", "Close"))
+    p, n, old = e["p"], e.get("n"), e.get("sim") or {}
+    stop = p - 2 * n if n and p > 2 * n else None
+    first = after[0] if after else len(dates)
+    if not first:
+        return e
+    win = old.get("win") or (20 if first > 55 and H[first - 1] > H[first - 56:first - 1].max() else 10)
+    level = lambda i: max(L[max(0, i - win):i].min(), stop or 0)                  # poziom wyjścia obowiązujący w sesji i
+    s = {"win": win, "st": "open", "n": len(after)}
+    if stop and not pre and dates[first - 1] == e["d"] and C[first - 1] <= stop:   # już w dniu sygnału zamknięcie pod stopem
+        s.update(st="stop", x=r2(stop, 4), xd=e["d"], n=0, w=r2(stop / p - 1, 4))
+    else:
+        for k, i in enumerate(after, 1):
+            lv = level(i)
+            if L[i] < lv or (stop and L[i] <= stop):
+                x = min(O[i], lv)
+                s.update(st="stop" if stop and lv <= stop else "low", x=r2(x, 4), xd=dates[i], n=k)
+                s.setdefault("w", r2(x / p - 1, 4))
+                break
+            if k == SIM_WEEK:
+                s["w"] = r2(C[i] / p - 1, 4)
+    if s["st"] == "open":
+        s.update(lv=r2(level(len(dates)), 4), ld=dates[-1], p=r2(C[-1], 4))
+    if spy is not None and len(spy) and after and s["n"]:
+        sd = [x.date().isoformat() for x in spy.index]
+        a = [i for i, x in enumerate(sd) if (x < e["d"] if pre else x <= e["d"])]
+        b = [i for i, x in enumerate(sd) if x <= (s.get("xd") or dates[-1])]
+        if a and b:
+            s["sp"] = r2(float(spy.iloc[b[-1]]) / float(spy.iloc[a[-1]]) - 1, 4)
+    e["sim"] = s
+    return e
+
+
+def signal_eval(e, df, spy=None):
+    """Droga ceny od wysłania: wynik, najwyżej, najniżej i czy najpierw był stop 2N (dn), czy zysk 2N (up)."""
+    df = df.dropna(subset=["High", "Low", "Close"])
+    dates, after, pre = signal_sessions(e, df)
     after = after[:SIG_DAYS]
     p, n = e["p"], e.get("n")
     e["day"] = len(after)
@@ -2516,7 +2568,7 @@ def signal_eval(e, df, spy=None):
 def signals_update(prices, spy_df=None):
     """Po wieczornym pełnym skanie: przelicza wszystkie obserwowane sygnały."""
     S = signals()
-    act = {k: e for k, e in S.items() if not e.get("end")}
+    act = {k: e for k, e in S.items() if not e.get("end") or sim_open(e)}
     miss = sorted({e["t"] for e in act.values()} - set(prices))
     if miss:
         prices.update(download_prices(miss, period="1y", track=False))
@@ -2524,7 +2576,9 @@ def signals_update(prices, spy_df=None):
     for e in act.values():
         df = prices.get(e["t"])
         if df is not None and not df.dropna(subset=["Close"]).empty:
-            signal_eval(e, df, spy)
+            if not e.get("end"):
+                signal_eval(e, df, spy)
+            sim_eval(e, df, spy)
     cut = (now_eastern().date() - dt.timedelta(days=SIG_KEEP)).isoformat()
     SIGS["rows"] = {k: e for k, e in S.items() if e["d"] >= cut}
     if S:

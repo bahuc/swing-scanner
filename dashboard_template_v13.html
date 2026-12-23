@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v17</title>
+<title>Swing Scanner v18</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -87,6 +87,15 @@
   .plan input{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:16px}
   .plan button{margin-top:8px}
   .flag.green{background:#12291f;color:var(--good,#4cc2a0);border-color:#245a45}
+  .simtop{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--muted);border-radius:12px;padding:14px 16px;margin-bottom:10px} .simtop.pos{border-left-color:var(--good,#4cc2a0)} .simtop.neg{border-left-color:var(--bad)}
+  .simtop .big{font-size:34px;font-weight:700;line-height:1.15;white-space:nowrap} .simtop .r{font-size:18px;font-weight:600} .simsub{color:var(--muted);font-size:13px}
+  .simwin{display:flex;height:8px;border-radius:4px;overflow:hidden;background:var(--line);margin:8px 0 4px} .simwin i{background:#4cc2a0} .simwin i+i{background:#ef6f6c}
+  .simlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;margin:10px 0}
+  .simc{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--line);border-radius:12px;padding:12px 14px;cursor:pointer;color:var(--text)} .simc.up{border-left-color:#4cc2a0} .simc.dn{border-left-color:#ef6f6c}
+  .simc .h{display:flex;justify-content:space-between;gap:10px} .simc .h>div:last-child{text-align:right;white-space:nowrap} .simc .tk{font-size:18px} .simc .pc{font-size:22px;font-weight:700;line-height:1.2} .simc .nm3{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:170px}
+  .simbar{position:relative;height:8px;border-radius:4px;background:#0d1117;margin:12px 0 5px} .simbar:after{content:'';position:absolute;left:50%;top:-3px;width:2px;height:14px;background:var(--muted)} .simbar i{position:absolute;top:0;height:8px;border-radius:4px}
+  .simlab{display:grid;grid-template-columns:1fr 1fr 1fr;font-size:12px;color:var(--muted)} .simlab>:nth-child(2){text-align:center} .simlab>:nth-child(3){text-align:right} .simlab b{display:block;font-size:14px;color:var(--text)} .simlab b.pos,.simlab b .pos{color:#4cc2a0} .simlab b.neg{color:#ef6f6c}
+  .simft{margin-top:9px;font-size:12px;color:var(--muted)}
   .secgrid{columns:4;column-gap:18px;font-size:13px;margin-top:4px} .secgrid>div{display:flex;justify-content:space-between;gap:8px;padding:5px 4px;break-inside:avoid;border-bottom:1px solid var(--line)} .secgrid [data-sec]{cursor:pointer} .secgrid .on{background:#13233a;border-radius:5px}
   @media(max-width:900px){.secgrid{columns:2}}
   .flag.blue{background:#13233a;color:var(--accent2);border-color:#264769}
@@ -186,7 +195,7 @@
 <body>
 <header>
   <div>
-    <h1>Swing Scanner<small>v17</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v18</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -203,6 +212,7 @@
   <button data-tab="mf">Mój filtr</button>
   <button data-tab="bz">🔥 Głośno</button>
   <button data-tab="sg">📨 Sygnały</button>
+  <button data-tab="sim">🎮 Symulator</button>
   <button data-tab="pm">Poza sesją</button>
   <button data-tab="bt">Backtest</button>
   <button data-tab="j">Dziennik</button>
@@ -246,6 +256,7 @@
 <section id="tabMF" class="tab" hidden><div class="pad" id="mfArea"></div></section>
 <section id="tabBZ" class="tab" hidden><div class="pad" id="bzArea"></div></section>
 <section id="tabSG" class="tab" hidden><div class="pad" id="sgArea"></div></section>
+<section id="tabSim" class="tab" hidden><div class="pad" id="simArea"></div></section>
 <section id="tabPM" class="tab" hidden>
   <div class="intro" id="pmIntro"></div>
   <div class="bar" id="pmBar">
@@ -436,16 +447,16 @@ function openModal(){ renderModal(); $('#modal').hidden = false; }
 function setTab(n){
   tab = n;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === n));
-  const ids = {scan:'#tabScan', mf:'#tabMF', bz:'#tabBZ', sg:'#tabSG', pm:'#tabPM', bt:'#tabBT', j:'#tabJ', tt:'#tabT', rules:'#tabR'};
+  const ids = {scan:'#tabScan', mf:'#tabMF', bz:'#tabBZ', sg:'#tabSG', sim:'#tabSim', pm:'#tabPM', bt:'#tabBT', j:'#tabJ', tt:'#tabT', rules:'#tabR'};
   Object.keys(ids).forEach(k => { $(ids[k]).hidden = k !== n; });
   try { history.replaceState(null, '', n === 'scan' ? location.pathname + location.search : '#' + n); } catch(e) {}
   if(n === 'bt' || n === 'tt' || n === 'mf') loadBT(false);
   if(n === 'pm') pmPoll(false);
   if(n === 'bz') bzPoll();
-  if(n === 'sg') sgPoll();
+  if(n === 'sg' || n === 'sim') sgPoll();
   renderTab();
 }
-function renderTab(){ if(tab === 'scan') render(); else if(tab === 'pm') renderPM(); else if(tab === 'bt') renderBT(); else if(tab === 'j') renderJournal(); else if(tab === 'tt') renderTurtle(); else if(tab === 'mf') renderMF(); else if(tab === 'bz') renderBZ(); else if(tab === 'sg') renderSG(); else renderRules(); }
+function renderTab(){ if(tab === 'scan') render(); else if(tab === 'pm') renderPM(); else if(tab === 'bt') renderBT(); else if(tab === 'j') renderJournal(); else if(tab === 'tt') renderTurtle(); else if(tab === 'mf') renderMF(); else if(tab === 'bz') renderBZ(); else if(tab === 'sg') renderSG(); else if(tab === 'sim') renderSim(); else renderRules(); }
 function refreshAll(){ renderMarket(); renderTab(); }
 
 // ===================== pasek rynku =====================
@@ -526,7 +537,7 @@ function sortTable(tb){
   rows.forEach((r, k) => { r.hidden = k >= lim; });
   if(h && HSEL[key] && $(HSEL[key])) $(HSEL[key]).selectedIndex = -1;
 }
-['#mfArea', '#bzArea', '#sgArea', '#btArea', '#jArea', '#tArea'].forEach(a =>
+['#mfArea', '#bzArea', '#sgArea', '#simArea', '#btArea', '#jArea', '#tArea'].forEach(a =>
   new MutationObserver(() => document.querySelectorAll(a + ' table[data-s]').forEach(sortTable)).observe($(a), {childList: true}));
 
 const COLS = [
@@ -1151,12 +1162,12 @@ const SF = {k: ''};
 const SK = {ok: ['green', 'dobry czas'], best: ['green', '⭐ najlepszy czas'], buzz: ['blue', '🔥 głośno'], new: ['blue', '🔔 wysoki score'], pm: ['blue', '🌅 poza sesją']};
 const SGD = 10;
 async function sgPoll(){
-  if(!DB || LIVE || sgBusy || (SG && Date.now() / 1000 - sgTs < (tab === 'sg' ? 50 : 600))) return;
+  if(!DB || LIVE || sgBusy || (SG && Date.now() / 1000 - sgTs < (tab === 'sg' || tab === 'sim' ? 50 : 600))) return;
   sgBusy = true;
   try{
     const d = await (await fetch(`${DB}/swing/signals.json`, {cache: 'no-store'})).json(), was = JSON.stringify(SG);
     SG = Object.entries(d || {}).map(([id, e]) => ({...e, id, c: arr(e.c)})).filter(e => e.t && e.p && SK[e.k]); sgTs = Date.now() / 1000;
-    if((tab === 'sg' || tab === 'bt') && JSON.stringify(SG) !== was) softRender();
+    if((tab === 'sg' || tab === 'sim' || tab === 'bt') && JSON.stringify(SG) !== was) softRender();
   }catch(e){}
   finally{ sgBusy = false; }
 }
@@ -1193,6 +1204,59 @@ function renderSG(){
     </tbody></table></div><div class="note">Dotknij spółki, żeby zobaczyć wykres od sygnału. Ceny w sesji co minutę, a „Dzień”, „Najwyżej”, „Najniżej” i „vs S&amp;P” po wieczornym skanie.${rows.some(z => z.e.a) ? ' * Cena przybliżona: alert sprzed powstania tej zakładki.' : ''} Alertów o ★ i Twoich pozycjach tu nie ma, bo baza jest publiczna. Wnioski z sygnałów są w zakładce Backtest.</div></div>`;
   $('#sgKind').onchange = e => { SF.k = e.target.value; e.target.blur(); renderSG(); };
   area.querySelectorAll('tr[data-sg]').forEach(tr => tr.addEventListener('click', () => { sgSel = sgSel === tr.dataset.sg ? null : tr.dataset.sg; renderSG(); if(sgSel) $('#sgDet').scrollIntoView({behavior: 'smooth', block: 'start'}); }));
+}
+
+// ===================== Symulator: każda wiadomość z Telegrama = kupno za 1000 $ według zasad Żółwi =====================
+const SIMC = 1000, SIMF = {st: '', so: 'ts'};
+const SIMSO = {ts: ['najnowsze', z => -z.e.ts], up: ['największy zysk', z => -(z.x.r ?? -9)], dn: ['największa strata', z => z.x.r ?? 9], az: ['nazwa A → Z', z => z.e.t]};
+function simNow(e){
+  const s = e.sim || {};
+  if(s.st && s.st !== 'open') return {st: s.st, p: s.x, r: s.x / e.p - 1, n: s.n, lv: null};
+  const lv = s.lv ?? e.stop ?? null, q = LQ[e.t], now = Date.now() / 1000, day = q ? etDay(q.ts) : '', fresh = q && q.p != null && q.ts > e.ts - 600 && now - q.ts < 4 * 86400 && day > (s.ld || '');          // ld = ostatnia sesja policzona wieczorem
+  const p = fresh ? q.p : s.p ?? (e.day === 0 && e.c0 > 0 ? e.c0 : null), n = (s.n || 0) + (fresh && day > e.d ? 1 : 0);
+  if(p == null) return {st: 'wait', p: e.p, r: null, n, lv};
+  const cut = fresh && lv && ((day > e.d && q.lo != null && q.lo < lv) || p <= lv);          // w tej sesji doszło już do wyjścia; wieczorny skan to potwierdzi
+  const x = cut ? (day > e.d && q.open ? Math.min(lv, q.open) : lv) : p;
+  return {st: cut ? 'cut' : 'open', p: x, r: x / e.p - 1, n, lv, live: fresh && now - q.ts < 1200};
+}
+const SIMST = {open: ['blue', 'trzymam'], wait: ['', 'czeka na sesję'], stop: ['red', 'sprzedana na stopie'], low: ['', 'sprzedana: koniec trendu'], cut: ['red', 'dziś doszło do wyjścia']};
+function simRows(){          // jedna pozycja na spółkę: kolejna wiadomość liczy się dopiero po sprzedaży poprzedniej
+  const last = {}, out = [];
+  (SG || []).slice().sort((a, b) => a.ts - b.ts).forEach(e => { const w = last[e.t]; if(w && (!w.sim || !w.sim.xd || w.sim.xd >= e.d)) return; last[e.t] = e; out.push({e, x: simNow(e)}); });
+  return out.reverse();
+}
+const simF = r => r == null || Math.abs(r) < 5e-4 ? 0 : Math.sign(r);          // poniżej 0,05% = bez zmian
+const usdC = v => v == null ? '–' : Math.abs(v) < .5 ? '<b class="mut">0 $</b>' : `<b class="${cls(v)}">${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('pl-PL', {maximumFractionDigits: 0})} $</b>`;
+function simOpen(id){
+  const e = (SG || []).find(z => z.id === id); if(!e) return;
+  if(DATA && DATA.results.some(r => r.ticker === e.t)) openDetail(e.t);
+  else { selected = null; $('#detail').innerHTML = `<button class="x" data-close="detail">×</button>${sgDetail(e)}<div class="note">Tej spółki nie ma na liście z ostatniego skanu, więc skaner nie ma dla niej pełnego opisu.</div>`; $('#detail').classList.add('open'); }
+  $('#detail').scrollTop = 0;
+}
+function renderSim(){
+  const area = $('#simArea'), intro = `<div class="intro" style="padding-left:0"><b>Symulator</b>: za każdym razem, gdy bot wyśle spółkę na Telegram, „kupuję” ją tu na niby za ${usd(SIMC)}, w cenie z wiadomości. Potem trzymam się zasad Żółwi: sprzedaję na stopie 2N albo gdy cena spadnie poniżej minimum z 10 sesji (z 20, gdy było to wybicie 55 dni). Osobno widać wynik po tygodniu. To zabawa na papierze, bez prawdziwych pieniędzy.</div>`;
+  if(!SG || !SG.length){ area.innerHTML = intro + `<div class="empty" style="padding:24px">${SG ? 'Jeszcze nic nie kupiono. Pierwsza spółka wpadnie tu razem z następną wiadomością z Telegrama.' : 'Ładuję…'}</div>`; return; }
+  const all = simRows(), sold = z => z.x.st === 'stop' || z.x.st === 'low', val = all.filter(z => z.x.r != null), S = a => a.reduce((t, z) => t + z.x.r * SIMC, 0), so = val.filter(sold), op = val.filter(z => !sold(z)), avg = val.length ? S(val) / SIMC / val.length : null;
+  const wk = all.filter(z => z.e.sim && z.e.sim.w != null).map(z => z.e.sim.w), wa = wk.length ? wk.reduce((a, b) => a + b, 0) / wk.length : null, sp = val.filter(z => z.e.sim && z.e.sim.sp != null), sa = sp.length ? sp.reduce((a, z) => a + z.e.sim.sp, 0) / sp.length : null;
+  const rows = all.filter(z => !SIMF.st || (SIMF.st === 'sold') === sold(z)), kinds = Object.keys(SK).map(k => [k, val.filter(z => z.e.k === k)]).filter(x => x[1].length), nOpen = all.filter(z => !sold(z)).length;
+  const key = SIMSO[SIMF.so][1], up = val.filter(z => simF(z.x.r) > 0).length, dn = val.filter(z => simF(z.x.r) < 0).length, tot = val.length ? S(val) : null; rows.sort((p, q) => cmpVals(key(p), key(q), 1));
+  const card = ({e, x}) => { const d = e.p < 1 ? 4 : 2, sd = sold({x}), s = x.st === 'low' && x.r > 0 ? ['green', SIMST.low[1]] : SIMST[x.st], w = e.sim && e.sim.w, risk = e.stop ? 1 - e.stop / e.p : .15, len = Math.min(50, Math.abs(x.r || 0) / risk * 50), f = simF(x.r), c = f > 0 ? 'pos' : f < 0 ? 'neg' : 'mut';
+    return `<div class="simc ${f > 0 ? 'up' : f < 0 ? 'dn' : ''}" data-sim="${esc(e.id)}"><div class="h"><div><span class="tk">${esc(e.t)}</span>${isW(e.t) ? ' ★' : ''}<div class="nm3">${esc(e.name || '')}</div></div>
+      <div>${x.r == null ? '<span class="mut">czeka na sesję</span>' : `<div class="pc ${c}">${f > 0 ? '▲ ' + spct(x.r) : f < 0 ? '▼ ' + spct(x.r) : '0.0%'}</div>${usdC(x.r * SIMC)}`}</div></div>
+      <div class="simbar"><i style="${x.r < 0 ? `right:50%;background:#ef6f6c` : `left:50%;background:#4cc2a0`};width:${len.toFixed(1)}%"></i></div>
+      <div class="simlab"><div>${sd ? 'stop był' : 'sprzedaj poniżej'}<b>${(sd ? e.stop : x.lv) ? num(sd ? e.stop : x.lv, d) : '–'}</b></div><div>kupno<b>${num(e.p, d)}${e.a ? '*' : ''}</b></div><div>${sd ? 'sprzedaż' : 'teraz'}${x.live ? ' <span class="livedot">●</span>' : ''}<b class="${c}">${x.r == null ? '–' : num(x.p, d)}</b></div></div>
+      <div style="margin-top:9px">${x.st === 'wait' ? '' : `<span class="flag ${s[0]}">${s[1]}${sd && e.sim.xd ? ' ' + dmy(e.sim.xd) : ''}</span>`}<span class="flag ${SK[e.k][0]}">${SK[e.k][1]}</span></div>
+      <div class="simft">Kupiono ${sgWhen(e)} · ${num(SIMC / e.p, 2)} akcji · sesji: ${x.n} · po tygodniu: ${w == null ? '<span>jeszcze trwa</span>' : `<b class="${cls(w)}">${spct(w)}</b>`}</div></div>`; };
+  area.innerHTML = `${intro}<div class="simtop ${tot > 0 ? 'pos' : tot < 0 ? 'neg' : ''}"><div><div class="simsub">Wynik razem</div><div class="big">${usdC(tot)}</div></div><div style="text-align:right"><div class="r ${avg == null ? 'mut' : cls(avg)}">${avg == null ? '–' : (avg > 0 ? '▲ ' : avg < 0 ? '▼ ' : '') + spct(avg)}</div><div class="simsub">średnio na spółkę</div></div>
+      <div style="flex-basis:100%"><div class="simwin"><i style="width:${val.length ? up / val.length * 100 : 0}%"></i><i style="width:${val.length ? dn / val.length * 100 : 0}%"></i></div><div class="simsub" style="display:flex;justify-content:space-between"><span class="pos">▲ na plusie: ${up}</span><span class="neg">▼ na minusie: ${dn}</span></div></div></div>
+    <div class="cards" style="padding:0 0 8px">${[[`Trzymane: ${nOpen}`, usdC(op.length ? S(op) : null)], [`Sprzedane: ${so.length}`, usdC(so.length ? S(so) : null)], ['Średnio po tygodniu', wa == null ? '–' : `<span class="${cls(wa)}">${spct(wa)}</span>`], ['S&amp;P 500 w tym czasie', sa == null ? '–' : `<span class="${cls(sa)}">${spct(sa)}</span>`]].map(([k, v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('')}</div>
+    <div class="form"><label>Pokaż<select id="simSt">${[['', 'wszystkie'], ['open', 'trzymane'], ['sold', 'sprzedane']].map(([k, l]) => `<option value="${k}"${SIMF.st === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label><label>Sortuj<select id="simSo">${Object.entries(SIMSO).map(([k, v]) => `<option value="${k}"${SIMF.so === k ? ' selected' : ''}>${v[0]}</option>`).join('')}</select></label></div>
+    <div class="simlist">${rows.map(card).join('') || '<div class="empty" style="padding:16px">Brak spółek w tym widoku.</div>'}</div>
+    <div class="note" style="margin-bottom:12px">Pasek: środek to cena kupna, zielony w prawo to zysk, czerwony w lewo to strata, a lewy koniec to stop. Dotknij spółki, żeby otworzyć jej opis. Ceny w sesji odświeżają się co minutę, a sprzedaż potwierdza wieczorny skan.${rows.some(z => z.e.a) ? ' * Cena przybliżona: wiadomość sprzed powstania zakładki Sygnały.' : ''} Żeby naprawdę trzymać teraz ${nOpen} pozycji po ${usd(SIMC)}, trzeba by mieć ${usd(nOpen * SIMC)}. Nie liczę prowizji, przewalutowania i różnicy między ceną kupna a sprzedaży, więc w prawdziwym życiu wynik byłby trochę gorszy. Nie dokładam do pozycji, jak robili Żółwie. Jedna spółka może być kupiona ponownie dopiero po sprzedaży. Wiadomości wysłanych tylko ze względu na Twoje ★ tu nie ma, bo baza jest publiczna.</div>
+    ${kinds.length ? `<div class="box"><h3>Które wiadomości zarabiają</h3><div class="tablewrap"><table class="narrow" data-s="simk" style="min-width:0;width:100%"><thead><tr><th class="l ns">Wiadomość</th><th class="ns">Ile</th><th class="ns">Na plusie</th><th class="ns">Średnio</th><th class="ns">Razem</th></tr></thead><tbody>${kinds.map(([k, a]) => { const m = S(a) / SIMC / a.length; return `<tr><td class="l" style="white-space:normal">${SK[k][1]}</td><td>${a.length}</td><td>${a.filter(z => simF(z.x.r) > 0).length}</td><td data-v="${m}" class="${cls(m)}">${spct(m)}</td><td data-v="${S(a)}">${usdC(S(a))}</td></tr>`; }).join('')}</tbody></table></div><div class="note">Wnioski mają sens dopiero przy co najmniej ok. 30 sprzedanych spółkach danego rodzaju.</div></div>` : ''}`;
+  $('#simSt').onchange = e => { SIMF.st = e.target.value; e.target.blur(); renderSim(); };
+  $('#simSo').onchange = e => { SIMF.so = e.target.value; e.target.blur(); renderSim(); };
+  area.querySelectorAll('[data-sim]').forEach(x => x.addEventListener('click', () => simOpen(x.dataset.sim)));
 }
 
 // ===================== Głośno: małe spółki z Reddita =====================
@@ -2007,7 +2071,7 @@ if(REMOTE){
 if(DB && !LIVE){ pmPoll(true); setInterval(() => pmPoll(false), 30000); bzPoll(); setInterval(bzPoll, 60000); sgPoll(); setInterval(sgPoll, 60000); syncNow(); setInterval(syncNow, 60000); }
 if('serviceWorker' in navigator && location.protocol.startsWith('http') && !LIVE){ navigator.serviceWorker.register('sw.js').catch(() => {}); }
 
-{ const h = location.hash.slice(1); if(['mf', 'bz', 'sg', 'pm', 'bt', 'j', 'tt', 'rules'].includes(h)) tab = h; }
+{ const h = location.hash.slice(1); if(['mf', 'bz', 'sg', 'sim', 'pm', 'bt', 'j', 'tt', 'rules'].includes(h)) tab = h; }
 init();
 setTab(tab);
 if(SYNC) setSync('', '');
