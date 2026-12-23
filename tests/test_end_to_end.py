@@ -64,18 +64,18 @@ def scanned(sc, db, clock, monkeypatch, tmp_path):
     monkeypatch.setattr(sc, "fetch_apewisdom", lambda **k: {"AAA": {"mentions": 50, "mentions_24h_ago": 10, "rank": 1, "name": "<b>x</b>"}})
     full_bt = sc.hist_backtest                    # sztuczny zegar nie odmierza limitu czasu, więc mniejsza próba
     monkeypatch.setattr(sc, "hist_backtest", lambda *a, **k: full_bt(*a, **dict(k, max_tickers=6, step=10)))
-    monkeypatch.setattr(sys, "argv", ["x", "--firebase", "--mode", "auto", "--loop-minutes", "60", "--out", str(tmp_path)])
 
-    def run(*when):
+    def run(*when, minutes=60):
+        monkeypatch.setattr(sys, "argv", ["x", "--firebase", "--mode", "auto", "--loop-minutes", str(minutes), "--out", str(tmp_path)])
         clock.set(*when)
         sc.main()
 
     run(2026, 12, 21, 16, 30)
     run(2026, 12, 22, 16, 30)
-    run(2026, 12, 23, 10, 0)
+    run(2026, 12, 23, 10, 0, minutes=8)
     run(2026, 12, 23, 16, 30)
-    run(2026, 12, 24, 8, 0)
-    run(2026, 12, 24, 10, 0)
+    run(2026, 12, 24, 8, 0, minutes=20)
+    run(2026, 12, 24, 10, 0, minutes=12)
     return db
 
 
@@ -103,6 +103,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert "Wejście nastąpiło" in t["hist"] and "✓" in t["hist"]
     assert out["filtered"] and out["detail"]
     assert out["badSort"] == []
+    assert out["live"] == {"price": True, "scroll": 120, "form": "NVDA,12.5,S", "typing": True, "after": True, "detail": "true,3,150"}
     assert {"mfnow", "mfhist", "trk", "trkgrp", "btlast", "jopen", "jclosed", "tt", "tthist"} <= {k for k, n in out["sorted"].items() if n > 1}
     assert out["keep"] == {"mf": True, "trk": True, "vis": 60, "all": out["keep"]["all"]} and out["keep"]["all"] > 60
     assert {"price", "today", "ret_1d", "atr"} <= set(out["cards"]["scan"]) and {"pm_price", "gap"} <= set(out["cards"]["pm"])

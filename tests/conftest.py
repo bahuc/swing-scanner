@@ -108,6 +108,13 @@ def db(sc, monkeypatch):
         def do_GET(self):
             self._reply(fake.get(self._path()))
 
+        def do_OPTIONS(self):                                        # przeglądarka pyta o zgodę przed zapisem
+            self.send_response(200)
+            for h, v in (("Origin", "*"), ("Methods", "GET, PUT"), ("Headers", "*")):
+                self.send_header(f"Access-Control-Allow-{h}", v)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
         def do_PUT(self):
             obj = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             fake.put(self._path(), obj)

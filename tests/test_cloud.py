@@ -25,10 +25,43 @@ def test_live_refresh_na_danych_z_bazy(sc, db, clock, monkeypatch):
     db.put("swing/latest", {"results": [REC], "scan_mode": "quick"})
     assert "flags" not in db.get("swing/latest/results")[0]
     data = bars([("2026-12-22 15:55", 20, 100), ("2026-12-23 09:55", 22, 900)])
-    monkeypatch.setattr(sc, "yf_download_intraday", lambda part: pd.concat({"AAA": data}, axis=1))
+    monkeypatch.setattr(sc, "yf_download_intraday", lambda part, period="5d": pd.concat({"AAA": data}, axis=1))
     assert sc.live_refresh(argparse.Namespace(no_alerts=False))
     assert db.get("swing/latest/results")[0]["live"]["chg"] == pytest.approx(0.1)
     assert db.get("swing/meta/live_ts") == clock.t
+
+
+def test_ceny_co_minute_male_zapisy(sc, db, clock, monkeypatch):
+    clock.set(2026, 12, 23, 10, 0)
+    recs = [dict(REC, ticker=t) for t in ("AAA", "BBB", "CCC")]
+    db.put("swing/latest", {"results": recs, "scan_mode": "quick", "generated_ts": 5})
+    db.puts.clear()
+    asked, missing = [], set()
+
+    def yahoo(part, period="5d"):
+        asked.append((tuple(part), period))
+        rows = [("2026-12-22 15:55", 20, 100)] * (period == "5d") + [("2026-12-23 10:00", 22 + len(asked), 900)]
+        return pd.concat({t: bars(rows) for t in part if t not in missing}, axis=1)
+
+    monkeypatch.setattr(sc, "yf_download_intraday", yahoo)
+    args = argparse.Namespace(no_alerts=False)
+    assert sc.live_refresh(args)
+    assert db.puts == ["/swing/live", "/swing/latest", "/swing/meta"]
+    clock.advance(60)
+    db.puts.clear()
+    missing.add("BBB")
+    sc.reset_run_state()                                       # tak robi pętla przed każdym obrotem
+    assert sc.live_refresh(args)
+    assert db.puts == ["/swing/live", "/swing/meta/live_ts"]    # bez dużego zapisu co minutę
+    assert [p for _, p in asked] == ["5d", "1d"]                # wczorajsze zamknięcie pobierane raz
+    q = db.get("swing/live/q")
+    assert (q["AAA"]["p"], q["AAA"]["prev"]) == (24, 20) and q["AAA"]["chg"] == pytest.approx(0.2)
+    assert q["BBB"]["p"] == 23 and q["BBB"]["ts"] < q["AAA"]["ts"] <= clock.t      # stara cena ze starą godziną
+    assert db.get("swing/meta/live_ts") == db.get("swing/live/ts") == clock.t
+    assert db.get("swing/meta/generated_ts") == 5 and sc.LIVE["ok"]
+    missing.add("CCC")
+    sc.live_refresh(args)
+    assert not sc.LIVE["ok"]                                    # mniej niż połowa cen
 
 
 def test_synchronizacja(sc, db, monkeypatch):

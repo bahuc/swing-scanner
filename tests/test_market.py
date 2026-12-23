@@ -78,7 +78,7 @@ def test_poza_sesja_liczona_od_zamkniecia(sc):
 
 def test_ceny_na_zywo_i_filtr_live(sc, clock, monkeypatch):
     clock.set(2026, 12, 23, 10, 30)
-    monkeypatch.setattr(sc, "yf_download_intraday", lambda part: pd.concat({"AAA": bars(INTRADAY)}, axis=1))
+    monkeypatch.setattr(sc, "yf_download_intraday", lambda part, period="5d": pd.concat({"AAA": bars(INTRADAY)}, axis=1))
     q = sc.live_quotes(["AAA"])
     assert (q["AAA"]["p"], q["AAA"]["prev"], q["AAA"]["vol"]) == (115, 100, 1_000_000)
     rec = {"ticker": "AAA", "exch": "NYSE", "avg_vol": 2_000_000, "avg_dollar_vol": 2e8}
@@ -91,7 +91,7 @@ def test_ceny_na_zywo_i_filtr_live(sc, clock, monkeypatch):
 
 def test_skrocona_sesja_wolumen_i_poprzednie_zamkniecie(sc, clock, monkeypatch):
     rows = [("2026-12-23 15:55", 100, 1), ("2026-12-24 12:55", 105, 900_000), ("2026-12-24 14:00", 150, 7)]
-    monkeypatch.setattr(sc, "yf_download_intraday", lambda part: pd.concat({"AAA": bars(rows)}, axis=1))
+    monkeypatch.setattr(sc, "yf_download_intraday", lambda part, period="5d": pd.concat({"AAA": bars(rows)}, axis=1))
     clock.set(2026, 12, 24, 13, 0)
     q = sc.live_quotes(["AAA"])                                   # transakcje po 13:00 to już after-hours
     assert (q["AAA"]["p"], q["AAA"]["vol"]) == (105, 900_000)

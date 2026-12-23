@@ -21,7 +21,7 @@ Uruchomienie (po zamknięciu sesji USA, żeby ostatnia świeca była kompletna):
     python swing_scanner_v13.py --firebase --mode quick   # chmura (GitHub Actions): zapis wyników do Firebase
     python swing_scanner_v13.py --firebase --mode ext     # poza sesją USA: after-hours, noc, premarket
     python swing_scanner_v13.py --firebase --mode auto    # chmura: sam wybiera quick / ext / pomija przerwę
-    python swing_scanner_v13.py --firebase --mode auto --loop-minutes 50   # pętla: ceny na żywo co 5 min
+    python swing_scanner_v13.py --firebase --mode auto --loop-minutes 50   # pętla: ceny na żywo co minutę
     python swing_scanner_v13.py --demo                # podgląd na danych syntetycznych
 
 Opcjonalnie X (płatne API): ustaw zmienną środowiskową X_BEARER_TOKEN.
@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v13"
+VERSION = "v13.2"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -1090,10 +1090,10 @@ def premarket_hours_now():
     return us_session() == "pre"
 
 
-def yf_download_intraday(part):
+def yf_download_intraday(part, period="5d"):
     """Świece 5-minutowe z rozszerzonych godzin (osobna funkcja, żeby dało się ją podmienić w testach)."""
     import yfinance as yf
-    return yf.download(part, period="5d", interval="5m", prepost=True, group_by="ticker",
+    return yf.download(part, period=period, interval="5m", prepost=True, group_by="ticker",
                        auto_adjust=False, threads=True, progress=False)
 
 
@@ -1192,15 +1192,26 @@ def vol_frac(minutes):
     return 1.0
 
 
+LIVE_EVERY = 60            # s: co ile odświeżać ceny w trakcie sesji
+LIVE_FALLBACK = 5 * 60     # s: wolniejsze tempo, gdy Yahoo przestaje odpowiadać
+LIVE_FULL_EVERY = 5 * 60   # s: co ile zapisywać też pełne wyniki (swing/latest); częściej tylko małe swing/live
+LIVE = {"base": None, "full_ts": 0.0, "ok": True}     # wyniki trzymane w pamięci między odświeżeniami
+PREV_CLOSE = {"date": None, "px": {}}                 # wczorajsze zamknięcia: potem wystarczy pobierać sam dzisiejszy dzień
+
+
 def live_quotes(tickers, chunk=80):
     """Bieżąca sesja główna z 5-min świec Yahoo: cena, zmiana od poprzedniego zamknięcia, wolumen dzisiaj."""
     out = {}
     now = now_eastern()
     today = now.date()
-    for i in range(0, len(tickers), chunk):
-        part = tickers[i:i + chunk]
+    if PREV_CLOSE["date"] != today:
+        PREV_CLOSE.update(date=today, px={})
+    known = [t for t in tickers if t in PREV_CLOSE["px"]]
+    fresh = [t for t in tickers if t not in PREV_CLOSE["px"]]
+    parts = [(p[i:i + chunk], period) for p, period in ((known, "1d"), (fresh, "5d")) for i in range(0, len(p), chunk)]
+    for part, period in parts:
         try:
-            data = yf_download_intraday(part)
+            data = yf_download_intraday(part, period)
         except Exception as e:
             print(f"  ! ceny na żywo: {e}")
             continue
@@ -1226,14 +1237,16 @@ def live_quotes(tickers, chunk=80):
                 reg = reg[[ts.time() < session_close(ts.date()) for ts in reg.index]]    # dni skrócone
                 cur = reg[reg.index.date == today]
                 old = reg[reg.index.date < today]
-                if cur.empty or old.empty:
+                if not old.empty:
+                    PREV_CLOSE["px"][t] = float(old["Close"].iloc[-1])
+                prev = PREV_CLOSE["px"].get(t)
+                if cur.empty or prev is None:
                     continue
-                prev = float(old["Close"].iloc[-1])
                 last = cur.index[-1]
                 out[t] = {"p": float(cur["Close"].iloc[-1]), "prev": prev,
                           "vol": float(cur["Volume"].fillna(0).sum()), "hi": float(cur["High"].max()),
                           "lo": float(cur["Low"].min()), "open": float(cur["Open"].iloc[0]),
-                          "ts": float(last.timestamp()) + 300}
+                          "ts": min(float(last.timestamp()) + 300, time.time())}
             except Exception:
                 continue
         time.sleep(0.5)
@@ -1265,26 +1278,40 @@ def apply_live(recs, quotes):
 
 
 def live_refresh(args):
-    """Szybkie odświeżenie (ok. 30 s): tylko ceny i wolumen bieżącej sesji dla spółek z ostatniego skanu."""
-    prev = load_prev_latest()
-    if not prev or not prev.get("results"):
+    """Szybkie odświeżenie (ok. 10 s): tylko ceny i wolumen bieżącej sesji dla spółek z ostatniego skanu.
+    Co minutę zapisuje małe swing/live, a co LIVE_FULL_EVERY także pełne swing/latest."""
+    base = LIVE["base"] or load_prev_latest()
+    if not base or not base.get("results"):
         return False
-    recs = prev["results"]
-    for r in recs:
-        for k in ("flags", "signals", "headlines"):
-            v = r.get(k)
-            r[k] = list(v.values()) if isinstance(v, dict) else (v or [])
+    recs = base["results"]
+    if LIVE["base"] is None:
+        for r in recs:
+            for k in ("flags", "signals", "headlines"):
+                v = r.get(k)
+                r[k] = list(v.values()) if isinstance(v, dict) else (v or [])
+        LIVE["base"] = base
     log(f"Ceny na żywo dla {len(recs)} spółek...")
     quotes = live_quotes(sorted(r["ticker"] for r in recs))
+    LIVE["ok"] = len(quotes) >= len(recs) / 2
     if not quotes:
         print("  brak danych bieżącej sesji – pomijam")
         return True
+    before = {r["ticker"]: (r.get("live"), r.get("mf_live")) for r in recs}
     apply_live(recs, quotes)
-    prev["live_ts"] = time.time()
-    prev["sources"] = dict(prev.get("sources") or {}, ceny_na_zywo=SOURCE_STATUS.get("ceny_na_zywo", ""))
-    fb_upload(prev)
+    for r in recs:                                  # chwilowy brak odpowiedzi: zostaje ostatnia znana cena (z jej godziną)
+        if r["ticker"] not in quotes and before[r["ticker"]][0]:
+            r["live"], r["mf_live"] = before[r["ticker"]]
+    ts = base["live_ts"] = time.time()
+    base["sources"] = dict(base.get("sources") or {}, ceny_na_zywo=SOURCE_STATUS.get("ceny_na_zywo", ""))
+    small = {r["ticker"]: dict(r["live"], mf=r.get("mf_live")) for r in recs if r.get("live")}
+    saved = fb_put("swing/live", {"ts": ts, "q": small}, critical=False)
+    if ts - LIVE["full_ts"] >= LIVE_FULL_EVERY - 10:
+        fb_upload(base)
+        LIVE["full_ts"] = ts
+    elif saved:
+        fb_put("swing/meta/live_ts", ts, critical=False)      # znacznik na końcu: strona wie, że są nowe ceny
     if not args.no_alerts:
-        run_alerts("live", prev)
+        run_alerts("live", base)
     print(f"Ceny na żywo zapisane ({len(quotes)} spółek).")
     return True
 
@@ -2689,7 +2716,11 @@ def run_loop(args, out_dir):
                         a.mode = "quick"
                         run_scan_once(a, out_dir, today)
                         last_quick = time.time()
-                wait = 5 * 60
+                    elif not LIVE["ok"]:
+                        print("  ! Yahoo oddało mniej niż połowę cen – następna próba za 5 minut")
+                if a.mode == "quick":
+                    LIVE.update(base=None, full_ts=time.time(), ok=True)      # nowy skan = nowa lista spółek
+                wait = LIVE_EVERY if LIVE["ok"] else LIVE_FALLBACK
             elif sess == "pre":
                 print(f"\n=== Pętla: premarket ({now:%H:%M} ET) ===")
                 a.mode = "ext"
@@ -2713,7 +2744,7 @@ def run_loop(args, out_dir):
             if sess not in ("regular", "pre"):
                 break
             wait = 5 * 60
-        # następny przebieg wyrównany do pełnych 5 / 15 minut
+        # następny przebieg wyrównany do pełnych 1 / 5 / 15 minut
         nxt = (time.time() // wait + 1) * wait
         # (zapas 30 s: po przebudzeniu musi zostać co najmniej LOOP_MIN_LEFT, inaczej pętla
         #  skończyłaby się na początku kolejnego obrotu, bez zamówienia następnej tury)
@@ -2757,7 +2788,7 @@ def main():
     ap.add_argument("--sector-limit", type=int, default=60, help="ile nowych sektorów pobrać w jednym uruchomieniu")
     ap.add_argument("--no-alerts", action="store_true", help="nie wysyłaj alertów Telegram")
     ap.add_argument("--loop-minutes", type=int, default=0,
-                    help="z --mode auto: w czasie sesji głównej pracuj w pętli do N minut (ceny co 5 min, pełne odświeżenie "
+                    help="z --mode auto: w czasie sesji głównej pracuj w pętli do N minut (ceny co minutę, pełne odświeżenie "
                          "co 30 min); poza sesją jeden przebieg; po 16:15 ET sam robi dzienny pełny skan")
     ap.add_argument("--telegram-test", action="store_true", help="połącz z Telegramem i wyślij wiadomość testową")
     ap.add_argument("--serve", action="store_true", help="strona na żywo na localhost z przyciskiem Odśwież")

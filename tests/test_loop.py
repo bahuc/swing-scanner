@@ -29,10 +29,10 @@ def loop(sc, db, clock, monkeypatch, tmp_path):
 
 
 def test_regresja_23_12_koniec_limitu_w_sesji_zamawia_nastepna_ture(loop):
-    # 23.12.2026: start 9:16:55 UTC, ostatni przebieg 9:40 ET, wyjście o 9:45 bez pliku .continue
+    # 23.12.2026: start 9:16:55 UTC, koniec limitu tuż po otwarciu sesji, wyjście bez pliku .continue
     runs, cont = loop(2026, 12, 23, 4, 16, 55)
     assert cont
-    assert runs[-1] == ("live", "09:40")
+    assert runs[-1] == ("live", "09:44")
 
 
 @pytest.mark.parametrize("second", range(0, 900, 20))
@@ -43,10 +43,26 @@ def test_koniec_limitu_zawsze_zamawia_nastepna_ture(loop, hour, second):
     assert runs and cont
 
 
-def test_sesja_quick_co_30_min_a_ceny_co_5(loop):
+def test_sesja_quick_co_30_min_a_ceny_co_minute(loop):
     runs, _ = loop(2026, 12, 23, 10, 0, 0, minutes=70)
     assert [t for m, t in runs if m == "quick"] == ["10:00", "10:30", "11:00"]
-    assert [t for m, t in runs if m == "live"][:5] == ["10:05", "10:10", "10:15", "10:20", "10:25"]
+    assert [t for m, t in runs if m == "live"][:4] == ["10:01", "10:02", "10:03", "10:04"]
+    assert len(runs) == 68
+
+
+def test_wolniej_gdy_yahoo_nie_odpowiada(loop, sc, monkeypatch, clock, tmp_path):
+    clock.set(2026, 12, 23, 10, 0, 0)
+    times = []
+
+    def blocked(a):
+        times.append(clock.now().strftime("%H:%M"))
+        sc.LIVE["ok"] = len(times) > 2                # dwie nieudane próby, potem Yahoo wraca
+        return True
+
+    monkeypatch.setattr(sc, "run_scan_once", lambda *a: None)
+    monkeypatch.setattr(sc, "live_refresh", blocked)
+    sc.run_loop(argparse.Namespace(loop_minutes=20, mode="auto"), tmp_path)
+    assert times[:5] == ["10:01", "10:05", "10:10", "10:11", "10:12"]
 
 
 def test_premarket_co_15_min(loop):

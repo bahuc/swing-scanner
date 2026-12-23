@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v13.1</title>
+<title>Swing Scanner v13.2</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -165,7 +165,7 @@
 <body>
 <header>
   <div>
-    <h1>Swing Scanner<small>v13.1</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v13.2</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -1369,7 +1369,32 @@ function loadData(d){
   d = normalize(d);
   DATA = d; selected = null; $('#detail').classList.remove('open'); init();
 }
-function init(){
+// Odświeżenie danych w tle nie może przeszkadzać: nie przerywa pisania, zachowuje formularz i przewinięcie tabel.
+let renderDue = false;
+function keepUI(box, allInputs, fn){
+  const wraps = () => [...box.querySelectorAll('.tablewrap')], left = wraps().map(w => w.scrollLeft), top = box.scrollTop;
+  const vals = [...box.querySelectorAll('input[id],select[id],textarea[id]')].filter(e => e.type !== 'checkbox' && (allInputs || (e.tagName !== 'SELECT' && e.value !== e.defaultValue))).map(e => [e.id, e.value]);
+  fn();
+  wraps().forEach((w, i) => { if(left[i]) w.scrollLeft = left[i]; });
+  vals.forEach(([id, v]) => { const e = document.getElementById(id); if(e && box.contains(e) && e.value !== v){ e.value = v; if(!allInputs) e.dispatchEvent(new Event('input', {bubbles: true})); } });
+  box.scrollTop = top;
+}
+function softRender(){
+  const a = document.activeElement, typing = box => !!a && box.contains(a) && a.matches('input:not([type=checkbox]),select,textarea');
+  const box = document.querySelector('section.tab:not([hidden]) .pad') || $('#tableArea'), det = $('#detail');
+  renderDue = typing(box) || typing(det);
+  if(renderDue) return;
+  keepUI(box, tab === 'j', renderTab);
+  if(selected && DATA && DATA.results.find(r => r.ticker === selected)) keepUI(det, false, () => openDetail(selected));
+}
+// małe swing/live: same ceny, dokładane do ostatniego pełnego wyniku
+function mergeLive(d, lv){
+  if(!d || !lv || !lv.q || !(lv.ts > (d.live_ts || 0))) return false;
+  d.results.forEach(r => { const q = lv.q[r.ticker]; if(q){ r.live = q; r.mf_live = q.mf; } });
+  d.live_ts = lv.ts;
+  return true;
+}
+function init(soft){
   if(DATA){
     const b = $('#modeBadge'); b.textContent = DATA.mode === 'demo' ? 'DEMO – dane syntetyczne' : 'LIVE';
     b.className = 'badge ' + (DATA.mode === 'demo' ? 'demo' : 'live');
@@ -1381,7 +1406,7 @@ function init(){
     populateSectors();
     if(DATA.backtest) BT = DATA.backtest;
   }
-  renderMarket(); renderTab();
+  renderMarket(); if(soft) softRender(); else renderTab();
 }
 
 // ---- tryb na żywo (serwer lokalny) ----
@@ -1420,15 +1445,17 @@ async function remotePoll(force){
     msg.className = 'mut';
     const lvAge = meta.live_ts && (Date.now() / 1000 - meta.live_ts) < 6 * 3600;
     msg.textContent = `Skan: ${ago(meta.generated_ts)}${lvAge ? ' · ceny na żywo: ' + ago(meta.live_ts) : ''} · ostatnia kompletna sesja: ${meta.last_bar || '?'}${meta.scan_mode ? ' · skan ' + (meta.scan_mode === 'quick' ? 'szybki' : 'pełny') : ''}`;
-    const key = meta.generated_ts + '|' + (meta.live_ts || '');
+    const key = meta.generated_ts, getLive = async d => (meta.live_ts || 0) > (d.live_ts || 0) && mergeLive(d, await (await fetch(`${DB}/swing/live.json`, {cache:'no-store'})).json());
     if(force || key !== remoteTs){
       const d = normalize(await (await fetch(`${DB}/swing/latest.json`, {cache:'no-store'})).json());
       if(d && d.results){
         remoteTs = key;
         try{ localStorage.setItem('swing_cache', JSON.stringify(d)); }catch(e){}
-        const keep = selected; DATA = d; init(); if(keep && DATA.results.find(r => r.ticker === keep)) openDetail(keep);
+        await getLive(d).catch(() => {});
+        DATA = d; init(true);
       }
-    }
+    } else if(DATA && await getLive(DATA)) softRender();
+    else if(renderDue) softRender();
   }catch(e){
     msg.className = 'neg'; msg.textContent = DATA ? 'Brak połączenia – pokazuję ostatnio zapisane dane.' : 'Nie udało się połączyć z bazą. Sprawdź adres bazy i reguły odczytu (/swing).';
   }finally{ btn.disabled = false; }
@@ -1440,8 +1467,8 @@ if(REMOTE){
   $('#liveBox').style.display = 'flex';
   $('#btnRefresh').textContent = '↻ Sprawdź teraz';
   $('#btnRefresh').onclick = () => { remotePoll(true); pmPoll(true); syncNow(); };
-  $('#liveNote').textContent = 'W czasie sesji USA ceny odświeżają się co ok. 5 min, pełne przeliczenie co 30 min, poza sesją co 15 min';
-  remotePoll(true); setInterval(() => remotePoll(false), 30000);
+  $('#liveNote').textContent = 'W czasie sesji USA ceny odświeżają się co ok. minutę, pełne przeliczenie co 30 min, poza sesją co 15 min';
+  remotePoll(true); setInterval(() => remotePoll(false), 15000);
   document.addEventListener('visibilitychange', () => { if(!document.hidden){ remotePoll(false); pmPoll(false); syncNow(); } });
 }
 if(DB && !LIVE){ pmPoll(true); setInterval(() => pmPoll(false), 30000); syncNow(); setInterval(syncNow, 60000); }

@@ -111,6 +111,28 @@ srv.listen(0, '127.0.0.1', async () => {
     await page.click('#tabs button[data-tab="mf"]');
     out.filtered = await page.evaluate(() => DATA.results.filter(isMF).length);
     for(const v of ['ret', 'low', 'mfe', 'd']) await page.selectOption('#mfS', v);
+    // ceny na żywo dochodzą w tle: nowa cena w tabeli, a przewinięcie, sortowanie i wpisywany formularz zostają
+    out.live = await page.evaluate(async db => {
+      const put = (p, v) => fetch(`${db}/swing/${p}.json`, {method: 'PUT', body: JSON.stringify(v)});
+      const lv = await (await fetch(`${db}/swing/live.json`)).json(), t = DATA.results.find(isMF).ticker, r = {};
+      const push = async p => { lv.ts += 60; lv.q[t].p = p; await put('live', lv); await put('meta/live_ts', lv.ts); await remotePoll(false); await 0; };
+      const wrap = () => document.querySelector('table[data-s="mfnow"]').closest('.tablewrap');
+      document.querySelectorAll('table[data-s="mfnow"] th')[1].click();
+      wrap().scrollLeft = 120;
+      await push(9876.5);
+      r.price = document.querySelector('table[data-s="mfnow"] tbody tr').textContent.includes('9876.50');
+      r.scroll = wrap().scrollLeft;
+      setTab('j'); $('#jT').value = 'NVDA'; $('#jEn').value = '12.5'; $('#jSd').value = 'S';
+      await push(5);
+      r.form = [$('#jT').value, $('#jEn').value, $('#jSd').value].join();
+      $('#jSt').focus(); const node = $('#jSt'); await push(6);
+      r.typing = $('#jSt') === node && document.activeElement === node; node.blur();
+      await remotePoll(false); r.after = $('#jSt') !== node;
+      setTab('mf'); openDetail(t); $('#cRisk').value = '3'; $('#cRisk').dispatchEvent(new Event('input')); $('#detail').scrollTop = 150;
+      await push(7);
+      r.detail = [$('#detail').textContent.includes('7.00'), $('#cRisk').value, $('#detail').scrollTop].join();
+      closeDetail(); delete HS.mfnow; renderMF(); return r;
+    }, db);
     await page.click('tr[data-mfo] >> nth=0');
     const t = await page.locator('tr[data-mfo]').first().getAttribute('data-mfo').catch(() => null);
     out.detail = t || 'ok';
