@@ -8,6 +8,7 @@ import json
 import re
 import sys
 import threading
+import types
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -39,6 +40,11 @@ def sc(monkeypatch):
     mod = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, "scanner_under_test", mod)
     spec.loader.exec_module(mod)
+
+    def no_yahoo(*a, **kw):
+        raise ConnectionError("test próbował połączyć się z Yahoo")
+
+    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(download=no_yahoo))
 
     real = requests.Session.request
 

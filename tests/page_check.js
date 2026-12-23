@@ -156,10 +156,14 @@ srv.listen(0, '127.0.0.1', async () => {
     await page.evaluate(t => { setTab('scan'); openDetail(t); }, good);
     await page.waitForFunction(() => document.querySelector('#detail .chart svg'));
     await page.waitForTimeout(400);
-    out.chart = await page.evaluate(() => {
+    out.chart = await page.evaluate(async () => {
       const r = {}, C = () => document.querySelector('#detail .chart'); r.daily = C().querySelectorAll('svg rect').length > 100; r.ranges = [];
-      for(const [k] of CR){ C().querySelector(`[data-chr="${k}"]`).click(); r.ranges.push(!!C().querySelector('svg') && !/NaN/.test(C().innerHTML)); }
-      C().querySelector('[data-chr="3m"]').click(); r.stop = C().querySelector('svg').textContent.includes('stop ');
+      for(const [k] of CR){ C().querySelector(`[data-chr="${k}"]`).click(); for(let i = 0; i < 40 && !C().querySelector('svg'); i++) await new Promise(f => setTimeout(f, 50));
+        if(k === 'd1') r.pc = C().querySelector('svg').textContent.includes('wczoraj'); if(k === 'h1'){ await new Promise(f => setTimeout(f, 200)); r.hours = chRows(C().dataset.chart, 'h1').length > 30; } r.ranges.push(!!C().querySelector('svg') && !/NaN/.test(C().innerHTML)); }
+      const st = k => C().querySelector(`[data-chs="${k}"]`).click(); r.line = r.candles = true;
+      for(const [k] of CR){ C().querySelector(`[data-chr="${k}"]`).click(); st('l'); r.line &&= !!C().querySelector('.chw polyline') && localStorage.getItem('swing_chs') === 'l'; st('c'); r.candles &&= !C().querySelector('.chw polyline') && !/NaN/.test(C().innerHTML) && C().querySelectorAll('.chw svg rect').length <= 2 * 121; }
+      r.vol = /Wolumen (rośnie|spada|bez zmian)/.test(C().querySelector('.chv').textContent) && C().querySelectorAll('.chv rect').length === 10;
+      r.labels = [...C().querySelectorAll('[data-chr]')].map(b => b.textContent).join(); C().querySelector('[data-chr="3m"]').click(); r.stop = C().querySelector('svg').textContent.includes('stop ');
       const svg = C().querySelector('svg'), b = svg.getBoundingClientRect(), before = C().querySelector('.chr').textContent;
       svg.dispatchEvent(new PointerEvent('pointerdown', {clientX: b.left + 100, clientY: b.top + 50})); r.read = C().querySelector('.chr').textContent.includes('otw.');
       svg.dispatchEvent(new PointerEvent('pointerleave')); r.back = C().querySelector('.chr').textContent === before; return r;
@@ -168,8 +172,12 @@ srv.listen(0, '127.0.0.1', async () => {
     await page.screenshot({path: path.join(shots, 'chart3m.png')});
     await page.evaluate(() => { document.querySelector('#detail [data-chr="m5"]').click(); document.querySelector('#detail .chart').scrollIntoView(); });
     await page.screenshot({path: path.join(shots, 'chart5m.png')});
-    await page.evaluate(() => { document.querySelector('#detail [data-chr="1y"]').click(); document.querySelector('#detail .chart').scrollIntoView(); });
-    await page.screenshot({path: path.join(shots, 'chart1y.png')});
+    for(const k of ['n1', 'h1', 'd1', 'w1', '6m', '1y', '5y']){
+      await page.evaluate(l => document.querySelector(`#detail [data-chs="${l}"]`).click(), k === 'd1' || k === '1y' ? 'l' : 'c');
+      await page.evaluate(k => { document.querySelector(`#detail [data-chr="${k}"]`).click(); document.querySelector('#detail .chart').scrollIntoView(); }, k);
+      await page.waitForTimeout(250);
+      await page.screenshot({path: path.join(shots, `ch_${k}.png`)});
+    }
     Object.assign(out.chart, await page.evaluate(async () => {
       const r = {saved: localStorage.getItem('swing_chr')}, b = document.createElement('div'); b.innerHTML = chartBox('BRAK'); $('#rArea').append(b);
       await new Promise(f => setTimeout(f, 400)); r.none = b.textContent.includes('Tego wykresu jeszcze nie ma'); b.remove(); closeDetail(); return r; }));

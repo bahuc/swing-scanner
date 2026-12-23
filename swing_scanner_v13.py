@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v15.1"
+VERSION = "v15.2"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -1423,8 +1423,10 @@ PREV_CLOSE = {"date": None, "px": {}}                 # wczorajsze zamknięcia: 
 
 
 # --------------------------------------------------------------------------- #
-# Wykresy po dotknięciu spółki: dzienne z roku (swing/chart) i 5-minutowe/godzinowe z 5 sesji (swing/chart5)
+# Wykresy po dotknięciu spółki: chart = dzienne z roku, chart5 = 5 sesji (5, 30 i 60 min),
+# chart1 = ostatnie 2 godziny co minutę, chartl = starsze godziny i 5 lat po tygodniu
 # --------------------------------------------------------------------------- #
+CHARTL = {}                     # spółka -> dzień pobrania długiego wykresu
 INTRA, CHARTED = {}, {}         # świece 5-min z sesji głównej; ostatni zapisany dzień wykresu dziennego
 
 
@@ -1454,16 +1456,84 @@ def chart_daily(df):
 
 
 def chart_intraday(df):
-    """t = numer pięciominutówki (czas UNIX / 300). m5: ostatnia sesja, h1: pięć sesji po godzinie od 9:30."""
+    """t = numer pięciominutówki (czas UNIX / 300). m5: ostatnia sesja, m30 i h1: pięć sesji liczone od 9:30, pc: zamknięcie dzień wcześniej."""
     df = df.dropna(subset=["Open", "High", "Low", "Close"])
     if df.empty:
         return None
     tm = lambda i: [int(x.timestamp()) // 300 for x in i]
     last = df[df.index.date == df.index[-1].date()]
-    g = df.groupby([df.index.date, (df.index.hour * 60 + df.index.minute - 570) // 60])
-    h = g.agg({"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"})
-    h.index = [x.index[0] for _, x in g]
-    return {"m5": _bars(last, tm(last.index)), "h1": _bars(h, tm(h.index))}
+    out = {"m5": _bars(last, tm(last.index))}
+    for k, step in (("m30", 30), ("h1", 60)):
+        g = df.groupby([df.index.date, (df.index.hour * 60 + df.index.minute - 570) // step])
+        h = g.agg({"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"})
+        h.index = [x.index[0] for _, x in g]
+        out[k] = _bars(h, tm(h.index))
+    old = df[df.index.date < df.index[-1].date()]
+    if not old.empty:
+        out["pc"] = round(float(old["Close"].iloc[-1]), 4)
+    return out
+
+
+def yf_download_bars(part, period, interval):
+    """Świece o dowolnym odstępie, tylko sesja główna (osobna funkcja, żeby dało się ją podmienić w testach)."""
+    import yfinance as yf
+    return yf.download(part, period=period, interval=interval, prepost=False, group_by="ticker",
+                       auto_adjust=interval == "1wk", threads=True, progress=False)
+
+
+def fetch_bars(tickers, period, interval, chunk=100):
+    out = {}
+    for i in range(0, len(tickers), chunk):
+        part = tickers[i:i + chunk]
+        try:
+            data = yf_download_bars(part, period, interval)
+        except Exception as e:
+            print(f"  ! wykres {interval}: {e.__class__.__name__}")
+            continue
+        if data is None or data.empty:
+            continue
+        if not isinstance(data.columns, pd.MultiIndex):
+            data = pd.concat({part[0]: data}, axis=1)
+        for t in set(part) & set(data.columns.get_level_values(0)):
+            df = data[t].dropna(subset=["Open", "High", "Low", "Close"])
+            if len(df) < 2:
+                continue
+            if interval != "1wk":
+                df = df.set_axis((df.index.tz_localize("UTC") if df.index.tz is None else df.index).tz_convert("America/New_York"))
+                df = df.between_time("09:30", "15:59")
+            if len(df) >= 2:
+                out[t] = df
+        time.sleep(0.5)
+    return out
+
+
+def charts_minute_save(tickers):
+    """Ostatnie 120 świec 1-minutowych. t = czas UNIX / 60."""
+    out = {}
+    for t, df in fetch_bars(sorted(tickers), "1d", "1m").items():
+        df = df.tail(120)
+        out[t] = _bars(df, [int(x.timestamp()) // 60 for x in df.index])
+    if out:
+        fb_put("swing/chart1", out, critical=False)
+    return len(out)
+
+
+def charts_long_save(tickers, full=False):
+    """Raz dziennie na spółkę: 5 lat po tygodniu (w5, t = rrrrmmdd) i godziny z ok. 15 sesji (h1, t = czas UNIX / 300)."""
+    day = now_eastern().date().isoformat()
+    todo = sorted(t for t in tickers if re.fullmatch(r"[A-Z]{1,5}", t) and (full or CHARTL.get(t) != day))
+    if not todo:
+        return 0
+    out = {}
+    for t, df in fetch_bars(todo, "5y", "1wk").items():
+        out.setdefault(t, {})["w5"] = _bars(df, [int(f"{x:%Y%m%d}") for x in df.index])
+    for t, df in fetch_bars(todo, "1mo", "60m").items():
+        df = df[df.index.date >= sorted(set(df.index.date))[-15:][0]]
+        out.setdefault(t, {})["h1"] = _bars(df, [int(x.timestamp()) // 300 for x in df.index])
+    enough = len(out) >= len(todo) / 2                       # Yahoo nie odpowiedziało: nie kasuj wczorajszych wykresów
+    if out and fb_put("swing/chartl", out, critical=False, merge=not (full and enough)):
+        CHARTL.update({t: day for t in out})
+    return len(out)
 
 
 def charts_daily_save(prices, tickers, full=False):
@@ -1606,6 +1676,7 @@ def live_refresh(args):
         LIVE["full_ts"] = ts
         try:
             charts_intraday_save()
+            charts_minute_save(quotes)
         except Exception as e:
             print(f"  ! wykresy 5-min pominięte: {e.__class__.__name__}: {e}")
     elif saved:
@@ -2410,7 +2481,9 @@ def after_scan(mode, recs):
         if full or not INTRA:
             live_quotes(sorted(tick))                      # po sesji: komplet świec z całego dnia
             charts_intraday_save()
-        print(f"Wykresy: dzienne {n}, 5-minutowe {len(INTRA)}.")
+            charts_minute_save(tick)
+        long = charts_long_save(tick, full)
+        print(f"Wykresy: dzienne {n}, 5-minutowe {len(INTRA)}, długie {long}.")
     except Exception as e:
         print(f"  ! wykresy pominięte: {e.__class__.__name__}: {e}")
 

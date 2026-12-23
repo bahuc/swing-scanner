@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v15.1</title>
+<title>Swing Scanner v15.2</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -68,11 +68,15 @@
   .flag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:5px;background:#2a2314;color:var(--warn);border:1px solid #5a4a26;margin-right:4px}
   .flag.red{background:#2c1718;color:var(--bad);border-color:#5e2b2c}
   .livedot{color:var(--good);font-size:9px;margin-left:4px;vertical-align:middle}
-  .chart .rng{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 8px}
+  .chart .rng{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:4px 0 8px;max-width:460px}
+  .chart .rng button{padding-left:2px;padding-right:2px;white-space:nowrap}
   .chart svg{display:block;max-width:100%;touch-action:pan-y;outline:none}
   .chart svg:focus-visible{outline:1px solid var(--accent)}
   .chart svg text{fill:var(--muted);font-size:11px;font-family:system-ui,sans-serif}
   .chart svg text.now{fill:var(--text);font-weight:600}
+  .chart .chh{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px} .chart .chh h3{margin:0}
+  .chart .seg{display:flex;gap:6px}
+  .chart .chv{margin-top:16px} .chart .chv svg{margin-top:8px} .chart svg text.vv{fill:var(--text);stroke:var(--panel);stroke-width:3px;paint-order:stroke}
   .chart .chr{min-height:42px;font-size:13px}
   .chart .chr b{font-size:16px}
   .chart a{color:var(--accent2)}
@@ -180,7 +184,7 @@
 <body>
 <header>
   <div>
-    <h1>Swing Scanner<small>v15.1</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v15.2</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -785,7 +789,6 @@ function openDetail(t){
       <div class="note">Score i sygnały liczone są z pełnych sesji dziennych. Ceny z Yahoo mogą mieć do 15 minut opóźnienia.</div></div>` : ''}
     ${momentSec(r)}
     ${chartBox(r.ticker, planFor(r))}
-    <div class="sec"><h3>Wolumen – 30 dni (niebieskie = ostatnie 5 dni, linia = średnia bazowa)</h3>${volBars(r.spark_vol)}</div>
     <div class="sec"><h3>Filary scoringu</h3>${P('Wolumen',sc.vol)}${P('Trend',sc.trend)}${P('Social',sc.social)}${P('Media',sc.media)}</div>
     ${mfSec(r)}
     <div class="sec"><h3>Siła względna i sektor</h3><div class="kv">
@@ -939,65 +942,87 @@ function openPmDetail(t){
   $('#detail').classList.add('open');
 }
 let pmBusy = false;
-// ===================== wykres spółki: 5 min, godziny, miesiąc, 3 miesiące, rok =====================
-const CR = [['m5', '5 min', 'ostatnia sesja, świece 5-minutowe'], ['h1', '1 godz.', '5 sesji, świece godzinowe'], ['1m', '1 mies.', '1 miesiąc, świece dzienne'], ['3m', '3 mies.', '3 miesiące, świece dzienne'], ['1y', '1 rok', 'rok, ceny zamknięcia']];
+// ===================== wykres spółki: od minuty do 5 lat =====================
+// zakres: [klucz, przycisk, opis, świece, linia, podpis zmiany]
+const CR = [['n1', '1 min', 'Ostatnie 2 godziny sesji', 'świece 1-minutowe', 'cena co minutę', 'w 2 godziny'], ['m5', '5 min', 'Ostatnia sesja', 'świece 5-minutowe', 'cena co 5 minut', 'od otwarcia'], ['h1', '1 godz.', '10 sesji', 'świece godzinowe', 'cena co godzinę', 'w 10 sesji'],
+  ['d1', '1 dzień', 'Ostatnia sesja na tle wczorajszego zamknięcia', 'świece 15-minutowe', 'cena co 5 minut', 'od wczorajszego zamknięcia'], ['w1', '1 tydz.', '5 sesji', 'świece 30-minutowe', 'cena co 30 minut', 'w tydzień'], ['1m', '1 mies.', 'Miesiąc', 'świece dzienne', 'dzienne ceny zamknięcia', 'w miesiąc'], ['3m', '3 mies.', '3 miesiące', 'świece dzienne', 'dzienne ceny zamknięcia', 'w 3 miesiące'],
+  ['6m', '6 mies.', 'Pół roku', 'świece tygodniowe', 'dzienne ceny zamknięcia', 'w pół roku'], ['1y', '1 rok', 'Rok', 'świece tygodniowe', 'dzienne ceny zamknięcia', 'w rok'], ['5y', '5 lat', '5 lat', 'świece miesięczne', 'tygodniowe ceny zamknięcia', 'w 5 lat']];
+const CHN = {n1: ['n'], m5: ['i'], h1: ['i', 'l'], d1: ['i'], w1: ['i'], '5y': ['l', 'd', 'i']}, chNeed = k => CHN[k] || ['d', 'i'];       // które dane potrzebuje dany zakres
+const CHS = {n: ['chart1', 55], i: ['chart5', 120], d: ['chart', 1800], l: ['chartl', 1800]};
+const chIntra = k => ['n1', 'm5', 'h1', 'd1', 'w1'].includes(k);
 const CH = {};             // dane wykresów pobrane w tej sesji: ticker -> {d, i, ts}
 let chR = '3m';
 try{ chR = localStorage.getItem('swing_chr') || '3m'; }catch(e){}
 if(!CR.some(x => x[0] === chR)) chR = '3m';
-const chartBox = (t, P, mark) => `<div class="sec chart" data-chart="${esc(t)}" data-lines='${esc(JSON.stringify(mark || (P ? [['stop', P.entry - 2 * P.N], ...(P.wait ? [['wejście', P.entry]] : [])] : []))).replace(/'/g, '&#39;')}'><h3>Wykres</h3>
-  <div class="rng" role="group" aria-label="Zakres wykresu">${CR.map(([k, l]) => `<button type="button" class="sm${k === chR ? ' pri' : ''}" data-chr="${k}" aria-pressed="${k === chR}">${l}</button>`).join('')}</div><div class="chw"></div></div>`;
-async function chLoad(t, intra){
-  const c = CH[t] = CH[t] || {}, k = intra ? 'i' : 'd', old = intra ? 120 : 1800;
-  if(!DB || (c[k + 'ts'] && Date.now() / 1000 - c[k + 'ts'] < old)) return false;
+let chS = 'c';                // c = świece, l = linia
+try{ chS = localStorage.getItem('swing_chs') === 'l' ? 'l' : 'c'; }catch(e){}
+const chartBox = (t, P, mark) => `<div class="sec chart" data-chart="${esc(t)}" data-lines='${esc(JSON.stringify(mark || (P ? [['stop', P.entry - 2 * P.N], ...(P.wait ? [['wejście', P.entry]] : [])] : []))).replace(/'/g, '&#39;')}'><div class="chh"><h3>Wykres</h3><div class="seg" role="group" aria-label="Rodzaj wykresu">${[['c', 'Świece'], ['l', 'Linia']].map(([k, l]) => `<button type="button" class="sm${k === chS ? ' pri' : ''}" data-chs="${k}" aria-pressed="${k === chS}">${l}</button>`).join('')}</div></div>
+  <div class="rng" role="group" aria-label="Zakres wykresu">${CR.map(([k, l]) => `<button type="button" class="sm${k === chR ? ' pri' : ''}" data-chr="${k}" aria-pressed="${k === chR}">${l}</button>`).join('')}</div><div class="chw"></div><div class="chv"></div></div>`;
+async function chLoad(t, k){
+  const c = CH[t] = CH[t] || {}, [node, ttl] = CHS[k];
+  if(!DB || (c[k + 'ts'] && Date.now() / 1000 - c[k + 'ts'] < ttl)) return false;
   c[k + 'ts'] = Date.now() / 1000;
-  try{ const d = await (await fetch(`${DB}/swing/${intra ? 'chart5' : 'chart'}/${encodeURIComponent(t)}.json`, {cache: 'no-store'})).json(); if(d) c[k] = d; else c[k] = c[k] || null; return true; }
+  try{ const d = await (await fetch(`${DB}/swing/${node}/${encodeURIComponent(t)}.json`, {cache: 'no-store'})).json(); if(d) c[k] = d; else c[k] = c[k] || null; return true; }
   catch(e){ c[k + 'ts'] = 0; c.err = 1; return true; }
 }
 function chRows(t, range){          // świece: {x: podpis, o, h, l, c, v}
   const c = CH[t] || {}, lv = LQ[t] || ((DATA && DATA.results.find(r => r.ticker === t)) || {}).live;
   const un = b => b && arr(b.t).map((x, i) => ({t: x, o: b.o[i], h: b.h[i], l: b.l[i], c: b.c[i], v: (b.v || [])[i] || 0}));
-  if(range === 'm5' || range === 'h1'){
-    const f = x => new Date(x * 300000), hm = d => d.toLocaleTimeString('pl-PL', {hour: '2-digit', minute: '2-digit'}), dd = d => d.toLocaleDateString('pl-PL', {day: '2-digit', month: '2-digit'});
-    return (un((c.i || {})[range]) || []).map(r => { const d = f(r.t); return {...r, x: dd(d) + ' ' + hm(d), s: range === 'm5' ? hm(d) : dd(d)}; });
+  if(chIntra(range)){
+    const mul = range === 'n1' ? 60000 : 300000, f = x => new Date(x * mul), hm = d => d.toLocaleTimeString('pl-PL', {hour: '2-digit', minute: '2-digit'}), dd = d => d.toLocaleDateString('pl-PL', {day: '2-digit', month: '2-digit'});
+    let b = un(range === 'n1' ? c.n : (c.i || {})[{d1: 'm5', w1: 'm30'}[range] || range]) || [];
+    if(range === 'h1'){ const old = (un((c.l || {}).h1) || []).filter(r => !b.length || r.t < b[0].t); b = old.concat(b).slice(-70); }
+    if(range === 'n1' && b.length && lv && lv.p != null && lv.ts / 60 > b[b.length - 1].t + 1.5 && lv.ts / 60 - b[b.length - 1].t < 60){ const q = b[b.length - 1].c; b.push({t: Math.floor(lv.ts / 60), o: q, c: lv.p, h: Math.max(q, lv.p), l: Math.min(q, lv.p), v: 0}); }
+    return b.map(r => { const d = f(r.t); return {...r, x: dd(d) + ' ' + hm(d), s: ['h1', 'w1'].includes(range) ? dd(d) : hm(d)}; });
   }
-  let rows = (un(c.d) || []).map(r => { const s = String(r.t), iso = s.slice(0, 4) + '-' + s.slice(4, 6) + '-' + s.slice(6); return {...r, iso, x: dmy(iso) + '.' + s.slice(0, 4), s: range === '1y' ? s.slice(4, 6) + '.' + s.slice(2, 4) : dmy(iso)}; });
+  const long = range === '5y', mon = long || range === '1y' || range === '6m';
+  let rows = (un(long ? (c.l || {}).w5 : c.d) || []).map(r => { const s = String(r.t), iso = s.slice(0, 4) + '-' + s.slice(4, 6) + '-' + s.slice(6); return {...r, iso, x: dmy(iso) + '.' + s.slice(0, 4), s: mon ? s.slice(4, 6) + '.' + s.slice(2, 4) : dmy(iso)}; });
   if(rows.length && lv && lv.p != null){                 // trwająca sesja jako ostatnia świeca
     const iso = new Date(lv.ts * 1000).toLocaleDateString('sv-SE', {timeZone: 'America/New_York'}), m = (c.i || {}).m5;
-    if(iso > rows[rows.length - 1].iso) rows.push({iso, o: m && new Date(m.t[0] * 300000).toLocaleDateString('sv-SE', {timeZone: 'America/New_York'}) === iso ? m.o[0] : lv.prev ?? lv.p, h: lv.hi ?? lv.p, l: lv.lo ?? lv.p, c: lv.p, v: lv.vol || 0, x: dmy(iso) + '.' + iso.slice(0, 4) + ' (teraz)', s: range === '1y' ? iso.slice(5, 7) + '.' + iso.slice(2, 4) : dmy(iso)});
+    if(iso > rows[rows.length - 1].iso) rows.push({iso, o: m && new Date(m.t[0] * 300000).toLocaleDateString('sv-SE', {timeZone: 'America/New_York'}) === iso ? m.o[0] : lv.prev ?? lv.p, h: lv.hi ?? lv.p, l: lv.lo ?? lv.p, c: lv.p, v: lv.vol || 0, x: dmy(iso) + '.' + iso.slice(0, 4) + ' (teraz)', s: mon ? iso.slice(5, 7) + '.' + iso.slice(2, 4) : dmy(iso)});
   }
-  return rows.slice(range === '1m' ? -22 : range === '3m' ? -64 : 0);
+  return rows.slice({'1m': -22, '3m': -64, '6m': -127}[range] || 0);
+}
+function chGroup(R){               // długie zakresy: dzienne → tygodniowe, tygodniowe → miesięczne, żeby świece były czytelne
+  const key = chR === 'd1' ? r => Math.floor(r.t / 3) : chR === '5y' ? r => r.iso.slice(0, 7) : chR === '6m' || chR === '1y' ? r => Math.floor((Date.parse(r.iso) / 864e5 + 3) / 7) : null;
+  if(!key) return R;
+  const out = []; let k0 = null;
+  for(const r of R){ const k = key(r); if(k !== k0){ out.push({...r}); k0 = k; continue; } const g = out[out.length - 1]; g.h = Math.max(g.h, r.h); g.l = Math.min(g.l, r.l); g.c = r.c; g.v += r.v; g.x = chR === 'd1' ? g.x : g.x.split(' – ')[0] + ' – ' + r.x; }
+  return out;
 }
 function chTicks(lo, hi, n = 4){ const raw = (hi - lo) / n || 1, m = 10 ** Math.floor(Math.log10(raw)), st = [1, 2, 2.5, 5, 10].map(x => x * m).find(x => x >= raw), out = []; for(let v = Math.ceil(lo / st) * st; v <= hi + 1e-9; v += st) out.push(v); return out; }
 function chDraw(el){
-  const t = el.dataset.chart, w = el.querySelector('.chw'), R = chRows(t, chR), c = CH[t] || {}, info = CR.find(x => x[0] === chR);
+  const t = el.dataset.chart, w = el.querySelector('.chw'), raw = chRows(t, chR), line = chS === 'l', R = line ? raw : chGroup(raw), c = CH[t] || {}, info = CR.find(x => x[0] === chR);
   const tv = `<a target="_blank" rel="noopener" href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(t)}">Pełny wykres w TradingView</a>`;
   if(R.length < 2){
-    const k = chR === 'm5' || chR === 'h1' ? 'i' : 'd', wait = DB && !(k in c) && !c.err;
+    const wait = DB && !(chNeed(chR)[0] in c) && !c.err;
     w.innerHTML = `<div class="empty" style="padding:22px 8px">${wait ? 'Ładuję wykres…' : 'Tego wykresu jeszcze nie ma. Pojawi się po najbliższym skanie, w którym będzie ta spółka.'}</div><div class="note">${tv}</div>`; return; }
-  const W = Math.max(260, w.clientWidth || 340), H = 236, pr = 48, top = 8, hp = 160, vy = 178, hv = 34, n = R.length, sl = (W - pr) / n, line = chR === '1y';
+  const W = Math.max(260, w.clientWidth || 340), H = 246, pr = 48, top = 8, hp = 160, vy = 178, hv = 44, n = R.length, sl = (W - pr) / n, pc = chR === 'd1' ? (c.i || {}).pc : null;
   let lo = Math.min(...R.map(r => line ? r.c : r.l)), hi = Math.max(...R.map(r => line ? r.c : r.h));
   const L = JSON.parse(el.dataset.lines || '[]').filter(([, v]) => v > 0 && v > lo - (hi - lo) * .6 && v < hi + (hi - lo) * .6);
+  if(pc){ lo = Math.min(lo, pc); hi = Math.max(hi, pc); }
   L.forEach(([, v]) => { lo = Math.min(lo, v); hi = Math.max(hi, v); });
   const pad = (hi - lo) * .05 || hi * .01; lo -= pad; hi += pad;
   const X = i => i * sl + sl / 2, Y = v => top + (hi - v) / (hi - lo) * hp, vm = Math.max(...R.map(r => r.v)) || 1, d = hi < 1.5 ? 3 : hi < 1000 ? 2 : 0, f = v => v.toFixed(d), z = R[n - 1], bw = Math.min(12, Math.max(1.5, sl - 2));
-  const first = chR === 'm5' ? R[0].o : R[0].c, ch = z.c / first - 1;
+  const first = pc || (['n1', 'm5'].includes(chR) ? raw[0].o : raw[0].c), ch = z.c / first - 1;
   const step = Math.ceil(n / 4), ticks = R.map((r, i) => i).filter(i => i % step === Math.floor(step / 2));
   const T = chTicks(lo, hi).filter(v => L.every(([, q]) => Math.abs(Y(q) - Y(v)) > 11) && Math.abs(Y(z.c) - Y(v)) > 11);
   const cv = i => R[i].c >= R[i].o ? 'var(--good)' : 'var(--bad)';
   const price = line ? `<path d="M${X(0).toFixed(1)},${top + hp} ${R.map((r, i) => `L${X(i).toFixed(1)},${Y(r.c).toFixed(1)}`).join(' ')} L${X(n - 1).toFixed(1)},${top + hp}Z" fill="#5aa9ff" opacity=".1"/><polyline points="${R.map((r, i) => X(i).toFixed(1) + ',' + Y(r.c).toFixed(1)).join(' ')}" fill="none" stroke="#5aa9ff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`
     : R.map((r, i) => { const a = Y(Math.max(r.o, r.c)), b = Math.max(1, Y(Math.min(r.o, r.c)) - a), x = X(i), up = r.c >= r.o && bw >= 4;      // wzrost pusty w środku, spadek pełny: czytelne też bez kolorów
         return `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${Y(r.h).toFixed(1)}" y2="${Y(r.l).toFixed(1)}" stroke="${cv(i)}"/><rect x="${(x - bw / 2).toFixed(1)}" y="${a.toFixed(1)}" width="${bw.toFixed(1)}" height="${b.toFixed(1)}" fill="${up ? 'var(--panel)' : cv(i)}" stroke="${cv(i)}" stroke-width="${up ? 1.2 : 0}"/>`; }).join('');
-  w.innerHTML = `<div class="chr"></div><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" tabindex="0" role="img" aria-label="${esc(t)}, ${info[2]}: zmiana ${spct(ch)}, najwyżej ${f(Math.max(...R.map(r => r.h)))}, najniżej ${f(Math.min(...R.map(r => r.l)))}">
+  w.innerHTML = `<div class="chr"></div><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" tabindex="0" role="img" aria-label="${esc(t)}, ${info[2]}, ${info[line ? 4 : 3]}: zmiana ${spct(ch)}, najwyżej ${f(Math.max(...R.map(r => r.h)))}, najniżej ${f(Math.min(...R.map(r => r.l)))}">
     ${T.map(v => `<line x1="0" x2="${W - pr}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--line)"/><text x="${W - pr + 5}" y="${(Y(v) + 4).toFixed(1)}">${f(v)}</text>`).join('')}
-    ${R.map((r, i) => `<rect x="${(X(i) - bw / 2).toFixed(1)}" y="${(vy + hv - r.v / vm * hv).toFixed(1)}" width="${bw.toFixed(1)}" height="${(r.v / vm * hv).toFixed(1)}" fill="#3b4960"/>`).join('')}
+    ${R.map((r, i) => `<rect x="${(X(i) - bw / 2).toFixed(1)}" y="${(vy + hv - r.v / vm * hv).toFixed(1)}" width="${bw.toFixed(1)}" height="${(r.v / vm * hv).toFixed(1)}" fill="${cv(i)}" opacity=".45"/>`).join('')}
     ${L.map(([l, v]) => `<line x1="0" x2="${W - pr}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="6 4"/><text x="4" y="${(Y(v) - 4).toFixed(1)}">${esc(l)} ${f(v)}</text>`).join('')}
+    ${pc ? `<line x1="0" x2="${W - pr}" y1="${Y(pc).toFixed(1)}" y2="${Y(pc).toFixed(1)}" stroke="var(--muted)" stroke-dasharray="2 4"/><text x="${W - pr - 4}" y="${(Y(pc) - 4).toFixed(1)}" text-anchor="end">wczoraj ${f(pc)}</text>` : ''}
     ${price}<text class="now" x="${W - pr + 5}" y="${(Y(z.c) + 4).toFixed(1)}">${f(z.c)}</text>
     ${ticks.map(i => `<text x="${Math.min(W - pr - 16, Math.max(16, X(i))).toFixed(1)}" y="${H - 6}" text-anchor="middle">${esc(R[i].s)}</text>`).join('')}
     <line class="cx" y1="${top}" y2="${vy + hv}" stroke="var(--text)" stroke-width="1" visibility="hidden"/></svg>
-    <div class="note">${info[2][0].toUpperCase() + info[2].slice(1)}, na dole wolumen. Dotknij wykresu, żeby odczytać cenę. ${tv}</div>`;
+    <div class="note">${info[2]}, ${info[line ? 4 : 3]}. Słupki na dole to wolumen. Dotknij wykresu, żeby odczytać cenę. ${tv}</div>`;
+  const days = {'5y': 1780, '1y': 350, '6m': 170, '3m': 80}[chR], short = days && Date.now() - Date.parse(raw[0].iso) < days * 864e5;      // spółka notowana krócej niż wybrany zakres
   const rd = w.querySelector('.chr'), svg = w.querySelector('svg'), cx = w.querySelector('.cx');
-  const base = `<b class="${cls(ch)}">${spct(ch)}</b> <span class="mut">${{m5: 'od otwarcia', h1: 'w 5 sesji', '1m': 'w miesiąc', '3m': 'w 3 miesiące', '1y': 'w rok'}[chR]} · najwyżej ${f(Math.max(...R.map(r => r.h)))} · najniżej ${f(Math.min(...R.map(r => r.l)))}</span>`;
+  const base = `<b class="${cls(ch)}">${spct(ch)}</b> <span class="mut">${short ? `od ${raw[0].x} (krótsza historia)` : info[5]} · najwyżej ${f(Math.max(...R.map(r => r.h)))} · najniżej ${f(Math.min(...R.map(r => r.l)))}</span>`;
   rd.innerHTML = base; let cur = n - 1;
   const show = i => { cur = Math.max(0, Math.min(n - 1, i)); const r = R[cur]; cx.setAttribute('x1', X(cur)); cx.setAttribute('x2', X(cur)); cx.setAttribute('visibility', 'visible');
     rd.innerHTML = `<b>${f(r.c)}</b> <span class="mut">${esc(r.x)} · otw. ${f(r.o)} · najw. ${f(r.h)} · najn. ${f(r.l)} · wol. ${money(r.v)}</span>`; };
@@ -1006,13 +1031,33 @@ function chDraw(el){
   svg.onpointerdown = at; svg.onpointermove = at; svg.onpointerleave = hide; svg.onblur = hide;
   svg.onkeydown = e => { if(e.key === 'ArrowLeft' || e.key === 'ArrowRight'){ e.preventDefault(); show(cur + (e.key === 'ArrowLeft' ? -1 : 1)); } };
 }
-function chMount(el){
-  chDraw(el);
-  const t = el.dataset.chart, go = i => chLoad(t, i).then(ok => { if(ok && el.isConnected) chDraw(el); });
-  go(false); go(true);
+function chVol(el){                 // wolumen: ostatnie 10 sesji na tle zwykłego dnia (średnia z 20 sesji przed ostatnimi pięcioma)
+  const w = el.querySelector('.chv'), all = chRows(el.dataset.chart, '3m'), now = all.length && / \(teraz\)$/.test(all[all.length - 1].x) ? all[all.length - 1] : null, D = now ? all.slice(0, -1) : all;
+  if(D.length < 15){ w.innerHTML = ''; return; }
+  const avg = a => a.reduce((s, r) => s + r.v, 0) / a.length, rec = D.slice(-5), old = D.slice(-25, -5), norm = avg(old), five = avg(rec), k = five / norm;
+  if(!(norm > 0)){ w.innerHTML = ''; return; }
+  const B = D.slice(now ? -9 : -10).concat(now || []), W = Math.max(260, w.clientWidth || 340), n = B.length, sl = W / n, bw = Math.min(26, sl - 6), top = 16, h = 78, mx = Math.max(norm, ...B.map(r => r.v)), Y = v => top + h - v / mx * h;
+  const mln = mx >= 1e6, fv = v => { const x = v / (mln ? 1e6 : 1e3); return x.toFixed(x >= 100 || !mln ? 0 : x >= 10 ? 1 : 2); }, up = r => { const i = D.indexOf(r); return r === now ? r.c >= D[D.length - 1].c : i < 1 || r.c >= D[i - 1].c; };
+  const word = k >= 1.15 ? ['pos', 'Wolumen rośnie'] : k <= .87 ? ['neg', 'Wolumen spada'] : ['', 'Wolumen bez zmian'];
+  w.innerHTML = `<h3>Wolumen z ostatnich dni</h3><div><b class="${word[0]}">${word[1]}</b>: ostatnie 5 sesji to średnio <b>${k.toFixed(1)}×</b> zwykłego dnia (${money(five)} wobec ${money(norm)} akcji).${now ? ` Dziś do tej pory ${money(now.v)}, czyli ${Math.round(now.v / norm * 100)}% zwykłego dnia.` : ''}</div>
+    <svg width="${W}" height="${top + h + 20}" viewBox="0 0 ${W} ${top + h + 20}" role="img" aria-label="Wolumen ${esc(el.dataset.chart)} z ostatnich ${n} sesji">
+    ${B.map((r, i) => { const x = i * sl + sl / 2, y = Y(r.v), col = up(r) ? 'var(--good)' : 'var(--bad)'; return `<rect x="${(x - bw / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1, top + h - y).toFixed(1)}" rx="2" fill="${r === now ? 'none' : col}" stroke="${col}" ${r === now ? 'stroke-dasharray="3 2"' : ''}/><text x="${x.toFixed(1)}" y="${top + h + 15}" text-anchor="middle">${r === now ? 'dziś' : r.s}</text>`; }).join('')}
+    <line x1="0" x2="${W}" y1="${Y(norm).toFixed(1)}" y2="${Y(norm).toFixed(1)}" stroke="var(--text)" stroke-width="1.5" stroke-dasharray="5 4"/>
+    ${B.map((r, i) => `<text x="${(i * sl + sl / 2).toFixed(1)}" y="${(Y(r.v) - 4).toFixed(1)}" text-anchor="middle" class="vv">${fv(r.v)}</text>`).join('')}</svg>
+    <div class="note">Liczby nad słupkami: ${mln ? 'mln' : 'tys.'} akcji. Przerywana linia to zwykły dzień (średnia z 20 wcześniejszych sesji). Zielony słupek: kurs tego dnia wzrósł, czerwony: spadł.${now ? ' Dzisiejsza sesja jeszcze się nie skończyła albo czeka na wieczorny skan.' : ''}</div>`;
 }
+function chMount(el){
+  chDraw(el); chVol(el);
+  const t = el.dataset.chart, go = k => chLoad(t, k).then(ok => { if(ok && el.isConnected){ chDraw(el); chVol(el); } });
+  new Set([...chNeed(chR), 'd']).forEach(go);
+}
+setInterval(() => { if(!document.hidden && chIntra(chR)) document.querySelectorAll('.chart[data-chart]').forEach(el => { const x = el.querySelector('.cx'); if(!x || x.getAttribute('visibility') === 'hidden') chMount(el); }); }, 60000);      // otwarty wykres sesji odświeża się sam
 const chScan = n => { if(n.nodeType === 1){ if(n.matches('.chart[data-chart]')) chMount(n); n.querySelectorAll('.chart[data-chart]').forEach(chMount); } };
 new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(chScan))).observe(document.body, {childList: true, subtree: true});
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-chs]'); if(!b) return;
+  chS = b.dataset.chs; try{ localStorage.setItem('swing_chs', chS); }catch(x){}
+  document.querySelectorAll('[data-chs]').forEach(x => { const on = x.dataset.chs === chS; x.classList.toggle('pri', on); x.setAttribute('aria-pressed', on); });
+  document.querySelectorAll('.chart[data-chart]').forEach(chMount); });
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-chr]'); if(!b) return;
   chR = b.dataset.chr; try{ localStorage.setItem('swing_chr', chR); }catch(x){}
   document.querySelectorAll('[data-chr]').forEach(x => { const on = x.dataset.chr === chR; x.classList.toggle('pri', on); x.setAttribute('aria-pressed', on); });

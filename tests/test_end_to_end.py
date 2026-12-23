@@ -42,14 +42,16 @@ class FakeYahoo:
 
     def download(self, tickers, interval="1d", **kw):
         now = pd.Timestamp(self.clock.now())
-        return pd.concat({t: self.daily(t, now) if interval == "1d" else self.intraday(t, now) for t in tickers}, axis=1)
+        if interval == "1wk":
+            return pd.concat({t: self.daily(t, now)[::5] for t in tickers}, axis=1)
+        return pd.concat({t: self.daily(t, now) if interval == "1d" else self.intraday(t, now, 12 if interval == "60m" else 5) for t in tickers}, axis=1)
 
     def daily(self, t, now):
         return self.full(t)[:now.tz_localize(None).normalize()]
 
-    def intraday(self, t, now):
+    def intraday(self, t, now, days=5):
         out = []
-        for d, r in self.daily(t, now).tail(5).iterrows():
+        for d, r in self.daily(t, now).tail(days).iterrows():
             idx = pd.date_range(f"{d:%Y-%m-%d} 08:00", f"{d:%Y-%m-%d} 17:55", freq="5min", tz="America/New_York")
             p = np.linspace(r.Open, r.Close, len(idx))
             out.append(pd.DataFrame({"Open": p, "High": p, "Low": p, "Close": p, "Volume": r.Volume / 78}, index=idx))
@@ -103,6 +105,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert {e["k"] for e in sg.values()} >= {"ok", "buzz"} and any(e.get("day") for e in sg.values())
     assert set(recs) <= set(ch) and {e["t"] for e in sg.values()} <= set(ch) and len(ch["AAA"]["t"]) > 200
     assert set(recs) <= set(scanned.get("swing/chart5")) and len(scanned.get("swing/chart5/AAA/h1/t")) > 20
+    assert set(recs) <= set(scanned.get("swing/chart1")) and set(recs) <= set(scanned.get("swing/chartl")) and len(scanned.get("swing/chartl/AAA/w5/t")) > 40
     rows = bt["track"]["rows"]
     assert any(r.get("mfp", {}).get("days") for r in rows), "brak historii Mojego filtra"
     assert any(r.get("tt", {}).get("fill") for r in rows), "brak wejść Żółwia"
@@ -127,7 +130,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert out["low"] == {"def": 40, "ok": True, "search": True, "all": True, "saved": "0", "back": True, "why": True, "card": True}
     assert out["buzz"] == {"rows": 3, "xss": True, "tag": True, "det": True, "live": True, "size": 0, "plan": True, "nopump": True}
     assert out["plan"] == {"calc": [8, 960, 110, 80], "frac": 0.5, "amt": True, "journal": "120,110", "line": True, "none": True}
-    assert out["chart"] == {"daily": True, "ranges": [True] * 5, "stop": True, "read": True, "back": True, "none": True, "saved": "1y"}
+    assert out["chart"] == {"daily": True, "ranges": [True] * 10, "labels": "1 min,5 min,1 godz.,1 dzień,1 tydz.,1 mies.,3 mies.,6 mies.,1 rok,5 lat", "pc": True, "hours": True, "line": True, "candles": True, "vol": True, "stop": True, "read": True, "back": True, "none": True, "saved": "5y"}
     assert out["sig"] == {"rows": True, "det": True, "chart": True, "live": "+10.0%", "stop": "spadła do stopu", "filter": True}
     assert out["les"] == {"card": True, "box": True, "empty": True, "n": "80", "win": "50%", "verdict": {"duży": "na razie pomaga", "mały": "za mało danych (3 z 30)"}, "names": True}
     assert out["moment"] == {"only": True, "good": True, "live": ["dip", "", "late"], "text": True, "study": True,

@@ -348,6 +348,34 @@ def test_wykresy_swiece(sc, db):
     assert len(ch["m5"]["t"]) == 3 and len(ch["h1"]["t"]) == 7 + 1
     assert ch["h1"]["o"][0] == 100 and ch["h1"]["c"][0] == 111 and ch["h1"]["v"][0] == 120
     assert ch["m5"]["t"][0] * 300 == int(nxt.index[0].timestamp())
+    assert len(ch["m30"]["t"]) == 13 + 1 and ch["pc"] == day["Close"].iloc[-1]
+    assert "pc" not in sc.chart_intraday(day)
+
+
+def test_wykresy_minutowe_i_5_lat(sc, db, clock, monkeypatch):
+    clock.set(2026, 12, 23, 14, 0)
+    asked = []
+
+    def yahoo(part, period, interval):
+        asked.append(interval)
+        idx = {"1m": pd.date_range("2026-12-23 14:25", periods=300, freq="1min", tz="UTC"), "1wk": pd.date_range("2022-01-03", periods=250, freq="7D"),
+               "60m": pd.DatetimeIndex([x + pd.Timedelta(hours=14.5 + h) for x in pd.bdate_range("2026-11-23", "2026-12-23") for h in range(7)]).tz_localize("UTC")}[interval]
+        c = pd.Series(range(10, 10 + len(idx)), index=idx, dtype=float)
+        return pd.concat({t: pd.DataFrame({"Open": c, "High": c + 1, "Low": c - 1, "Close": c, "Volume": 10.0}) for t in part if t != "BRAK"}, axis=1)
+
+    monkeypatch.setattr(sc, "yf_download_bars", yahoo)
+    assert sc.charts_minute_save(["BBB", "AAA"]) == 2
+    m = db.get("swing/chart1/AAA")
+    assert len(m["t"]) == 120 and m["t"][-1] * 60 == pd.Timestamp("2026-12-23 19:24", tz="UTC").timestamp()
+    assert sc.charts_long_save(["AAA", "BRAK", "ZŁY.X"]) == 1 and asked == ["1m", "1wk", "60m"]
+    x = db.get("swing/chartl/AAA")
+    assert len(x["w5"]["t"]) == 250 and x["w5"]["t"][0] == 20220103 and len(x["h1"]["t"]) == 15 * 7
+    sc.charts_long_save(["AAA", "BBB"])
+    assert sorted(db.get("swing/chartl")) == ["AAA", "BBB"] and asked[3:] == ["1wk", "60m"]
+    n = len(asked)
+    assert sc.charts_long_save(["AAA", "BBB"]) == 0 and len(asked) == n                     # raz dziennie na spółkę
+    monkeypatch.setattr(sc, "yf_download_bars", lambda *a: None)
+    assert sc.charts_long_save(["AAA", "BBB"], full=True) == 0 and len(db.get("swing/chartl")) == 2   # awaria Yahoo nie kasuje wykresów
 
 
 def test_wnioski_z_badania(sc):
