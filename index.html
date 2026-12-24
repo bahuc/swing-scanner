@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v18.4</title>
+<title>Swing Scanner v18.5</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -195,7 +195,7 @@
 <body>
 <header>
   <div>
-    <h1>Swing Scanner<small>v18.4</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v18.5</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -1190,7 +1190,7 @@ function sgDetail(e){
 }
 const sgWhen = e => e.a ? dmy(e.d) : new Date(e.ts * 1000).toLocaleString('pl-PL', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
 function renderSG(){
-  const area = $('#sgArea'), intro = `<div class="intro" style="padding-left:0"><b>Sygnały</b> = spółki, o których bot napisał na Telegramie. Bot wysyła tylko sygnały kupna. Skaner zapisuje cenę z chwili wysłania i obserwuje każdą przez ${SGD} sesji, czyli 2 tygodnie. „Dobry czas” = co najmniej 50 pkt i Mój filtr albo wybicie Żółwi (o Twoich ★ bot pisze też przy niższym wyniku). „⭐ Najlepszy czas” = co najmniej 60 pkt i komplet zasad Żółwi, lista jest na karcie spółki.</div>`;
+  const area = $('#sgArea'), intro = `<div class="intro" style="padding-left:0"><b>Sygnały</b> = spółki, o których bot napisał na Telegramie. Skaner zapisuje cenę z chwili wysłania i obserwuje każdą przez ${SGD} sesji, czyli 2 tygodnie. „Dobry czas” = co najmniej 50 pkt i Mój filtr albo wybicie Żółwi (o Twoich ★ bot pisze też przy niższym wyniku). „⭐ Najlepszy czas” = co najmniej 60 pkt i komplet zasad Żółwi, lista jest na karcie spółki.</div>`;
   if(!SG || !SG.length){ area.innerHTML = intro + `<div class="empty" style="padding:24px">${SG ? 'Jeszcze nic nie wysłano. Spółki pojawią się tu razem z następnym alertem.' : 'Ładuję…'}</div>`; return; }
   const all = SG.map(e => ({e, x: sgNow(e)})), rows = all.filter(z => !SF.k || z.e.k === SF.k).sort((a, b) => (a.e.end || 0) - (b.e.end || 0) || b.e.ts - a.e.ts), n = rows.length;
   const val = rows.filter(z => !z.x.none), up = val.filter(z => z.x.r > 0).length, avg = val.length ? val.reduce((a, z) => a + z.x.r, 0) / val.length : null, sel = all.find(z => z.e.id === sgSel);
