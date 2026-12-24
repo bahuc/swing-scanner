@@ -12,3 +12,4 @@ for k in ("stk1", "stk2", "fut1", "fut2"):
     b = r[k]
     print(k, b["eq"][0], b["eq"][-1], "obsuniecie", b["dd"], b["sum"], "rynkow", len(b["plan"]) + len(b["open"]))
 print("DANE " + json.dumps(r, ensure_ascii=False))
+# proba 2: poprawiona porcja ponad limit

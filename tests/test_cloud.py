@@ -446,6 +446,97 @@ def test_symulator2_mniejsze_porcje_po_stracie(sc):
     assert h["eq"][-1][1] == 800 and h["base"] == 640 and pos[1]["q"] == pytest.approx(3.2)          # strata 20% = dwa stopnie po 0,8
 
 
+def t2_df(rows, flat=100.0, start="2025-10-01", n0=90):
+    """n0 spokojnych sesji (100 ± 1, więc N = 2), a potem podane [otwarcie, szczyt, dołek, zamknięcie]."""
+    a = [[flat, flat + 1, flat - 1, flat]] * n0 + rows
+    return pd.DataFrame(a, columns=["Open", "High", "Low", "Close"], index=pd.bdate_range(start, periods=len(a)), dtype=float)
+
+
+def t2_run(sc, rows, system=2, t=("AAA",), info=None, **k):
+    df = t2_df(rows, **k)
+    return sc.t2_book({x: df for x in t}, info or {x: ("", "g" + x, "l" + x) for x in t}, system, start=df.index[90].date().isoformat())
+
+
+def test_zolw2_long_i_short_sa_lustrem(sc):
+    up = [[100, 102.5, 100, 102.4], [102.4, 110, 102.4, 109], [109, 109.5, 90, 91]]
+    dn = [[200 - o, 200 - lo, 200 - h, 200 - c] for o, h, lo, c in up]
+    a, b = t2_run(sc, up), t2_run(sc, dn)
+    p, q = a["done"][0], b["done"][0]
+    assert (p["s"], q["s"], p["sys"]) == (1, -1, 55)
+    assert [u[1] for u in p["u"]] == [101, 102, 103, 104] and [u[1] for u in q["u"]] == [99, 98, 97, 96]      # co 0,5N, najwyżej 4 porcje
+    assert [u[2] for u in p["u"]] == [100] * 4 and [u[2] for u in q["u"]] == [100] * 4                         # stop 2N od ostatniej porcji
+    assert p["pl"] == q["pl"] == pytest.approx(5 * (400 - 410)) and p["why"] == "stop"                         # porcja = 1% z 1000 $ / N = 5 szt.
+    assert a["eq"][-1][1] == b["eq"][-1][1] and a["sum"]["l"]["n"] == b["sum"]["s"]["n"] == 1
+
+
+def test_zolw2_luka_rozne_stopy_porcji(sc):
+    b = t2_run(sc, [[100, 101.5, 100, 101.4], [105, 105.4, 104.8, 105], [105, 105, 101.5, 102]])
+    p = b["open"][0]
+    assert [u[1:3] for u in p["u"]] == [[101, 98], [105, 101]]                       # luka: druga porcja po otwarciu, a stop pierwszej wyżej tylko o 0,5N
+    b = t2_run(sc, [[100, 101.5, 100, 101.4], [105, 105.4, 104.8, 105], [105, 105, 100.5, 102]])
+    p = b["open"][0]
+    assert p["u"][1][3] == 101 and len(p["u"][0]) == 3 and p["nx"] is None           # stop zamyka tylko drugą porcję, potem już nie dokładamy
+
+
+def test_porcja_ponad_limit_przepada(sc):
+    # limit był pełny, gdy cena mijała poziom porcji; po zwolnieniu miejsca nie wolno kupić po dawnej, tańszej cenie
+    p = {"t": "A", "s": 1, "n": 2.0, "q": 1, "st": "open", "u": [["d", 100.0, 96.0, None, None]]}
+    sc.t2_walk(p, [100, 105, 99.5, 104], 90, "d1", lambda p: False, 100)
+    assert len(p["u"]) == 1
+    sc.t2_walk(p, [104, 106, 103, 105], 90, "d2", lambda p: True, 104)
+    assert len(p["u"]) == 1
+    sc.t2_walk(p, [105, 105, 100.5, 101.5], 90, "d3", lambda p: True, 105)             # cofnięcie i ponowne przejście przez poziom
+    assert [u[1] for u in p["u"]] == [100, 101]
+    p = s2_pos()
+    sc.s2_walk(p, [100, 105, 104], 90, "d1", lambda p: False, 100)
+    sc.s2_walk(p, [104, 106, 105], 90, "d2", lambda p: True, 104)
+    assert len(p["u"]) == 1
+
+
+def test_zolw2_wyjscie_na_dolku(sc):
+    trend = [[100 + 2 * i, 102.2 + 2 * i, 99.8 + 2 * i, 102 + 2 * i] for i in range(25)]
+    end = [[150, 150, 100, 101]]
+    p1, p2 = (t2_run(sc, trend + end, system=k)["done"][0] for k in (1, 2))
+    assert (p1["why"], p1["sys"], p1["u"][0][3]) == ("exit", 20, 129.8) and (p2["why"], p2["u"][0][3]) == ("exit", 109.8)   # dołek z 10 i z 20 sesji
+    assert p1["pl"] > p2["pl"] > 0
+
+
+def test_zolw2_system1_pomija_po_zysku(sc):
+    trend = [[100 + 2 * i, 102.2 + 2 * i, 99.8 + 2 * i, 102 + 2 * i] for i in range(25)]
+    calm = [[128, 129, 127, 128]] * 24
+    b = t2_run(sc, trend + [[150, 150, 128, 128]] + calm + [[128, 131, 128, 130]], system=1)
+    assert b["skip"][0][1:] == ["AAA", 1, "poprzednie wybicie dało zysk"] and not b["open"]
+    z = b["plan"][0]
+    assert z["ku"] == 55 and z["up"] == pytest.approx(150.2)                         # teraz czeka dopiero na szczyt z 55 dni
+
+
+def test_zolw2_limity_sila_i_mniejsze_porcje(sc):
+    T = [f"T{i}" for i in range(8)]
+    info = {t: ("", "A" if i < 3 else t, "B" if i < 4 else t) for i, t in enumerate(T)}
+    b = t2_run(sc, [[100, 110, 100, 109.8]], t=T, info=info)
+    n = {p["t"]: len(p["u"]) for p in b["open"]}
+    assert sum(n.values()) == 12 and max(n.values()) == 4 and n["T0"] + n["T1"] == 6 and "T2" not in n
+    why = [x[3] for x in b["skip"]]
+    assert "limit: 6 porcji na mocno powiązanych rynkach" in why and "limit: 12 porcji w jedną stronę" in why
+    assert all(z["lu"] and z["ld"] is None for z in b["plan"])                       # limit longów nie blokuje shortów
+    weak = t2_df([[100, 110, 100, 109.8]])
+    strong = weak.copy()
+    strong.iloc[:30] -= 5                                                            # 3 miesiące temu taniej = silniejszy rynek
+    order = sc.t2_book({"AAA": weak, "ZZZ": strong}, {t: ("", t, t) for t in ("AAA", "ZZZ")}, 2, start=weak.index[90].date().isoformat())["open"]
+    assert [p["t"] for p in order] == ["ZZZ", "AAA"]
+    b = t2_run(sc, [[100, 110, 100, 109.8], [80, 80, 79, 80]], t=T[4:7], info={t: ("", t, t) for t in T})
+    assert b["base"] < 1000 and b["dd"] > .1
+
+
+def test_zolw2_zapis_do_bazy(sc, db, monkeypatch):
+    seen = []
+    monkeypatch.setattr(sc, "download_prices", lambda t, **k: seen.extend(t) or {x: t2_df([[100, 110, 100, 109.8]], start="2026-02-02") for x in t})
+    sc.turtle2_update()
+    d = db.get("swing/turtle2")
+    assert len(seen) == len(set(seen)) > 100 and all(d[k]["eq"] for k in ("stk1", "stk2", "fut1", "fut2")) and d["names"]["GC"] == "Złoto"
+    assert set(sc.T2_STK) == set(sc.SECTOR_GROUP) - {"Financial"}
+
+
 def test_bez_etfow_i_funduszy(sc, monkeypatch):
     txt = {"nasdaqlisted": "Symbol|Security Name|Test Issue|ETF\nQQQ|Invesco QQQ Trust, Series 1|N|Y\nAAPL|Apple Inc. - Common Stock|N|N\nCMPS|COMPASS Pathways Plc - American Depositary Shares|N|N\n",
            "otherlisted": "ACT Symbol|Security Name|Exchange|Test Issue|ETF\nSOXL|Direxion Semiconductor Bull 3X|P|N|Y\nBTZ|BlackRock Credit Allocation Income Trust|N|N|N\n"

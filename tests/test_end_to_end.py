@@ -135,6 +135,13 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert out["plan"] == {"calc": [2, 240, 110, 20], "frac": 0.2, "cash": 8, "def": [1000, 1000], "risk": True, "base": [1000, 1000, 800, 640, 800, 1000, 1000],
                            "lim": [3, 2, 0, 1], "box": "4.0 / 4,6.0 / 6,10.0 / 10,10.0 / 12", "loss": True, "tt": True, "merge": 7, "amt": True, "journal": "120,110", "line": True, "none": True}
     assert out["chart"] == {"daily": True, "ranges": [True] * 10, "labels": "1 min,5 min,1 godz.,1 dzień,1 tydz.,1 mies.,3 mies.,6 mies.,1 rok,5 lat", "pc": True, "hours": True, "line": True, "candles": True, "vol": True, "stop": True, "read": True, "back": True, "none": True, "saved": "5y"}
+    assert out["t2"] == {"big": "1,100 $", "cards": ["▲ LONG20 dni", "▼ SHORT55 dni"], "sum": ["+100 $", "0 $"], "four": 3,
+                         "txt": ["Zakupy: 01.12 po 100.00 · 02.12 po 101.00 (zamknięta na stopie)Stop: 97.00 · koniec trendu poniżej 99.00Bliżej jest koniec trendu. Już nie dokładam",
+                                 "Shorty: 01.12 po 100.00Stop: 104.00 · koniec trendu powyżej 106.00Bliżej jest stop. Następna porcja przy 99.00"],
+                         "near": ["EEE|▲ LONG|110.00|109.00|0.50 N|55 dni|106.00|tak"], "all": 2, "xss": True, "s2": "-20.0%", "fut": "Złoto", "rules": True, "leg": 3}
+    assert out["leg"] == {"sg": True, "sim": True, "scan": True, "keep": True}
+    assert out["cols"] == {"n": True, "hid": "none", "td": "none", "w": 40, "after": ["none", 40], "save": '{"off":["secday"],"w":{"pillars":40}}'}
+    assert out["drag"] == [-40, True] and out["colsBack"] == ['{"off":[],"w":{}}', True, ""]
     assert out["sim2"] == {"now": [["open", 1, 104, .04], ["open", 3, 111, .009], ["cut", 1, 95, -.05], ["cut", 1, 92, -.08], ["cut", 4, 99, -.025], ["stop", 2, 97, -.076]],
                            "rows": "A,B,C", "big": "+10 $", "cmp": ["−60 $ | +10 $", "-3.0% | +0.3%", "2,000 $ | 3,020 $", "1 / 1 | 1 / 1", "2 / 1 | 2 / 1"], "win": 2,
                            "verdict": "Na razie więcej dolarów zarabia Symulator 2, o 70 $. Ma też lepszy wynik na każde włożone 100 $.",

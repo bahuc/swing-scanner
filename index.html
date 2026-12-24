@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v19.1</title>
+<title>Swing Scanner v20</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -94,6 +94,10 @@
   .simc{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--line);border-radius:12px;padding:12px 14px;cursor:pointer;color:var(--text)} .simc.up{border-left-color:#4cc2a0} .simc.dn{border-left-color:#ef6f6c}
   .simc .h{display:flex;justify-content:space-between;gap:10px} .simc .h>div:last-child{text-align:right;white-space:nowrap} .simc .tk{font-size:18px} .simc .pc{font-size:22px;font-weight:700;line-height:1.2} .simc .nm3{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:170px}
   .simctl{display:flex;flex-wrap:wrap;gap:10px 22px;margin:4px 0 10px} .simctl .dbtns{display:flex;align-items:center;gap:6px;margin-top:4px} .simctl input{width:88px;font-size:16px;padding:7px 8px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px}
+  .rz{position:absolute;right:0;top:0;bottom:0;width:14px;cursor:col-resize;touch-action:none;border-right:2px solid var(--line)} .rz.on,.rz:hover{border-right-color:var(--accent)}
+  .colg{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px 20px} .colg label{display:block;font-size:13px} .colg input[type=range]{width:100%;accent-color:var(--accent)}
+  .leg summary{cursor:pointer;font-weight:600;font-size:15px} .leg h4{margin:14px 0 6px;font-size:13px;color:var(--muted)} .leg dl{display:grid;grid-template-columns:auto 1fr;gap:8px 12px;margin:0;font-size:13px;align-items:start} .leg dt .flag{margin:0} .leg dd{margin:0}
+  .flag.long{background:#12291f;color:var(--good,#4cc2a0);border-color:#245a45;font-weight:700} .flag.short{background:#2c1718;color:var(--bad);border-color:#5e2b2c;font-weight:700}
   .s2u{display:flex;align-items:center;gap:5px;margin-top:10px;color:var(--muted);font-size:12px} .s2u i{width:22px;height:8px;border-radius:3px;background:var(--line)} .s2u i.on{background:#4c8dff} .s2u span{margin-left:4px} td.s2win{background:rgba(76,194,160,.14)}
   .simbar{position:relative;height:8px;border-radius:4px;background:#0d1117;margin:12px 0 5px} .simbar:after{content:'';position:absolute;left:50%;top:-3px;width:2px;height:14px;background:var(--muted)} .simbar i{position:absolute;top:0;height:8px;border-radius:4px}
   .simlab{display:grid;grid-template-columns:1fr 1fr 1fr;font-size:12px;color:var(--muted)} .simlab>:nth-child(2){text-align:center} .simlab>:nth-child(3){text-align:right} .simlab b{display:block;font-size:14px;color:var(--text)} .simlab b.pos,.simlab b .pos{color:#4cc2a0} .simlab b.neg{color:#ef6f6c}
@@ -197,7 +201,7 @@
 <body>
 <header>
   <div>
-    <h1>Swing Scanner<small>v19.1</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v20</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -220,6 +224,7 @@
   <button data-tab="bt">Backtest</button>
   <button data-tab="j">Dziennik</button>
   <button data-tab="tt">Żółw</button>
+  <button data-tab="tt2">🐢 Żółw 2</button>
   <button data-tab="rules">Zasady</button>
 </nav>
 
@@ -242,6 +247,7 @@
     <span class="spacer"></span>
     <label class="mob-only">Sortuj <select id="mSort" style="background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px"></select></label>
     <button id="mDir" class="mob-only" type="button" title="Odwróć kolejność"></button>
+    <button id="btnCols" class="desk" type="button">☰ Kolumny</button>
     <button id="btnCsv" class="desk">Eksport CSV (widok)</button>
     <label class="btn desk" style="color:var(--text)">Wczytaj results.json<input type="file" id="file" accept=".json" hidden></label>
   </div>
@@ -253,6 +259,7 @@
   </div>
   <div id="secToday"></div>
   <div id="cards" class="cards"></div>
+  <div id="colPanel" class="box desk" hidden style="margin:0 24px 12px"></div>
   <main><div id="tableArea"></div></main>
 </section>
 
@@ -281,6 +288,7 @@
 <section id="tabJ" class="tab" hidden><div class="pad" id="jArea"></div></section>
 
 <section id="tabT" class="tab" hidden><div class="pad" id="tArea"></div></section>
+<section id="tabT2" class="tab" hidden><div class="pad" id="t2Area"></div></section>
 <section id="tabR" class="tab" hidden><div class="pad" id="rArea"></div></section>
 
 <aside id="detail"></aside>
@@ -451,7 +459,7 @@ function openModal(){ renderModal(); $('#modal').hidden = false; }
 function setTab(n){
   tab = n;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === n));
-  const ids = {scan:'#tabScan', mf:'#tabMF', bz:'#tabBZ', sg:'#tabSG', sim:'#tabSim', sim2:'#tabSim2', pm:'#tabPM', bt:'#tabBT', j:'#tabJ', tt:'#tabT', rules:'#tabR'};
+  const ids = {scan:'#tabScan', mf:'#tabMF', bz:'#tabBZ', sg:'#tabSG', sim:'#tabSim', sim2:'#tabSim2', pm:'#tabPM', bt:'#tabBT', j:'#tabJ', tt:'#tabT', tt2:'#tabT2', rules:'#tabR'};
   Object.keys(ids).forEach(k => { $(ids[k]).hidden = k !== n; });
   try { history.replaceState(null, '', n === 'scan' ? location.pathname + location.search : '#' + n); } catch(e) {}
   if(n === 'bt' || n === 'tt' || n === 'mf') loadBT(false);
@@ -459,9 +467,10 @@ function setTab(n){
   if(n === 'bz') bzPoll();
   if(n === 'sg' || n === 'sim' || n === 'sim2') sgPoll();
   if(n === 'sim2') s2Poll();
+  if(n === 'tt2') t2Poll();
   renderTab();
 }
-function renderTab(){ if(tab === 'scan') render(); else if(tab === 'pm') renderPM(); else if(tab === 'bt') renderBT(); else if(tab === 'j') renderJournal(); else if(tab === 'tt') renderTurtle(); else if(tab === 'mf') renderMF(); else if(tab === 'sim2') renderSim2(); else if(tab === 'bz') renderBZ(); else if(tab === 'sg') renderSG(); else if(tab === 'sim') renderSim(); else renderRules(); }
+function renderTab(){ if(tab === 'scan') render(); else if(tab === 'pm') renderPM(); else if(tab === 'bt') renderBT(); else if(tab === 'j') renderJournal(); else if(tab === 'tt') renderTurtle(); else if(tab === 'tt2') renderT2(); else if(tab === 'mf') renderMF(); else if(tab === 'sim2') renderSim2(); else if(tab === 'bz') renderBZ(); else if(tab === 'sg') renderSG(); else if(tab === 'sim') renderSim(); else renderRules(); }
 function refreshAll(){ renderMarket(); renderTab(); }
 
 // ===================== pasek rynku =====================
@@ -542,7 +551,7 @@ function sortTable(tb){
   rows.forEach((r, k) => { r.hidden = k >= lim; });
   if(h && HSEL[key] && $(HSEL[key])) $(HSEL[key]).selectedIndex = -1;
 }
-['#mfArea', '#bzArea', '#sgArea', '#simArea', '#btArea', '#jArea', '#tArea'].forEach(a =>
+['#mfArea', '#bzArea', '#sgArea', '#simArea', '#btArea', '#jArea', '#tArea', '#t2Area'].forEach(a =>
   new MutationObserver(() => document.querySelectorAll(a + ' table[data-s]').forEach(sortTable)).observe($(a), {childList: true}));
 
 const COLS = [
@@ -572,6 +581,33 @@ const COLS = [
   { k:'flags', t:'Flagi', m:'Liczba flag', l:true, get:r=>r.flags.length },
   { k:'spark', t:'30d', nosort:true, get:r=>0 },
 ];
+
+// Widok tabeli Skanera: które kolumny widać i jak są szerokie. Pamięta to przeglądarka.
+const colName = c => c.m || c.t || (c.k === 'star' ? '★ obserwowane' : c.k), COLV = (() => { try{ const o = JSON.parse(localStorage.getItem('swing_cols') || '{}'); return {off: Array.isArray(o.off) ? o.off : [], w: o.w && typeof o.w === 'object' ? o.w : {}}; }catch(e){ return {off: [], w: {}}; } })();
+const COLMIN = 34, COLMAX = 320, colSave = () => { try{ localStorage.setItem('swing_cols', JSON.stringify(COLV)); }catch(e){} };
+let rzDrag = null;
+function colCss(){
+  let st = $('#colCss'); if(!st){ st = document.createElement('style'); st.id = 'colCss'; document.head.appendChild(st); }
+  const T = '#tableArea .tw-cards ', any = COLV.off.length || Object.keys(COLV.w).length;
+  st.textContent = (any ? `${T}table{min-width:0;width:auto} ` : '') + COLS.map((c, i) => { const n = `:nth-child(${i + 1})`, w = +COLV.w[c.k];
+    return COLV.off.includes(c.k) ? `${T}th${n},${T}tr.rw td${n}{display:none}` : w > 0 ? `${T}th${n},${T}tr.rw td${n}{box-sizing:border-box;width:${w}px;min-width:${w}px;max-width:${w}px;overflow:hidden;text-overflow:ellipsis;padding-left:6px;padding-right:6px} ${T}tr.rw td${n} .nm{max-width:100%}${c.k === 'score' && w < 125 ? ` ${T}tr.rw td${n} .scorebar{display:none}` : ''}` : ''; }).join(' ');
+}
+const colWidth = k => { const t = document.querySelector(`#tableArea th[data-k="${k}"]`); return Math.round(COLV.w[k] || (t && t.offsetWidth) || 90); };
+function colPanel(){
+  const el = $('#colPanel');
+  el.innerHTML = `<h3>Kolumny tabeli</h3><p>Odznacz kolumnę, żeby ją ukryć. Suwakiem zwężasz ją lub poszerzasz. To samo zrobisz w tabeli: złap prawą krawędź nagłówka i przeciągnij.</p>
+    <div class="colg">${COLS.map(c => { const on = !COLV.off.includes(c.k); return `<div><label><input type="checkbox" data-col="${c.k}"${on ? ' checked' : ''}${c.k === 'ticker' ? ' disabled' : ''}> ${esc(colName(c))}</label><input type="range" data-colw="${c.k}" min="${COLMIN}" max="${COLMAX}" value="${on ? colWidth(c.k) : 90}"${on ? '' : ' disabled'} aria-label="Szerokość: ${esc(colName(c))}"></div>`; }).join('')}</div>
+    <div class="dbtns" style="margin-top:12px"><button type="button" id="colReset">Przywróć wszystko</button> <button type="button" id="colClose" class="pri">Gotowe</button></div>`;
+  el.querySelectorAll('[data-col]').forEach(x => x.onchange = () => { COLV.off = COLV.off.filter(k => k !== x.dataset.col); if(!x.checked) COLV.off.push(x.dataset.col); colSave(); colCss(); colPanel(); });
+  el.querySelectorAll('[data-colw]').forEach(x => x.oninput = () => { COLV.w[x.dataset.colw] = +x.value; colSave(); colCss(); });
+  $('#colReset').onclick = () => { COLV.off = []; COLV.w = {}; colSave(); colCss(); colPanel(); };
+  $('#colClose').onclick = () => { el.hidden = true; };
+}
+colCss();
+$('#btnCols').onclick = () => { const el = $('#colPanel'); el.hidden = !el.hidden; if(!el.hidden) colPanel(); };
+document.addEventListener('pointerdown', e => { const h = e.target.closest && e.target.closest('.rz'); if(!h) return; e.preventDefault(); const k = h.dataset.rz; rzDrag = {k, x: e.clientX, w: h.parentElement.offsetWidth, id: e.pointerId}; h.classList.add('on'); try{ h.setPointerCapture(e.pointerId); }catch(_){} });
+document.addEventListener('pointermove', e => { if(!rzDrag || e.pointerId !== rzDrag.id) return; COLV.w[rzDrag.k] = Math.max(COLMIN, Math.min(COLMAX, Math.round(rzDrag.w + e.clientX - rzDrag.x))); colCss(); });
+['pointerup', 'pointercancel'].forEach(n => document.addEventListener(n, () => { if(!rzDrag) return; rzDrag = null; document.querySelectorAll('.rz.on').forEach(h => h.classList.remove('on')); colSave(); if(!$('#colPanel').hidden) colPanel(); }));
 
 function spark(vals, w=90, h=24, color){
   if(!vals || vals.length < 2) return '';
@@ -760,7 +796,7 @@ function render(){
   ].map(([k,v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
 
   sortBar('#mSort', '#mDir', COLS, sort);
-  const head = COLS.map(c => `<th class="${c.l?'l':''}" data-tbl="scan" data-k="${c.k}">${c.t}${sort.key===c.k?`<span class="arr">${sort.dir<0?'▼':'▲'}</span>`:''}</th>`).join('');
+  const head = COLS.map(c => `<th class="${c.l?'l':''}" data-tbl="scan" data-k="${c.k}">${c.t}${sort.key===c.k?`<span class="arr">${sort.dir<0?'▼':'▲'}</span>`:''}<i class="rz" data-rz="${c.k}"></i></th>`).join('');
   const body = rows.map(r => {
     const flags = (isMF(r) ? '<span class="flag blue">Mój filtr</span>' : '') + r.flags.map(flagHtml).join('');
     const dots = '●'.repeat(r.days_vol_up) + `<span>${'●'.repeat(5-r.days_vol_up)}</span>`;
@@ -811,7 +847,7 @@ function render(){
   }
   const minS = +$('#minScore').value, low = all.filter(r => lowScore(r, minS, $('#q').value.trim())).length;
   if(low || minS === 0) miss += `<div class="note" style="margin:0 0 10px">${low ? `Ukryte ze względu na score poniżej ${minS}: <b>${low}</b>.` : 'Widać spółki z każdym score.'} <button class="sm" type="button" id="lowBtn">${low ? 'Pokaż wszystkie' : 'Ukryj poniżej 40'}</button></div>`;
-  area.innerHTML = miss + `<div class="mcards">${mcards || '<div class="empty">Brak spółek spełniających filtry.</div>'}</div><div class="tablewrap tw-cards"><table><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${COLS.length}" class="empty">Brak spółek spełniających filtry.</td></tr>`}</tbody></table></div>`;
+  area.innerHTML = miss + `<div class="mcards">${mcards || '<div class="empty">Brak spółek spełniających filtry.</div>'}</div><div class="tablewrap tw-cards"><table><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${COLS.length}" class="empty">Brak spółek spełniających filtry.</td></tr>`}</tbody></table></div>${legend('mom', 'flg', 'kol', 'sl')}`;
   const lb = $('#lowBtn'); if(lb) lb.onclick = () => { setMinScore(low ? 0 : 40); render(); };
 }
 
@@ -1206,10 +1242,25 @@ function renderSG(){
       ${rows.map(({e, x}) => { const s = sgState(e, x), d = e.p < 1 ? 4 : 2; return `<tr data-sg="${esc(e.id)}" class="${sgSel === e.id ? 'sel' : ''}" style="cursor:pointer"><td class="l"><span class="tk">${esc(e.t)}</span>${isW(e.t) ? ' ★' : ''}<div class="mut" style="font-size:11px">${esc((e.name || '').slice(0, 24))}</div></td>
         <td data-v="${x.none ? '' : x.r}">${x.none ? '<span class="mut">czeka na sesję</span>' : `<b class="${cls(x.r)}">${spct(x.r)}</b>`}</td><td data-v="${e.p}">${num(e.p, d)}${e.a ? '*' : ''}</td><td data-v="${x.p}">${num(x.p, d)}${x.live ? '<span class="livedot">●</span>' : ''}</td><td class="l"><span class="flag ${s[0]}">${s[1]}</span></td><td class="l"><span class="flag ${SK[e.k][0]}">${SK[e.k][1]}</span></td>
         <td data-v="${e.ts}">${sgWhen(e)}</td><td data-v="${e.day || 0}">${e.end ? 'koniec' : `${e.day || 0} z ${SGD}`}</td><td class="pos" data-v="${x.hi}">${spct(x.hi)}</td><td class="neg" data-v="${x.lo}">${spct(x.lo)}</td><td data-v="${e.x ?? ''}" class="${cls(e.x)}">${spct(e.x)}</td></tr>`; }).join('')}
-    </tbody></table></div><div class="note">Dotknij spółki, żeby zobaczyć wykres od sygnału. Ceny w sesji co minutę, a „Dzień”, „Najwyżej”, „Najniżej” i „vs S&amp;P” po wieczornym skanie.${rows.some(z => z.e.a) ? ' * Cena przybliżona: alert sprzed powstania tej zakładki.' : ''} Alertów o ★ i Twoich pozycjach tu nie ma, bo baza jest publiczna. Wnioski z sygnałów są w zakładce Backtest.</div></div>`;
+    </tbody></table></div><div class="note">Dotknij spółki, żeby zobaczyć wykres od sygnału. Ceny w sesji co minutę, a „Dzień”, „Najwyżej”, „Najniżej” i „vs S&amp;P” po wieczornym skanie.${rows.some(z => z.e.a) ? ' * Cena przybliżona: alert sprzed powstania tej zakładki.' : ''} Alertów o ★ i Twoich pozycjach tu nie ma, bo baza jest publiczna. Wnioski z sygnałów są w zakładce Backtest.</div></div>${legend('stan', 'msg', 'kol', 'sl')}`;
   $('#sgKind').onchange = e => { SF.k = e.target.value; e.target.blur(); renderSG(); };
   area.querySelectorAll('tr[data-sg]').forEach(tr => tr.addEventListener('click', () => { sgSel = sgSel === tr.dataset.sg ? null : tr.dataset.sg; renderSG(); if(sgSel) $('#sgDet').scrollIntoView({behavior: 'smooth', block: 'start'}); }));
 }
+
+// ===================== Legenda: co znaczą kolorowe napisy =====================
+const LEG = {
+  kol: ['Kolory', [['green', 'zielony', 'Dobrze: zysk, wejście albo spełniony warunek.'], ['blue', 'niebieski', 'W toku: jeszcze nic się nie rozstrzygnęło, albo zwykła informacja.'], ['', 'żółty', 'Uwaga albo stan bez wyniku. Przeczytaj, zanim coś zrobisz.'], ['red', 'czerwony', 'Źle: strata, stop albo ryzyko.']]],
+  stan: ['Stan sygnału', [['blue', 'obserwuję', 'Od wiadomości nie minęło jeszcze 10 sesji, a cena nie doszła ani do 2N w górę, ani do stopu.'], ['green', 'zysk 2N przed stopem', 'Cena najpierw urosła o 2N od ceny z wiadomości, a dopiero potem mogła spaść do stopu. Sygnał poszedł w dobrą stronę. Nie znaczy to, że zysk nadal jest: cena mogła już zawrócić. Przykład: cena 100 $, N = 3 $. Zielone pojawia się, gdy cena dojdzie do 106 $, zanim spadnie do 94 $.'], ['red', 'spadła do stopu', 'Cena spadła o 2N od ceny z wiadomości. Żółwie sprzedają wtedy bez czekania.'], ['green', 'w górę', 'Koniec obserwacji po 10 sesjach: cena jest ponad 2% wyżej.'], ['red', 'w dół', 'Koniec obserwacji: cena jest ponad 2% niżej.'], ['', 'bez zmian', 'Koniec obserwacji: różnica mniejsza niż 2%.']]],
+  msg: ['Rodzaj wiadomości z Telegrama', [['green', '⭐ najlepszy czas', 'Co najmniej 60 punktów i komplet zasad Żółwi. Najmocniejszy sygnał.'], ['green', 'dobry czas', 'Co najmniej 50 punktów i Mój filtr albo wybicie Żółwi.'], ['blue', '🔔 wysoki score', 'Spółka dostała dużo punktów, ale to nie jest sygnał wejścia.'], ['blue', '🔥 głośno', 'Nagle dużo się o niej pisze na Reddicie. Większe ryzyko.'], ['blue', '🌅 poza sesją', 'Duży ruch ceny przed otwarciem albo po zamknięciu giełdy.']]],
+  mom: ['Moment wejścia', [['green', '⭐ najlepszy czas', 'Świeże wybicie, co najmniej 60 punktów i komplet zasad Żółwi.'], ['green', 'dobry czas', 'Świeże wybicie albo Mój filtr, a cena jeszcze nie uciekła.'], ['blue', 'korekta silnej spółki', 'Mocna spółka cofnęła się na chwilę.'], ['blue', 'czekaj na wybicie', 'Cena jest tuż pod szczytem. Jeszcze nie ma wejścia.'], ['', 'uwaga: wyniki', 'W ciągu 7 dni spółka poda wyniki. Cena może wtedy mocno skoczyć w każdą stronę.'], ['red', 'za późno?', 'Cena już uciekła za daleko od miejsca wejścia.']]],
+  sim: ['Symulatory', [['blue', 'trzymam', 'Pozycja jest otwarta.'], ['', 'czeka na sesję', 'Wiadomość przyszła poza sesją, nie ma jeszcze ceny.'], ['red', 'dziś doszło do wyjścia', 'Cena spadła dziś do poziomu sprzedaży. Wieczorny skan to potwierdzi.'], ['red', 'sprzedana na stopie', 'Spadek o 2N, sprzedana ze stopem.'], ['green', 'sprzedana: koniec trendu', 'Cena zeszła pod minimum z 10 albo 20 sesji. Zielony = z zyskiem, żółty = bez zysku.']]],
+  sim2: ['Tylko w Symulatorze 2', [['green', 'dziś dokupiono', 'Cena urosła o kolejne 0,5N, więc doszła następna porcja.'], ['blue', 'wybicie Żółwi', 'Wiadomość przyszła przy prawdziwym wybiciu szczytu.'], ['', 'bez wybicia Żółwi', 'Bot wysłał spółkę z innego powodu. Żółwie by jej nie kupili.']]],
+  hist: ['Historia sygnałów Żółwia', [['green', 'wejście dziś', 'Cena doszła dziś do poziomu wejścia.'], ['blue', 'otwarta', 'Pozycja trwa.'], ['', 'czeka na wejście', 'Cena jeszcze nie doszła do poziomu wybicia.'], ['', 'cena nie doszła', 'Wybicia nie było, więc nie było też zakupu.'], ['red', 'zamknięta: stop', 'Spadek o 2N.'], ['green', 'zamknięta z zyskiem', 'Wyjście na minimum z 10 albo 20 dni, z zyskiem.'], ['red', 'zamknięta ze stratą', 'To samo wyjście, ale ze stratą.']]],
+  t2: ['Żółw 2', [['long', '▲ LONG', 'Zakup. Zarabia, gdy cena rośnie.'], ['short', '▼ SHORT', 'Gra na spadek. Zarabia, gdy cena spada, a traci, gdy rośnie.'], ['blue', '20 dni', 'Wejście po przebiciu szczytu lub dołka z 20 dni.'], ['blue', '55 dni', 'Wejście po przebiciu szczytu lub dołka z 55 dni.'], ['red', 'stop', 'Zamknięta, bo cena poszła o 2N w złą stronę.'], ['', 'koniec trendu', 'Zamknięta, bo cena przebiła dołek (przy shorcie szczyt) z 10 albo 20 dni.']]],
+  flg: ['Flagi spółki', [['red', 'ryzyko pump', 'Gwałtowny skok podobny do sztucznego pompowania. Często szybko spada.'], ['red', 'wysoki short', 'Dużo osób gra na spadek tej spółki. Możliwe gwałtowne ruchy.'], ['blue', 'Mój filtr', 'Spełnia Twoje warunki z Finviz.'], ['', 'rozciągnięta', 'Cena za szybko odjechała od średniej.'], ['', 'niska płynność', 'Mały obrót, trudniej kupić i sprzedać po dobrej cenie.'], ['', 'pod SMA50', 'Cena jest pod średnią z 50 dni, czyli trend jest słaby.'], ['', 'wysoka zmienność', 'Cena mocno skacze każdego dnia.'], ['', 'mały float', 'Mało akcji w obrocie, więc cena łatwo skacze.'], ['', 'słabszy od rynku', 'Rośnie wolniej niż reszta giełdy.'], ['', 'słaby sektor', 'Cała branża jest słabsza od rynku.']]],
+  sl: ['Słowniczek', [[null, 'N', 'Średni dzienny ruch ceny z 20 dni. N = 3 $ znaczy, że cena zwykle rusza się o ok. 3 $ dziennie.'], [null, '2N', 'Dwa takie ruchy. Tak daleko od zakupu Żółwie stawiali stop.'], [null, 'Stop', 'Cena, po której wychodzi się ze stratą, żeby nie stracić więcej.'], [null, 'Wybicie', 'Cena przebija najwyższy (albo najniższy) poziom z ostatnich 20 lub 55 dni.'], [null, 'Porcja', 'Jeden zakup. Żółwie dokładali kolejne co 0,5N, najwyżej 4.'], [null, 'Od sygnału', 'O ile procent zmieniła się cena od wysłania wiadomości.'], [null, 'vs S&P', 'Wynik w porównaniu z całym rynkiem. Plus = lepiej niż rynek.']]]};
+let legOpen = false;
+const legend = (...k) => `<details class="box leg"${legOpen ? ' open' : ''} ontoggle="legOpen = this.open"><summary>Legenda: co znaczą kolory i napisy</summary>${k.map(g => `<h4>${LEG[g][0]}</h4><dl>${LEG[g][1].map(([c, l, d]) => `<dt>${c == null ? `<b>${esc(l)}</b>` : `<span class="flag ${c}">${esc(l)}</span>`}</dt><dd>${esc(d).replace(/ \$/g, '&nbsp;$')}</dd>`).join('')}</dl>`).join('')}</details>`;
 
 // ===================== Symulator: każda wiadomość z Telegrama = kupno za 1000 $ według zasad Żółwi =====================
 const SIMF = {st: '', so: 'ts'};
@@ -1269,7 +1320,7 @@ function renderSim(){
     ${simBar()}<div class="form"><label>Pokaż<select id="simSt">${[['', 'wszystkie'], ['open', 'trzymane'], ['sold', 'sprzedane']].map(([k, l]) => `<option value="${k}"${SIMF.st === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label><label>Sortuj<select id="simSo">${Object.entries(SIMSO).map(([k, v]) => `<option value="${k}"${SIMF.so === k ? ' selected' : ''}>${v[0]}</option>`).join('')}</select></label></div>
     ${!rows.length ? '<div class="empty" style="padding:16px">Brak spółek w tym widoku.</div>' : simView === 'l' ? `<div class="tablewrap" style="margin-bottom:12px"><table class="narrow" data-s="simL" style="min-width:760px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Zmiana</th><th class="ns">Wynik</th><th class="ns">Kupno</th><th class="ns">Teraz</th><th class="ns">Sprzedaj poniżej</th><th class="l ns">Stan</th><th class="l ns">Wiadomość</th><th class="ns">Kupiono</th><th class="ns">Po tygodniu</th></tr></thead><tbody>${rows.map(line).join('')}</tbody></table></div>` : `<div class="simlist">${rows.map(card).join('')}</div>`}
     <div class="note" style="margin-bottom:12px">Pasek: środek to cena kupna, zielony w prawo to zysk, czerwony w lewo to strata, a lewy koniec to stop. Dotknij spółki, żeby otworzyć jej opis. Ceny w sesji odświeżają się co minutę, a sprzedaż potwierdza wieczorny skan.${rows.some(z => z.e.a) ? ' * Cena przybliżona: wiadomość sprzed powstania zakładki Sygnały.' : ''} Żeby naprawdę trzymać teraz ${nOpen} pozycji po ${usd(SIMC)}, trzeba by mieć ${usd(nOpen * SIMC)}. Nie liczę prowizji, przewalutowania i różnicy między ceną kupna a sprzedaży, więc w prawdziwym życiu wynik byłby trochę gorszy. Nie dokładam do pozycji, jak robili Żółwie. Jedna spółka może być kupiona ponownie dopiero po sprzedaży. Wiadomości wysłanych tylko ze względu na Twoje ★ tu nie ma, bo baza jest publiczna.</div>
-    ${kinds.length ? `<div class="box"><h3>Które wiadomości zarabiają</h3><div class="tablewrap"><table class="narrow" data-s="simk" style="min-width:0;width:100%"><thead><tr><th class="l ns">Wiadomość</th><th class="ns">Ile</th><th class="ns">Na plusie</th><th class="ns">Średnio</th><th class="ns">Razem</th></tr></thead><tbody>${kinds.map(([k, a]) => { const m = S(a) / SIMC / a.length; return `<tr><td class="l" style="white-space:normal">${SK[k][1]}</td><td>${a.length}</td><td>${a.filter(z => simF(z.x.r) > 0).length}</td><td data-v="${m}" class="${cls(m)}">${spct(m)}</td><td data-v="${S(a)}">${usdC(S(a))}</td></tr>`; }).join('')}</tbody></table></div><div class="note">Wnioski mają sens dopiero przy co najmniej ok. 30 sprzedanych spółkach danego rodzaju.</div></div>` : ''}`;
+    ${kinds.length ? `<div class="box"><h3>Które wiadomości zarabiają</h3><div class="tablewrap"><table class="narrow" data-s="simk" style="min-width:0;width:100%"><thead><tr><th class="l ns">Wiadomość</th><th class="ns">Ile</th><th class="ns">Na plusie</th><th class="ns">Średnio</th><th class="ns">Razem</th></tr></thead><tbody>${kinds.map(([k, a]) => { const m = S(a) / SIMC / a.length; return `<tr><td class="l" style="white-space:normal">${SK[k][1]}</td><td>${a.length}</td><td>${a.filter(z => simF(z.x.r) > 0).length}</td><td data-v="${m}" class="${cls(m)}">${spct(m)}</td><td data-v="${S(a)}">${usdC(S(a))}</td></tr>`; }).join('')}</tbody></table></div><div class="note">Wnioski mają sens dopiero przy co najmniej ok. 30 sprzedanych spółkach danego rodzaju.</div></div>` : ''}${legend('sim', 'msg', 'kol', 'sl')}`;
   simBarBind(area, renderSim);
   $('#simSt').onchange = e => { SIMF.st = e.target.value; e.target.blur(); renderSim(); };
   $('#simSo').onchange = e => { SIMF.so = e.target.value; e.target.blur(); renderSim(); };
@@ -1344,7 +1395,7 @@ function renderSim2(){
       ${kin > K.cap + kpl ? `<div class="note warnc">Akcje kosztują więcej, niż jest na koncie. Żółwie grali na kontraktach, gdzie wystarczał mały depozyt. Na zwykłym koncie z ${usd(K.cap)} tylu porcji nie da się kupić bez pożyczonych pieniędzy.</div>` : ''}
       ${kp.length ? `<div class="tablewrap"><table class="narrow" data-s="s2k" style="min-width:0;width:100%"><thead><tr><th class="l ns">Spółka</th><th class="ns">Porcje</th><th class="ns">Zmiana</th><th class="ns">Wynik</th></tr></thead><tbody>${kp.map(({p, x}) => `<tr><td class="l">${esc(p.t)}${isSold(x.st) ? ' <span class="mut">(sprzedana)</span>' : ''}</td><td>${x.u.length}</td><td data-v="${x.r ?? ''}">${x.r == null ? '–' : `<span class="${cls(x.r)}">${spct(x.r)}</span>`}</td><td data-v="${x.pl ?? ''}">${usdC(x.pl)}</td></tr>`).join('')}</tbody></table></div>` : ''}
       ${Object.keys(why).length ? `<div class="note">Pominięte: ${Object.entries(why).map(([w, a]) => `<b>${esc(w)}</b>: ${esc(a.join(', '))}`).join(' · ')}</div>` : ''}</div>` : ''}
-    <div class="note" style="margin-bottom:12px">N to średni dzienny ruch ceny. W sesji ceny odświeżają się co minutę, a zakupy i sprzedaże potwierdza wieczorny skan. Dzienna świeca nie mówi, czy najpierw był szczyt, czy dołek, więc przyjmuję, że pierwszy był ten bliżej otwarcia. Żółwie grali też na spadki, a tu są tylko zakupy. Nie liczę prowizji ani różnicy między ceną kupna a sprzedaży.</div>`;
+    <div class="note" style="margin-bottom:12px">N to średni dzienny ruch ceny. W sesji ceny odświeżają się co minutę, a zakupy i sprzedaże potwierdza wieczorny skan. Dzienna świeca nie mówi, czy najpierw był szczyt, czy dołek, więc przyjmuję, że pierwszy był ten bliżej otwarcia. Żółwie grali też na spadki, a tu są tylko zakupy. Nie liczę prowizji ani różnicy między ceną kupna a sprzedaży.</div>${legend('sim', 'sim2', 'kol', 'sl')}`;
   simBarBind(area, renderSim2);
   $('#s2So').onchange = e => { S2F.so = e.target.value; e.target.blur(); renderSim2(); };
   area.querySelectorAll('[data-s2]').forEach(x => x.addEventListener('click', () => simOpen(x.dataset.s2)));
@@ -1745,7 +1796,7 @@ function ttPlan(r, sys){
 }
 function renderTurtle(){
   const area = $('#tArea');
-  if(ttView === 'hist'){ area.innerHTML = ttViewBar() + ttHistHtml(); const hs = $('#ttHS'); if(hs) hs.onchange = e => { TTH.st = e.target.value; renderTurtle(); };
+  if(ttView === 'hist'){ area.innerHTML = ttViewBar() + ttHistHtml() + legend('hist', 'kol', 'sl'); const hs = $('#ttHS'); if(hs) hs.onchange = e => { TTH.st = e.target.value; renderTurtle(); };
     area.querySelectorAll('tr[data-tth]').forEach(tr => tr.addEventListener('click', () => { TTH.sel = tr.dataset.tth; renderTurtle(); tthOpen(TTH.sel); })); ttViewBind(); return; }
   const all = DATA ? DATA.results.filter(r => r.turtle) : [];
   if(!all.length){ area.innerHTML = ttViewBar() + `<div class="intro" style="padding-left:0">${ttIntro()}</div><div class="drop empty">Brak danych Żółwia. Pojawią się po pierwszym pełnym skanie w wersji v10 (GitHub → Actions → Run workflow → <b>full</b>).</div>`; ttViewBind(); return; }
@@ -1780,6 +1831,65 @@ function renderTurtle(){
   bind('ttSys', 'sys', v => v); bind('ttUnits', 'units', v => +v); bind('ttShow', 'show', v => v);
   area.querySelectorAll('tr[data-tt]').forEach(tr => tr.addEventListener('click', () => { ttSel = tr.dataset.tt; renderTurtle(); openDetail(ttSel); $('#detail').scrollTop = 0; }));
 }
+// ===================== Żółw 2: komplet zasad, zakupy i shorty, konto prowadzone przez skaner =====================
+let T2 = null, t2Busy = false, t2At = 0;
+const T2F = Object.assign({u: 'stk', s: 1, all: false}, (() => { try{ const o = JSON.parse(localStorage.getItem('swing_t2') || '{}'); return {u: o.u === 'fut' ? 'fut' : 'stk', s: o.s === 2 ? 2 : 1}; }catch(e){ return {}; } })());
+async function t2Poll(){
+  if(!DB || LIVE || t2Busy || (T2 && Date.now() - t2At < 3e5)) return;
+  t2Busy = true;
+  try{ const d = await (await fetch(`${DB}/swing/turtle2.json`, {cache: 'no-store'})).json(); t2At = Date.now(); T2 = d && d.stk1 ? d : {ts: 0}; if(tab === 'tt2') softRender(); }catch(e){}
+  finally{ t2Busy = false; }
+}
+const t2Num = x => x == null ? '–' : num(x, Math.abs(x) < .1 ? 5 : Math.abs(x) < 10 ? 3 : 2), t2Usd = v => { const c = Math.abs(v) < 100; return v == null ? '–' : Math.abs(v) < .005 ? '<b class="mut">0 $</b>' : `<b class="${cls(v)}">${v > 0 ? '+' : '−'}${Math.abs(v).toLocaleString('en-US', c ? {minimumFractionDigits: 2, maximumFractionDigits: 2} : {maximumFractionDigits: 0})} $</b>`; };
+const t2Side = s => `<span class="flag ${s > 0 ? 'long' : 'short'}">${s > 0 ? '▲ LONG' : '▼ SHORT'}</span>`, T2N = {stk: 'Duże spółki', fut: 'Rynki Żółwi'};
+const t2Bal = b => { const e = arr(b && b.eq); return e.length ? e[e.length - 1][1] : 1000; };
+function t2Line(eq, cap, k){          // wykres stanu konta z linią kapitału początkowego
+  if(eq.length < 2) return '';
+  const v = eq.map(x => x[1]), mn = Math.min(cap, ...v), mx = Math.max(cap, ...v), W = 340, H = 90, y = x => (H - 4 - (x - mn) / ((mx - mn) || 1) * (H - 8)).toFixed(1), up = v[v.length - 1] >= cap;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;margin-top:8px" role="img" aria-label="Stan konta w czasie"><line x1="0" x2="${W}" y1="${y(cap)}" y2="${y(cap)}" stroke="#5b6880" stroke-dasharray="4 4"/><polyline fill="none" stroke="${up ? '#4cc2a0' : '#ef6f6c'}" stroke-width="2" vector-effect="non-scaling-stroke" points="${v.map((x, i) => (i / (v.length - 1) * W).toFixed(1) + ',' + y(x)).join(' ')}"/></svg><div class="simsub" style="display:flex;justify-content:space-between"><span>${dmy(eq[0][0])}.${eq[0][0].slice(0, 4)}</span><span>od ${usd(mn * k)} do ${usd(mx * k)}</span><span>${dmy(eq[eq.length - 1][0])}</span></div>`;
+}
+const T2RULES = [['Rynki', 'Żółwie handlowali tylko na dużych, płynnych rynkach: metale, paliwa, waluty, obligacje, towary. Te rynki są w widoku „Rynki Żółwi”. Widok „Duże spółki” stosuje te same zasady do stałej listy znanych firm.'],
+  ['Wielkość porcji', 'N to średni dzienny ruch z 20 dni. Jedna porcja jest taka, żeby ruch o 1N zmieniał konto o 1%.'],
+  ['System 1', 'Wejście: przebicie szczytu (long) albo dołka (short) z 20 dni. Jeśli poprzednie takie wybicie dałoby zysk, następne się pomija. Wtedy wchodzi się dopiero przy 55 dniach. Wyjście: przebicie w drugą stronę poziomu z 10 dni.'],
+  ['System 2', 'Wejście: przebicie szczytu albo dołka z 55 dni, bez pomijania. Wyjście: poziom z 20 dni.'],
+  ['Moment wejścia', 'Od razu w trakcie sesji, gdy cena przebije poziom. Jeśli giełda otworzy się z luką, to po cenie otwarcia.'],
+  ['Dokładanie', 'Kolejna porcja co 0,5N w dobrą stronę, liczone od ostatniej transakcji. Najwyżej 4 porcje.'],
+  ['Stop', '2N od wejścia. Każda nowa porcja przesuwa stopy wcześniejszych o 0,5N. Po luce porcje mogą mieć różne stopy.'],
+  ['Limity', 'W jedną stronę najwyżej: 4 porcje na rynek, 6 na mocno powiązanych rynkach, 10 na luźno powiązanych i 12 razem. Longi i shorty mają osobne limity.'],
+  ['Co wybrać, gdy sygnałów jest za dużo', 'Kupuje się najsilniejsze, a shortuje najsłabsze. Siła to zmiana ceny z 3 miesięcy podzielona przez N.'],
+  ['Po stratach', 'Po każdych 10% straty porcje są o 20% mniejsze, dopóki konto nie wróci do punktu startu. Co roku kwota startowa liczy się od nowa.'],
+  ['Bez celu zysku', 'Nie sprzedaje się dlatego, że jest zysk. Wychodzi się tylko na stopie albo na końcu trendu.'],
+  ['Zlecenia', 'Żółwie wchodzili zleceniami z limitem i przy szaleńczym ruchu czekali, aż cena się uspokoi. Tego nie da się policzyć z dziennych cen.'],
+  ['Czego tu nie liczę', 'Żółwie mogli też użyć ciaśniejszego stopu 0,5N (tzw. Whipsaw) z ponownym wejściem. Tu jest zwykły stop 2N.']];
+function renderT2(){
+  const area = $('#t2Area'), intro = `<div class="intro" style="padding-left:0"><b>Żółw 2</b>: konto prowadzone dokładnie według zasad Żółwi, na wzrost (long) i na spadek (short), z wszystkimi limitami i stopami. Skaner odtwarza je dzień po dniu od początku roku. Bez prawdziwych pieniędzy.</div>`;
+  if(!T2){ area.innerHTML = intro + '<div class="empty" style="padding:24px">Ładuję…</div>'; return; }
+  const B = T2[T2F.u + T2F.s], tail = `<details class="box leg"><summary>Wszystkie zasady Żółwi</summary><dl style="margin-top:12px">${T2RULES.map(([k, v]) => `<dt><b>${k}</b></dt><dd>${v}</dd>`).join('')}</dl></details>${legend('t2', 'kol', 'sl')}`;
+  if(!B){ area.innerHTML = intro + `<div class="empty" style="padding:24px">Żółw 2 wypełni się po najbliższym wieczornym skanie.</div>${tail}`; return; }
+  const k = ACC() / (B.cap || 1000), nm = t => T2F.u === 'fut' ? ((T2.names || {})[t.replace('=F', '')] || t) : t, eq = arr(B.eq), bal = t2Bal(B), open = arr(B.open), done = arr(B.done), skip = arr(B.skip), plan = arr(B.plan), L = B.sum.l, Sh = B.sum.s, r = bal / B.cap - 1, dg = x => t2Num(x);
+  const live = p => arr(p.u).map(arr).filter(u => u[3] == null), near = plan.flatMap(z => [{z, s: 1, d: z.a, k: z.ku, lv: z.up, lim: z.lu}, {z, s: -1, d: z.b, k: z.kd, lv: z.dn, lim: z.ld}]).sort((a, b) => a.d - b.d), nearN = near.filter(z => z.d <= 1), show = T2F.all ? near : nearN.slice(0, 12);
+  const btn = (key, v, l) => `<button type="button" data-t2="${key}:${v}" class="${String(T2F[key]) === String(v) ? 'pri' : ''}">${l}</button>`;
+  const card = p => { const u = arr(p.u).map(arr), a = live(p), st = [...new Set(a.map(x => x[2]))], f = p.pl * k, exFirst = p.s > 0 ? p.ex >= Math.max(...st) : p.ex <= Math.min(...st);
+    return `<div class="simc ${f > .005 ? 'up' : f < -.005 ? 'dn' : ''}"><div class="h"><div><span class="tk">${esc(nm(p.t))}</span><div class="nm3">${t2Side(p.s)}<span class="flag blue">${p.sys} dni</span></div></div><div>${t2Usd(f)}<div class="simsub">teraz ${dg(p.p)}</div></div></div>
+      <div class="s2u">${[0, 1, 2, 3].map(i => `<i class="${i < a.length ? 'on' : ''}"></i>`).join('')}<span>${a.length} z 4 porcji</span></div>
+      <div class="simft">${p.s > 0 ? 'Zakupy' : 'Shorty'}: ${u.map(x => `${dmy(x[0])} po <b>${dg(x[1])}</b>${x[3] != null ? ' (zamknięta na stopie)' : ''}`).join(' · ')}<br>Stop: <b>${st.map(dg).join(' / ')}</b> · koniec trendu ${p.s > 0 ? 'poniżej' : 'powyżej'} <b>${dg(p.ex)}</b><br>${exFirst ? 'Bliżej jest koniec trendu.' : 'Bliżej jest stop.'} ${!p.nx ? 'Już nie dokładam' : p.s * p.p >= p.s * p.nx ? `Porcja przy <b>${dg(p.nx)}</b> przepadła, bo limit był pełny` : `Następna porcja przy <b>${dg(p.nx)}</b>`}</div></div>`; };
+  const sum = (n, v) => `<tr><td class="l">${t2Side(n)}</td><td>${v.n}</td><td>${v.n ? Math.round(v.w / v.n * 100) + '%' : '–'}</td><td>${t2Usd(v.pl * k)}</td><td>${v.ou} z 12</td><td>${t2Usd(v.opl * k)}</td><td>${t2Usd((v.pl + v.opl) * k)}</td></tr>`;
+  const four = ['stk', 'fut'].flatMap(u => [1, 2].map(s => ({u, s, b: T2[u + s]}))).filter(z => z.b), best = four.slice().sort((a, b) => t2Bal(b.b) / b.b.cap - t2Bal(a.b) / a.b.cap)[0];
+  area.innerHTML = `${intro}<div class="simctl"><div><span class="simsub">Rynek</span><div class="dbtns">${btn('u', 'stk', 'Duże spółki')}${btn('u', 'fut', 'Rynki Żółwi')}</div></div><div><span class="simsub">Zasady wejścia</span><div class="dbtns">${btn('s', 1, 'System 1 (20 dni)')}${btn('s', 2, 'System 2 (55 dni)')}</div></div></div>
+    <div class="simtop ${r > 0 ? 'pos' : r < 0 ? 'neg' : ''}"><div><div class="simsub">Stan konta</div><div class="big">${usd(bal * k)}</div></div><div style="text-align:right"><div class="r ${cls(r)}">${spct(r)}</div><div class="simsub">na starcie ${usd(ACC())}</div></div><div style="flex-basis:100%">${t2Line(eq, B.cap, k)}<div class="simsub" style="margin-top:6px">Największy spadek konta po drodze: <b class="neg">−${pct(B.dd)}</b>${B.base < t2Bal(B) - 1 && B.base < B.cap ? ` · po stratach porcje liczone od <b>${usd(B.base * k)}</b>` : ''}</div></div></div>
+    <div class="box"><h3>Long i short osobno</h3><div class="tablewrap"><table class="narrow" id="t2Sum" style="min-width:560px"><thead><tr><th class="l ns">Strona</th><th class="ns">Zamknięte</th><th class="ns">Z zyskiem</th><th class="ns">Wynik zamkniętych</th><th class="ns">Otwarte porcje</th><th class="ns">Wynik otwartych</th><th class="ns">Razem</th></tr></thead><tbody>${sum(1, L)}${sum(-1, Sh)}</tbody></table></div></div>
+    <div class="box"><h3>Który wariant Żółwi wypada najlepiej?</h3><div class="tablewrap"><table class="narrow" id="t2Four" style="min-width:0;width:100%"><thead><tr><th class="l ns">Wariant</th><th class="ns">Wynik</th><th class="ns">Największy spadek</th></tr></thead><tbody>${four.map(z => { const x = t2Bal(z.b) / z.b.cap - 1; return `<tr><td class="l" style="white-space:normal">${T2N[z.u]}, system ${z.s}</td><td class="${z === best ? 's2win' : ''}"><b class="${cls(x)}">${spct(x)}</b></td><td>−${pct(z.b.dd)}</td></tr>`; }).join('')}</tbody></table></div></div>
+    <h3 style="margin:16px 0 8px;font-size:16px">Otwarte pozycje: ${open.length}</h3><div class="simlist">${open.map(card).join('') || '<div class="empty" style="padding:16px">Teraz nic nie jest otwarte.</div>'}</div>
+    <div class="box"><h3>Najbliżej wejścia na następną sesję</h3><p>Gdy cena przebije poziom, Żółwie wchodzą od razu. Tu są rynki, którym brakuje do tego najwyżej 1N${nearN.length > 12 && !T2F.all ? ` (pierwsze 12 z ${nearN.length})` : ''}.</p>
+      ${show.length ? `<div class="tablewrap"><table class="narrow" data-s="t2n" style="min-width:640px"><thead><tr><th class="l ns">Rynek</th><th class="l ns">Strona</th><th class="ns">Wejście przy</th><th class="ns">Teraz</th><th class="ns">Brakuje</th><th class="ns">Poziom</th><th class="ns">Stop</th><th class="l ns">Czy można</th></tr></thead><tbody>${show.map(({z, s, d, k: n, lv, lim}) => `<tr><td class="l"><span class="tk">${esc(nm(z.t))}</span></td><td class="l">${t2Side(s)}</td><td><b>${dg(lv)}</b></td><td>${dg(z.p)}</td><td data-v="${d}">${num(d, 2)} N</td><td data-v="${n}">${n} dni</td><td>${dg(lv - s * 2 * z.n)}</td><td class="l">${lim ? `<span class="mut">limit: ${esc(lim)}</span>` : '<span class="pos">tak</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty" style="padding:12px">Nic nie jest teraz blisko wejścia.</div>'}
+      <div class="dbtns" style="margin-top:10px"><button type="button" data-t2="all:${!T2F.all}">${T2F.all ? 'Pokaż tylko najbliższe' : 'Pokaż wszystkie rynki'}</button></div></div>
+    <div class="box"><h3>Zamknięte pozycje</h3>${done.length ? `<div class="tablewrap"><table class="narrow" data-s="t2d" style="min-width:680px"><thead><tr><th class="l ns">Rynek</th><th class="l ns">Strona</th><th class="ns">Wynik</th><th class="ns">Porcje</th><th class="ns">Wejście</th><th class="ns">Otwarta</th><th class="ns">Zamknięta</th><th class="l ns">Dlaczego</th></tr></thead><tbody>${done.map(p => { const u = arr(p.u).map(arr); return `<tr><td class="l"><span class="tk">${esc(nm(p.t))}</span></td><td class="l">${t2Side(p.s)}</td><td data-v="${p.pl}">${t2Usd(p.pl * k)}</td><td>${u.length}</td><td data-v="${u[0][1]}">${dg(u[0][1])}</td><td data-v="${p.d}">${dmy(p.d)}</td><td data-v="${p.xd}">${dmy(p.xd)}</td><td class="l">${p.why === 'stop' ? '<span class="flag red">stop</span>' : '<span class="flag">koniec trendu</span>'}</td></tr>`; }).join('')}</tbody></table></div>${L.n + Sh.n > done.length ? `<div class="note">Ostatnie ${done.length} z ${L.n + Sh.n}.</div>` : ''}` : '<div class="empty" style="padding:12px">Jeszcze nic nie zamknięto.</div>'}</div>
+    ${skip.length ? `<details class="box leg"><summary>Pominięte sygnały i powody</summary><div class="tablewrap" style="margin-top:12px"><table class="narrow" style="min-width:0;width:100%"><tbody>${skip.map(arr).map(([d, t, s, w]) => `<tr><td class="l">${dmy(d)}</td><td class="l">${esc(nm(t))}</td><td class="l">${t2Side(s)}</td><td class="l" style="white-space:normal">${esc(w)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
+    ${tail}
+    <div class="note" style="margin-bottom:12px">Stan z wieczornego skanu${T2.ts ? ` (${new Date(T2.ts * 1000).toLocaleString('pl-PL', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'})})` : ''}. To wyliczenie wstecz z dziennych cen, a nie prawdziwy handel. Nie liczę prowizji, różnicy między kupnem a sprzedażą ani kosztu pożyczania akcji do shortów. Dzienna świeca nie mówi, czy najpierw był szczyt, czy dołek. ${T2F.u === 'fut' ? 'Ceny to kontrakty terminowe z Yahoo. Przy przejściu na nowy kontrakt cena potrafi skoczyć i dać fałszywy sygnał. Ułamków kontraktu nie da się kupić, więc na małym koncie to tylko teoria.' : 'Lista spółek jest stała, ale to firmy, o których już dziś wiadomo, że są duże, więc wynik longów może być zawyżony. Porcje często kosztują razem więcej, niż jest na koncie.'}</div>`;
+  area.querySelectorAll('[data-t2]').forEach(b => b.onclick = () => { const [q, v] = b.dataset.t2.split(':'); T2F[q] = q === 's' ? +v : q === 'all' ? v === 'true' : v; try{ localStorage.setItem('swing_t2', JSON.stringify({u: T2F.u, s: T2F.s})); }catch(e){} renderT2(); });
+}
+
 // ----- historia sygnałów Żółwia: czy było wejście i ile od niego zarobiłbyś -----
 const TTH = {st: 'all', sel: null};
 const dmy = d => d ? d.slice(8, 10) + '.' + d.slice(5, 7) : '';
@@ -1989,6 +2099,7 @@ document.addEventListener('click', e => {
   const hs = e.target.closest('table[data-s] th.srt');
   if(hs){ const tb = hs.closest('table'), k = tb.dataset.s, i = hs.cellIndex;
     HS[k] = HS[k] && HS[k].i === i ? {i, dir: -HS[k].dir} : {i, dir: 0}; sortTable(tb); return; }
+  if(e.target.closest('.rz')) return;          // koniec przeciągania szerokości to nie sortowanie
   const th = e.target.closest('th[data-k]');
   if(th){
     if(th.dataset.tbl === 'pm'){ const c = PMCOLS.find(x => x.k === th.dataset.k); if(c && !c.nosort){ pmSort = {key: c.k, dir: pmSort.key === c.k ? -pmSort.dir : (c.l ? 1 : -1)}; renderPM(); } }
@@ -2068,7 +2179,7 @@ function keepUI(box, allInputs, fn){
 function softRender(){
   const a = document.activeElement, typing = box => !!a && box.contains(a) && a.matches('input:not([type=checkbox]),select,textarea');
   const box = document.querySelector('section.tab:not([hidden]) .pad') || $('#tableArea'), det = $('#detail');
-  renderDue = typing(box) || typing(det);
+  renderDue = typing(box) || typing(det) || !!rzDrag;
   if(renderDue) return;
   keepUI(box, tab === 'j', renderTab);
   if(selected && DATA && DATA.results.find(r => r.ticker === selected)) keepUI(det, false, () => openDetail(selected));
@@ -2159,10 +2270,10 @@ if(REMOTE){
   remotePoll(true); setInterval(() => remotePoll(false), 15000);
   document.addEventListener('visibilitychange', () => { if(!document.hidden){ remotePoll(false); pmPoll(false); syncNow(); } });
 }
-if(DB && !LIVE){ pmPoll(true); setInterval(() => pmPoll(false), 30000); bzPoll(); setInterval(bzPoll, 60000); sgPoll(); setInterval(sgPoll, 60000); const s2T = () => { if(tab === 'sim2') s2Poll(); }; s2T(); setInterval(s2T, 60000); syncNow(); setInterval(syncNow, 60000); }
+if(DB && !LIVE){ pmPoll(true); setInterval(() => pmPoll(false), 30000); bzPoll(); setInterval(bzPoll, 60000); sgPoll(); setInterval(sgPoll, 60000); const s2T = () => { if(tab === 'sim2') s2Poll(); if(tab === 'tt2') t2Poll(); }; s2T(); setInterval(s2T, 60000); syncNow(); setInterval(syncNow, 60000); }
 if('serviceWorker' in navigator && location.protocol.startsWith('http') && !LIVE){ navigator.serviceWorker.register('sw.js').catch(() => {}); }
 
-{ const h = location.hash.slice(1); if(['mf', 'bz', 'sg', 'sim', 'sim2', 'pm', 'bt', 'j', 'tt', 'rules'].includes(h)) tab = h; }
+{ const h = location.hash.slice(1); if(['mf', 'bz', 'sg', 'sim', 'sim2', 'pm', 'bt', 'j', 'tt', 'tt2', 'rules'].includes(h)) tab = h; }
 init();
 setTab(tab);
 if(SYNC) setSync('', '');

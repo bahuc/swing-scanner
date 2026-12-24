@@ -2713,10 +2713,11 @@ SECTOR_GROUP = {"Technology": 1, "Communication Services": 1, "Consumer Cyclical
                 "Financial Services": 3, "Financial": 3, "Real Estate": 3, "Healthcare": 4, "Utilities": 4, "Consumer Defensive": 4}
 
 
-def s2_walk(pos, path, floor, day, allow):
+def s2_walk(pos, path, floor, day, allow, ref=None):
     """Prowadzi pozycję po drodze ceny jednej sesji. path = kolejne punkty (otwarcie, szczyt i dołek w prawdopodobnej kolejności, zamknięcie).
     W górę: dokupienie co 0,5N od ostatniego zakupu (najwyżej 4 porcje), a stop całości idzie na 2N pod ostatni zakup.
-    W dół: sprzedaż wszystkiego na stopie albo pod minimum z 10/20 sesji (floor). Luka: transakcja po cenie otwarcia."""
+    W dół: sprzedaż wszystkiego na stopie albo pod minimum z 10/20 sesji (floor). Luka: transakcja po cenie otwarcia.
+    ref = poprzednie zamknięcie. Porcja, na którą nie było miejsca w limicie, przepada, dopóki cena znowu nie przejdzie przez jej poziom."""
     n = pos["n"]
     prev = None
     for v in path:
@@ -2727,12 +2728,12 @@ def s2_walk(pos, path, floor, day, allow):
             return pos
         while len(pos["u"]) < S2_LIM["t"]:
             nx = pos["u"][-1][1] + S2_STEP * n
-            if v < nx or not allow(pos):
+            if v < nx or (ref is not None and ref >= nx) or not allow(pos):
                 break
             px = v if prev is None else nx
             pos["u"].append([day, px])
             pos["stop"] = px - 2 * n
-        prev = v
+        prev = ref = v
     return pos
 
 
@@ -2778,7 +2779,7 @@ def s2_book(sigs, prices, sectors, strict=False, cap=S2_CAP):
             if day not in dates or day <= p["d"]:
                 continue
             i = dates.index(day)
-            s2_walk(p, s2_bar(*(A[k][i] for k in ("Open", "High", "Low", "Close"))), A["Low"][max(0, i - p["win"]):i].min(), day, allow)
+            s2_walk(p, s2_bar(*(A[k][i] for k in ("Open", "High", "Low", "Close"))), A["Low"][max(0, i - p["win"]):i].min(), day, allow, A["Close"][i - 1] if i else None)
         for e, dates, A, first in sorted((x for x in data.values() if x[0]["d"] == day or (x[0]["d"] not in x[1] and x[3] < len(x[1]) and x[1][x[3]] == day)), key=lambda x: x[0]["ts"]):
             if any(p["t"] == e["t"] and (p["st"] == "open" or p["xd"] >= e["d"]) for p in book.values()):
                 continue                                                       # jedna pozycja na spółkę, jak w Symulatorze 1
@@ -2888,19 +2889,20 @@ def turtle_n(H, L, C):
     return out
 
 
-def t2_walk(pos, path, floor, day, room):
+def t2_walk(pos, path, floor, day, room, ref=None):
     """Prowadzi pozycję po drodze ceny jednej sesji. s = 1 zakup, −1 short; short to lustrzane odbicie, więc liczymy na cenach razy s.
     Porcje co 0,5N od ostatniej. Każda porcja ma własny stop 2N, a nowa podnosi stopy wcześniejszych o 0,5N.
-    Wyjście systemu (dołek/szczyt z 10 albo 20 sesji) zamyka wszystko. Luka: transakcja po cenie otwarcia."""
+    Wyjście systemu (dołek/szczyt z 10 albo 20 sesji) zamyka wszystko. Luka: transakcja po cenie otwarcia.
+    ref = poprzednie zamknięcie. Porcja, na którą nie było miejsca w limicie, przepada, dopóki cena znowu nie przejdzie przez jej poziom."""
     s, n, prev = pos["s"], pos["n"], None
     for v in path:
         w = v * s
         if floor is not None and w < floor * s:
+            pos["why"] = "exit" if any(u[3] is None and floor * s > u[2] * s for u in pos["u"]) else "stop"
             for u in pos["u"]:
                 if u[3] is None:
                     lv = max(floor * s, u[2] * s)                              # po drodze w dół najpierw pada wyższy z poziomów
                     u[3], u[4] = (v if prev is None else lv * s), day
-            pos["why"] = "exit"
         else:
             for u in pos["u"]:
                 if u[3] is None and w <= u[2] * s:
@@ -2911,14 +2913,14 @@ def t2_walk(pos, path, floor, day, room):
             return pos
         while len(pos["u"]) < T2_LIM["t"] and len(live) == len(pos["u"]):      # po stopie na części porcji już nie dokładamy
             nx = pos["u"][-1][1] * s + 0.5 * n
-            if w < nx or not room(pos):
+            if w < nx or (ref is not None and ref * s >= nx) or not room(pos):
                 break
             px = w if prev is None else nx
             for u in pos["u"]:
                 u[2] = (u[2] * s + 0.5 * n) * s
             pos["u"].append([day, px * s, (px - 2 * n) * s, None, None])
             live = pos["u"]
-        prev = v
+        prev = ref = v
     return pos
 
 
@@ -2977,7 +2979,7 @@ def t2_book(prices, info, system, cap=S2_CAP, start=T2_START):
         for p in list(held.values()):                                          # najpierw to, co już trzymamy
             x = data[p["t"]]
             i = x["ix"].get(day)
-            if i is not None and t2_walk(p, s2_bar(x["O"][i], x["H"][i], x["L"][i], x["C"][i]), floor(x, i, p["s"]), day, room)["st"] == "closed":
+            if i is not None and t2_walk(p, s2_bar(x["O"][i], x["H"][i], x["L"][i], x["C"][i]), floor(x, i, p["s"]), day, room, x["C"][i - 1])["st"] == "closed":
                 close(p)
                 shut[p["t"]] = p["s"]
         cand = []
