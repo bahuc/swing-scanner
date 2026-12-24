@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v18.1</title>
+<title>Swing Scanner v18.2</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -195,7 +195,7 @@
 <body>
 <header>
   <div>
-    <h1>Swing Scanner<small>v18.1</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v18.2</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -1239,7 +1239,7 @@ function renderSim(){
   const all = simRows(), sold = z => z.x.st === 'stop' || z.x.st === 'low', val = all.filter(z => z.x.r != null), S = a => a.reduce((t, z) => t + z.x.r * SIMC, 0), so = val.filter(sold), op = val.filter(z => !sold(z)), avg = val.length ? S(val) / SIMC / val.length : null;
   const wk = all.filter(z => z.e.sim && z.e.sim.w != null).map(z => z.e.sim.w), wa = wk.length ? wk.reduce((a, b) => a + b, 0) / wk.length : null, sp = val.filter(z => z.e.sim && z.e.sim.sp != null), sa = sp.length ? sp.reduce((a, z) => a + z.e.sim.sp, 0) / sp.length : null;
   const rows = all.filter(z => !SIMF.st || (SIMF.st === 'sold') === sold(z)), kinds = Object.keys(SK).map(k => [k, val.filter(z => z.e.k === k)]).filter(x => x[1].length), nOpen = all.filter(z => !sold(z)).length;
-  const key = SIMSO[SIMF.so][1], up = val.filter(z => simF(z.x.r) > 0).length, dn = val.filter(z => simF(z.x.r) < 0).length, tot = val.length ? S(val) : null; rows.sort((p, q) => cmpVals(key(p), key(q), 1));
+  const key = SIMSO[SIMF.so][1], up = val.filter(z => simF(z.x.r) > 0).length, dn = val.filter(z => simF(z.x.r) < 0).length, flat = val.length - up - dn, wait = all.length - val.length, tot = val.length ? S(val) : null; rows.sort((p, q) => cmpVals(key(p), key(q), 1));
   const card = ({e, x}) => { const d = e.p < 1 ? 4 : 2, sd = sold({x}), s = x.st === 'low' && x.r > 0 ? ['green', SIMST.low[1]] : SIMST[x.st], w = e.sim && e.sim.w, risk = e.stop ? 1 - e.stop / e.p : .15, len = Math.min(50, Math.abs(x.r || 0) / risk * 50), f = simF(x.r), c = f > 0 ? 'pos' : f < 0 ? 'neg' : 'mut';
     return `<div class="simc ${f > 0 ? 'up' : f < 0 ? 'dn' : ''}" data-sim="${esc(e.id)}"><div class="h"><div><span class="tk">${esc(e.t)}</span>${isW(e.t) ? ' ★' : ''}<div class="nm3">${esc(e.name || '')}</div></div>
       <div>${x.r == null ? '<span class="mut">czeka na sesję</span>' : `<div class="pc ${c}">${f > 0 ? '▲ ' + spct(x.r) : f < 0 ? '▼ ' + spct(x.r) : '0.0%'}</div>${usdC(x.r * SIMC)}`}</div></div>
@@ -1248,7 +1248,7 @@ function renderSim(){
       <div style="margin-top:9px">${x.st === 'wait' ? '' : `<span class="flag ${s[0]}">${s[1]}${sd && e.sim.xd ? ' ' + dmy(e.sim.xd) : ''}</span>`}<span class="flag ${SK[e.k][0]}">${SK[e.k][1]}</span></div>
       <div class="simft">Kupiono ${sgWhen(e)} · ${num(SIMC / e.p, 2)} akcji · sesji: ${x.n} · po tygodniu: ${w == null ? '<span>jeszcze trwa</span>' : `<b class="${cls(w)}">${spct(w)}</b>`}</div></div>`; };
   area.innerHTML = `${intro}<div class="simtop ${tot > 0 ? 'pos' : tot < 0 ? 'neg' : ''}"><div><div class="simsub">Wynik razem</div><div class="big">${usdC(tot)}</div></div><div style="text-align:right"><div class="r ${avg == null ? 'mut' : cls(avg)}">${avg == null ? '–' : (avg > 0 ? '▲ ' : avg < 0 ? '▼ ' : '') + spct(avg)}</div><div class="simsub">średnio na spółkę</div></div>
-      <div style="flex-basis:100%"><div class="simwin"><i style="width:${val.length ? up / val.length * 100 : 0}%"></i><i style="width:${val.length ? dn / val.length * 100 : 0}%"></i></div><div class="simsub" style="display:flex;justify-content:space-between"><span class="pos">▲ na plusie: ${up}</span><span class="neg">▼ na minusie: ${dn}</span></div></div></div>
+      <div style="flex-basis:100%"><div class="simwin"><i style="width:${up / all.length * 100}%"></i><i style="width:${dn / all.length * 100}%"></i></div><div class="simsub" style="display:flex;justify-content:space-between"><span class="pos">▲ na plusie: ${up}</span><span class="neg">▼ na minusie: ${dn}</span></div><div class="simsub" id="simRest" style="margin-top:4px">${[flat ? `bez zmian: <b>${flat}</b>` : '', wait ? `czekają na sesję: <b>${wait}</b>` : '', `razem spółek: <b>${all.length}</b>`].filter(Boolean).join(' · ')}</div></div></div>
     <div class="cards" style="padding:0 0 8px">${[[`Trzymane: ${nOpen}`, usdC(op.length ? S(op) : null)], [`Sprzedane: ${so.length}`, usdC(so.length ? S(so) : null)], ['Średnio po tygodniu', wa == null ? '–' : `<span class="${cls(wa)}">${spct(wa)}</span>`], ['S&amp;P 500 w tym czasie', sa == null ? '–' : `<span class="${cls(sa)}">${spct(sa)}</span>`]].map(([k, v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('')}</div>
     <div class="form"><label>Pokaż<select id="simSt">${[['', 'wszystkie'], ['open', 'trzymane'], ['sold', 'sprzedane']].map(([k, l]) => `<option value="${k}"${SIMF.st === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label><label>Sortuj<select id="simSo">${Object.entries(SIMSO).map(([k, v]) => `<option value="${k}"${SIMF.so === k ? ' selected' : ''}>${v[0]}</option>`).join('')}</select></label></div>
     <div class="simlist">${rows.map(card).join('') || '<div class="empty" style="padding:16px">Brak spółek w tym widoku.</div>'}</div>

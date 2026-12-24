@@ -140,7 +140,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert out["lq"] == {"load": True, "same": True, "sig": 0.1, "none": [True, False], "close": [0.1, False], "full": [True, None]}
     assert out["sim"] == {"now": {"eve": ["open", 0.04, 95, 2], "live": ["open", 0.1, 95, 3], "cut": ["cut", -0.05, 95, 3], "gap": ["cut", -0.08, 95, 3], "sold": ["low", 0.3, None, 9],
                                   "fresh": ["wait", None, 90, 0], "first": ["open", 0.01, 90, 0]}, "rows": "A,B,B2", "cards": ["−60 $", "▼ -3.0%", "+40 $", "−100 $", "-10.0%", "+1.0%"],
-                          "col": ["simc up", "simc dn", "simc "], "pc": "▼ -10.0%", "flat": "pc mut0.0%", "sort": "A,B,B2",
+                          "col": ["simc up", "simc dn", "simc "], "pc": "▼ -10.0%", "flat": "pc mut0.0%", "rest": ["bez zmian: 1 · czekają na sesję: 1 · razem spółek: 3", 0, 33], "sort": "A,B,B2",
                           "kinds": 2, "sold": "B", "real": True, "open": True}
     assert out["mfh"] == {"fresh": [10, None, 0, False], "live": [11, 0.1, 1, True], "same": [10, 0.05, 3, False], "row": ["nowa", "-10.0%", True]}
     assert out["sec"] == {"close": [0.01, 0.03, True], "live": [-0.008, 0.004, True], "old": 0.03, "box": ["Energia▲ +1.0%", "Technologia▼ -0.8%"], "chip": [True, True, ""],
