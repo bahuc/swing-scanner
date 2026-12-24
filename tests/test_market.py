@@ -137,7 +137,8 @@ def test_poza_sesja_caly_rynek(sc, clock, monkeypatch):
     assert "ok (1" in sc.SOURCE_STATUS["yahoo_noc"]
     big = dict(r, pm_dollar=1e6, pm_vol_ratio=.2)                                              # na Telegram: bez zmian
     assert sc.build_alerts("ext", {"results": [big]}, None, 70, 0.04, set(), {}) == []
-    assert len(sc.build_alerts("ext", {"results": [dict(big, wide=0)]}, None, 70, 0.04, set(), {})) == 1
+    assert len(sc.build_alerts("ext", {"results": [dict(big, wide=0, cond=dict(big["cond"], send=True))]}, None, 70, 0.04, set(), {})) == 1
+    assert big["cond"]["send"] is False and len(big["cond"]["no"]) == 7                       # spoza listy skanera: brak punktów
     monkeypatch.setattr(sc, "yahoo_quotes", lambda syms: 1 / 0)                               # awaria: zostaje dotychczasowa lista
     assert [r["ticker"] for r in sc.run_premarket(a, None, "2026-12-23")[0]["results"]] == []
     assert sc.SOURCE_STATUS["yahoo_caly_rynek"] == "brak"

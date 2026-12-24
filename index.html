@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v20</title>
+<title>Swing Scanner v20.1</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -201,7 +201,7 @@
 <body>
 <header>
   <div>
-    <h1>Swing Scanner<small>v20</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v20.1</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -1231,7 +1231,7 @@ function sgDetail(e){
 }
 const sgWhen = e => e.a ? dmy(e.d) : new Date(e.ts * 1000).toLocaleString('pl-PL', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
 function renderSG(){
-  const area = $('#sgArea'), intro = `<div class="intro" style="padding-left:0"><b>Sygnały</b> = spółki, o których bot napisał na Telegramie. Skaner zapisuje cenę z chwili wysłania i obserwuje każdą przez ${SGD} sesji, czyli 2 tygodnie. „Dobry czas” = co najmniej 50 pkt i Mój filtr albo wybicie Żółwi (o Twoich ★ bot pisze też przy niższym wyniku). „⭐ Najlepszy czas” = co najmniej 60 pkt i komplet zasad Żółwi, lista jest na karcie spółki.</div>`;
+  const area = $('#sgArea'), intro = `<div class="intro" style="padding-left:0"><b>Sygnały</b> = spółki, o których bot napisał na Telegramie. Skaner zapisuje cenę z chwili wysłania i obserwuje każdą przez ${SGD} sesji, czyli 2 tygodnie. „Dobry czas” = co najmniej 50 pkt i Mój filtr albo wybicie Żółwi (o Twoich ★ bot pisze też przy niższym wyniku). „⭐ Najlepszy czas” = co najmniej 60 pkt i komplet zasad Żółwi, lista jest na karcie spółki. Bot pomija spółki warte mniej niż 100 mln $, chyba że masz je na liście ★, w pozycjach albo zrobiło się o nich głośno na Reddicie.</div>`;
   if(!SG || !SG.length){ area.innerHTML = intro + `<div class="empty" style="padding:24px">${SG ? 'Jeszcze nic nie wysłano. Spółki pojawią się tu razem z następnym alertem.' : 'Ładuję…'}</div>`; return; }
   const all = SG.map(e => ({e, x: sgNow(e)})), rows = all.filter(z => !SF.k || z.e.k === SF.k).sort((a, b) => (a.e.end || 0) - (b.e.end || 0) || b.e.ts - a.e.ts), n = rows.length;
   const val = rows.filter(z => !z.x.none), up = val.filter(z => z.x.r > 0).length, avg = val.length ? val.reduce((a, z) => a + z.x.r, 0) / val.length : null, sel = all.find(z => z.e.id === sgSel);
@@ -1251,7 +1251,7 @@ function renderSG(){
 const LEG = {
   kol: ['Kolory', [['green', 'zielony', 'Dobrze: zysk, wejście albo spełniony warunek.'], ['blue', 'niebieski', 'W toku: jeszcze nic się nie rozstrzygnęło, albo zwykła informacja.'], ['', 'żółty', 'Uwaga albo stan bez wyniku. Przeczytaj, zanim coś zrobisz.'], ['red', 'czerwony', 'Źle: strata, stop albo ryzyko.']]],
   stan: ['Stan sygnału', [['blue', 'obserwuję', 'Od wiadomości nie minęło jeszcze 10 sesji, a cena nie doszła ani do 2N w górę, ani do stopu.'], ['green', 'zysk 2N przed stopem', 'Cena najpierw urosła o 2N od ceny z wiadomości, a dopiero potem mogła spaść do stopu. Sygnał poszedł w dobrą stronę. Nie znaczy to, że zysk nadal jest: cena mogła już zawrócić. Przykład: cena 100 $, N = 3 $. Zielone pojawia się, gdy cena dojdzie do 106 $, zanim spadnie do 94 $.'], ['red', 'spadła do stopu', 'Cena spadła o 2N od ceny z wiadomości. Żółwie sprzedają wtedy bez czekania.'], ['green', 'w górę', 'Koniec obserwacji po 10 sesjach: cena jest ponad 2% wyżej.'], ['red', 'w dół', 'Koniec obserwacji: cena jest ponad 2% niżej.'], ['', 'bez zmian', 'Koniec obserwacji: różnica mniejsza niż 2%.']]],
-  msg: ['Rodzaj wiadomości z Telegrama', [['green', '⭐ najlepszy czas', 'Co najmniej 60 punktów i komplet zasad Żółwi. Najmocniejszy sygnał.'], ['green', 'dobry czas', 'Co najmniej 50 punktów i Mój filtr albo wybicie Żółwi.'], ['blue', '🔔 wysoki score', 'Spółka dostała dużo punktów, ale to nie jest sygnał wejścia.'], ['blue', '🔥 głośno', 'Nagle dużo się o niej pisze na Reddicie. Większe ryzyko.'], ['blue', '🌅 poza sesją', 'Duży ruch ceny przed otwarciem albo po zamknięciu giełdy.']]],
+  msg: ['Rodzaj wiadomości z Telegrama', [['green', '⭐ najlepszy czas', 'Co najmniej 60 punktów i komplet zasad Żółwi. Najmocniejszy sygnał.'], ['green', 'dobry czas', 'Co najmniej 50 punktów i Mój filtr albo wybicie Żółwi.'], ['blue', '🔔 wysoki score', 'Spółka dostała dużo punktów, ale to nie jest sygnał wejścia.'], ['blue', '🔥 głośno', 'Nagle dużo się o niej pisze na Reddicie. Większe ryzyko.'], ['blue', '🌅 poza sesją', 'Duży ruch ceny przed otwarciem albo po zamknięciu giełdy u spółki, która ma co najmniej 50 punktów i spełnia większość warunków. To informacja, a nie sygnał kupna.']]],
   mom: ['Moment wejścia', [['green', '⭐ najlepszy czas', 'Świeże wybicie, co najmniej 60 punktów i komplet zasad Żółwi.'], ['green', 'dobry czas', 'Świeże wybicie albo Mój filtr, a cena jeszcze nie uciekła.'], ['blue', 'korekta silnej spółki', 'Mocna spółka cofnęła się na chwilę.'], ['blue', 'czekaj na wybicie', 'Cena jest tuż pod szczytem. Jeszcze nie ma wejścia.'], ['', 'uwaga: wyniki', 'W ciągu 7 dni spółka poda wyniki. Cena może wtedy mocno skoczyć w każdą stronę.'], ['red', 'za późno?', 'Cena już uciekła za daleko od miejsca wejścia.']]],
   sim: ['Symulatory', [['blue', 'trzymam', 'Pozycja jest otwarta.'], ['', 'czeka na sesję', 'Wiadomość przyszła poza sesją, nie ma jeszcze ceny.'], ['red', 'dziś doszło do wyjścia', 'Cena spadła dziś do poziomu sprzedaży. Wieczorny skan to potwierdzi.'], ['red', 'sprzedana na stopie', 'Spadek o 2N, sprzedana ze stopem.'], ['green', 'sprzedana: koniec trendu', 'Cena zeszła pod minimum z 10 albo 20 sesji. Zielony = z zyskiem, żółty = bez zysku.']]],
   sim2: ['Tylko w Symulatorze 2', [['green', 'dziś dokupiono', 'Cena urosła o kolejne 0,5N, więc doszła następna porcja.'], ['blue', 'wybicie Żółwi', 'Wiadomość przyszła przy prawdziwym wybiciu szczytu.'], ['', 'bez wybicia Żółwi', 'Bot wysłał spółkę z innego powodu. Żółwie by jej nie kupili.']]],

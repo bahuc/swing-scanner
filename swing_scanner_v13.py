@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v20"
+VERSION = "v20.1"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -1774,6 +1774,34 @@ def yahoo_quotes(syms):
     return r.json()["quoteResponse"]["result"]
 
 
+def ext_check(base, price):
+    """Nasze warunki dla spółki z ruchem poza sesją, według ostatniego skanu: (spełnione, niespełnione, czy warto napisać).
+    Trzy pierwsze są konieczne, a z pozostałych czterech muszą się zgadzać co najmniej dwa. Spółka spoza listy skanera nie ma punktów, więc odpada."""
+    t, sma = base.get("turtle") or {}, base.get("sma50_dist")
+    sma50 = base["price"] / (1 + sma) if sma is not None and base.get("price") else None
+    must = [(f"co najmniej {ALERT_OK_SCORE} punktów", (base.get("score") or 0) >= ALERT_OK_SCORE),
+            ("bez ryzyka pump & dump", bool(base) and "ryzyko pump" not in (base.get("flags") or [])),
+            ("nie jest za późno", bool(base) and base.get("moment") != "late")]
+    more = [("Mój filtr", bool(base.get("mf"))), ("silniejsza niż 70% rynku", (base.get("rs_rank") or 0) >= 70),
+            ("cena nad średnią z 50 dni", bool(sma50) and price > sma50), ("wybicie szczytu z 20 dni", bool(t.get("hi20")) and price > t["hi20"])]
+    return [n for n, ok in must + more if ok], [n for n, ok in must + more if not ok], all(ok for _, ok in must) and sum(ok for _, ok in more) >= 2
+
+
+CAPS = {}                                          # wartość spółek sprawdzona w tym uruchomieniu
+
+
+def market_caps(tickers):
+    """{ticker: wartość spółki w $ albo None, gdy Yahoo jej nie zna}. Po awarii tickera tu nie ma i następnym razem pytamy znowu."""
+    need = [t for t in tickers if t not in CAPS]
+    for i in range(0, len(need), 200):
+        try:
+            got = {x["symbol"]: x.get("marketCap") for x in yahoo_quotes(need[i:i + 200])}
+            CAPS.update({t: got.get(t) for t in need[i:i + 200]})
+        except Exception as e:
+            print(f"  ! wartość spółek: {e.__class__.__name__}: {str(e)[:120]}")
+    return {t: CAPS[t] for t in tickers if t in CAPS}
+
+
 def ext_quotes(tickers, chunk=200):
     """Cały rynek poza sesją w kilka sekund: {ticker: {p, ts, ref, ref_ts, chg, dollar, name, ses}}. Bez wolumenu (Yahoo go tu nie podaje)."""
     out, bad = {}, 0
@@ -1921,7 +1949,7 @@ def run_premarket(args, out_dir, today):
                      "base_score": base.get("score"), "pm_score": r2(pm_score, 1),
                      "ref_date": p.get("ref_date"), "ses": ses, "last_et": p.get("last_et"), "last_ts": p.get("last_ts"),
                      "vol_ratio_3d": base.get("vol_ratio_3d"), "ret_5d": base.get("ret_5d"),
-                     "flags": flags, "signals": sig, "headlines": [], "watch": t in watch})
+                     "flags": flags, "signals": sig, "headlines": [], "watch": t in watch, "cond": dict(zip(("ok", "no", "send"), ext_check(base, p["pm_price"])))})
     rows.sort(key=lambda r: -(r["pm_score"] or 0))
     rows = rows[:EXT_ROWS]
     if not args.no_social:                                # nagłówki wyjaśniające ruch – tylko dla czołówki
@@ -2511,11 +2539,14 @@ def fix_msg_prices(rows):
     return out
 
 
+SIG_BAD = {"2026-12-24_EHGO_pm"}                    # malutka spółka po skoku o 122%, wysłana, zanim powstał próg wartości spółki
+
+
 def signals():
     if SIGS["rows"] is None:
         d = fb_get("swing/signals") if FB["url"] else None
         rows = {k: v for k, v in d.items() if isinstance(v, dict) and v.get("t")} if isinstance(d, dict) else {}
-        bad = [k for k, v in rows.items() if v.get("k") == "dip"]      # „korekta” nie jest już sygnałem: 23.12 wysłała spółki bez warunków
+        bad = [k for k, v in rows.items() if v.get("k") == "dip" or k in SIG_BAD]      # „korekta” nie jest już sygnałem: 23.12 wysłała spółki bez warunków
         if bad and fb_put("swing/signals", {k: None for k in bad}, critical=False, merge=True):
             print(f"Sygnały: usunięto {len(bad)} wysłanych bez spełnienia warunków ({', '.join(rows[k]['t'] for k in bad)})")
         SIGS["rows"] = {k: v for k, v in rows.items() if k not in bad}
@@ -2847,7 +2878,8 @@ def sim2_update(prices):
     pos, _, ha = s2_book(sigs, prices, sec)
     known = {p["id"] for p in pos}
     old = ((fb_get("swing/sim2") or {}).get("a") or {}).get("pos") or []
-    pos += [p for p in old if p and p["id"] not in known and p["t"] not in prices]          # spółka zniknęła z Yahoo: zostaje ostatni stan
+    ids = {e["id"] for e in sigs}                                              # sygnał usunięty z bazy znika też stąd
+    pos += [p for p in old if p and p["id"] in ids and p["id"] not in known and p["t"] not in prices]          # spółka zniknęła z Yahoo: zostaje ostatni stan
     bpos, skip, hb = s2_book(sigs, prices, sec, strict=True)
     fb_put("swing/sim2", {"v": 1, "ts": time.time(), "a": dict(ha, pos=pos), "b": dict(hb, pos=bpos, skip=skip)}, critical=False)
     print(f"Symulator 2: {len(pos)} spółek, porcji {sum(len(p['u']) for p in pos)}; konto Żółwi: {len(bpos)} spółek, {hb['eq'][-1][1] if hb['eq'] else S2_CAP} $")
@@ -3551,18 +3583,42 @@ def build_alerts(kind, payload, prev_latest, min_score, pm_gap, watch, opens):
             stop_check(t, r.get("pm_price"))
             if (r.get("pm_dollar") or 0) < 1e5 or r.get("wide"):          # spółki dobrane z całego rynku są tylko na stronie
                 continue
+            cond = r.get("cond") or {}
+            ok, no = cond.get("ok") or [], cond.get("no") or []
+            if t not in watch and t not in opens and not cond.get("send"):          # sam ruch ceny to za mało: taka spółka jest tylko na stronie
+                continue
+            note = f"\n   Spełnia {len(ok)} z {len(ok) + len(no)} warunków" + (f", brakuje: {', '.join(no)}" if no else "") if ok else ""
             known = t in watch or t in opens or (r.get("base_score") or 0) >= min_score
             if known and abs(gap) >= pm_gap:
                 out.append((f"pm:{ses}:{t}", f"{emo} {t} {nm} {_pct(gap)} ({r['prev_close']} → {r['pm_price']}) · wol. {(r['pm_vol_ratio'] or 0) * 100:.0f}% normy"
-                                       + (f" · {'★' if t in watch else ('pozycja' if t in opens else 'score ' + format(r['base_score'], '.0f'))}")))
+                                       + (f" · {'★' if t in watch else ('pozycja' if t in opens else 'score ' + format(r['base_score'], '.0f'))}") + note))
             elif not known and gap >= 0.08 and (r.get("pm_vol_ratio") or 0) >= 0.05:
-                out.append((f"pmnew:{ses}:{t}", f"{emo} {t} {nm} {_pct(gap)} · wol. {(r['pm_vol_ratio'] or 0) * 100:.0f}% normy (poza Twoją listą)"
+                out.append((f"pmnew:{ses}:{t}", f"{emo} {t} {nm} {_pct(gap)} · wol. {(r['pm_vol_ratio'] or 0) * 100:.0f}% normy · score {r.get('base_score') or 0:.0f}" + note
                                           + (f"\n   {r['headlines'][0]}" if r.get("headlines") else "")))
     if kind in ("full", "quick", "live"):
         out += moment_alerts(res, watch)
     elif kind == "buzz":
         out += buzz_alerts(res)
     return sorted(out, key=lambda x: not x[0].startswith(("stop:", "tgt:")))         # najpierw Twoje pozycje
+
+
+MCAP_MIN = 1e8                                     # na Telegram idą spółki warte co najmniej 100 mln $
+
+
+def too_small(alerts, done, mine):
+    """(tickery, o których nie piszemy, bo spółka jest za mała, znane wartości spółek). Nie dotyczy ★, Twoich pozycji i wiadomości „Głośno” (te mają własną ocenę ryzyka).
+    Nieznana wartość blokuje tylko wiadomości o spółkach spoza listy skanera."""
+    keys = [k for k, _ in alerts if k.startswith(("pm:", "pmnew:", "new:", "moment:")) and k not in done and k.split(":")[-1] not in mine]
+    caps = market_caps(sorted({k.split(":")[-1] for k in keys})) if keys else {}
+    out = set()
+    for k in keys:
+        t = k.split(":")[-1]
+        c = caps.get(t)
+        if (c is None and k.startswith("pmnew:")) or (c is not None and c < MCAP_MIN):
+            out.add(t)
+    if out:
+        print("Alerty: bez wiadomości, spółka za mała albo o nieznanej wartości: " + ", ".join(f"{t} ({caps[t] / 1e6:.0f} mln $)" if caps.get(t) else t for t in sorted(out)))
+    return out, caps
 
 
 def run_alerts(kind, payload):
@@ -3599,7 +3655,14 @@ def run_alerts(kind, payload):
         except Exception as e:
             print(f"  ! dopisanie dawnych sygnałów pominięte: {e.__class__.__name__}: {e}")
     lines, more, keys = [], 0, []
-    for key, text in build_alerts(kind, payload, PREV.get("latest"), min_score, pm_gap, watch_tickers(), opens):
+    ready = build_alerts(kind, payload, PREV.get("latest"), min_score, pm_gap, watch_tickers(), opens)
+    small, caps = too_small(ready, sent | set(seen), watch_tickers() | set(opens))
+    for key, text in ready:
+        if key.split(":")[-1] in small and not key.startswith(("stop:", "tgt:", "buzz:")):
+            continue
+        c = caps.get(key.split(":")[-1])
+        if c and key.startswith("pm"):
+            text += f"\n   Wartość spółki: {c / 1e9:.1f} mld $" if c >= 1e9 else f"\n   Wartość spółki: {c / 1e6:.0f} mln $"
         slow = key.startswith(("moment:", "buzz:"))
         if key in sent or key in seen or key.replace("moment:ok:", "moment:best:") in seen:      # po „najlepszym” nie piszemy już „dobry”
             continue

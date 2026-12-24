@@ -97,11 +97,63 @@ def test_alert_stop_i_cel(sc):
 
 
 def test_alert_poza_sesja(sc):
-    r = {"ticker": "AAA", "gap": 0.05, "pm_price": 21, "prev_close": 20, "pm_dollar": 2e5, "pm_vol_ratio": 0.06}
+    r = {"ticker": "AAA", "gap": 0.05, "pm_price": 21, "prev_close": 20, "pm_dollar": 2e5, "pm_vol_ratio": 0.06, "cond": {"ok": ["a"], "no": ["b"], "send": True}}
     assert alerts(sc, "ext", [r], session="pre") == []
     assert alerts(sc, "ext", [r], watch=["AAA"], session="pre") == ["pm:pre:AAA"]
     assert alerts(sc, "ext", [dict(r, gap=0.09)], session="after") == ["pmnew:after:AAA"]
     assert alerts(sc, "ext", [dict(r, pm_dollar=9e4)], watch=["AAA"], session="pre") == []
+    weak = {"cond": {"ok": ["a"], "no": ["b"], "send": False}}
+    for x in (dict(r, gap=0.09), dict(r, base_score=90)):                                       # sam ruch ceny to za mało, chyba że to Twoja ★
+        assert len(alerts(sc, "ext", [x], session="after")) == 1 and alerts(sc, "ext", [dict(x, **weak)], session="after") == []
+        assert alerts(sc, "ext", [{k: v for k, v in x.items() if k != "cond"}], session="after") == []
+        assert alerts(sc, "ext", [dict(x, **weak)], watch=["AAA"], session="after") == ["pm:after:AAA"]
+
+
+def test_poza_sesja_warunki(sc):
+    good = {"score": 75, "flags": [], "moment": "ok", "mf": 1, "rs_rank": 58, "price": 40.8, "sma50_dist": 0.09, "turtle": {"hi20": 42.4}}
+    ok, no, send = sc.ext_check(good, 38)                                    # jak MP 23.12: Mój filtr i cena nad średnią z 50 dni
+    assert send and len(ok) == 5 and no == ["silniejsza niż 70% rynku", "wybicie szczytu z 20 dni"]
+    assert not sc.ext_check(good, 37)[2] and sc.ext_check(good, 43)[0][-1] == "wybicie szczytu z 20 dni"
+    ehgo = {"score": 49.8, "flags": ["rozciągnięta", "ryzyko pump"], "moment": "late", "mf": 0, "rs_rank": 99, "price": 3.44, "sma50_dist": 0.71, "turtle": {"hi20": 4.47}}
+    ok, no, send = sc.ext_check(ehgo, 3.76)
+    assert not send and len(ok) == 2 and len(no) == 5
+    assert all(not sc.ext_check(dict(good, **x), 43)[2] for x in ({"score": 49}, {"flags": ["ryzyko pump"]}, {"moment": "late"}))
+    ok, no, send = sc.ext_check({}, 10)                                      # spółka spoza listy skanera
+    assert (ok, len(no), send) == ([], 7, False)
+
+
+def test_telegram_tylko_spolki_od_100_mln(sc, db, clock, monkeypatch):
+    clock.set(2026, 12, 24, 14, 52)
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")
+    db.put("private/tg_chat", "77")
+    sent, asked, caps = [], [], {"AAA": 4e6, "BBB": 2.5e9, "DDD": 3e6, "EEE": 5e7}
+    monkeypatch.setattr(sc, "tg_send", lambda text, silent=False: sent.append(text) or True)
+    monkeypatch.setattr(sc, "yahoo_quotes", lambda t: asked.append(t) or [{"symbol": x, "marketCap": caps.get(x)} for x in t])
+    sc.USER_STATE.update(watch=["DDD"])
+    sc.PREV.update(latest={"results": []}, loaded=True)
+    row = lambda t: {"ticker": t, "gap": 0.1, "pm_price": 22, "prev_close": 20, "pm_dollar": 2e5, "pm_vol_ratio": 0.1, "base_score": 60, "cond": {"ok": ["a", "b"], "no": ["c"], "send": True}}
+    res = {"results": [row(t) for t in ("AAA", "BBB", "CCC", "DDD")], "session": "after", "session_pl": "po sesji"}
+    sc.run_alerts("ext", res)
+    assert "BBB" in sent[0] and "DDD" in sent[0] and "AAA" not in sent[0] and "CCC" not in sent[0]     # AAA za mała, CCC nieznana, DDD to ★
+    assert "Spełnia 2 z 3 warunków, brakuje: c" in sent[0] and "Wartość spółki: 2.5 mld $" in sent[0]
+    assert {e["t"] for e in db.get("swing/signals").values()} == {"BBB"}
+    sc.run_alerts("ext", res)
+    assert len(sent) == 1 and asked == [["AAA", "BBB", "CCC"]]                                         # wartość sprawdzana raz
+    sc.run_alerts("full", {"results": [dict(REC, ticker="EEE")]})
+    assert len(sent) == 1
+    monkeypatch.setattr(sc, "yahoo_quotes", lambda t: 1 / 0)
+    assert sc.too_small([("pmnew:after:ZZZ", ""), ("new:ZZY", "")], set(), set())[0] == {"ZZZ"} and "ZZZ" not in sc.CAPS
+
+
+def test_usuniety_sygnal_znika_wszedzie(sc, db):
+    e = {"k": "pm", "d": "2026-12-24", "ts": 1798141939.0, "p": 3.76, "n": 0.5}
+    db.put("swing/signals", {"2026-12-24_EHGO_pm": dict(e, t="EHGO"), "2026-12-24_AAA_pm": dict(e, t="AAA")})
+    sc.SIGS["rows"] = None
+    assert set(sc.signals()) == {"2026-12-24_AAA_pm"} == set(db.get("swing/signals"))
+    db.put("swing/sectors", {"AAA": "Energy"})
+    db.put("swing/sim2", {"a": {"pos": [{"id": "2026-12-24_EHGO_pm", "t": "EHGO", "u": [["2026-12-24", 3.76]]}]}})
+    sc.sim2_update({"AAA": path_df([3.7] * 5, start="2026-12-18")})
+    assert [p["t"] for p in db.get("swing/sim2")["a"]["pos"]] == ["AAA"]
 
 
 def test_alert_wysylany_raz_dziennie(sc, db, clock, monkeypatch):
