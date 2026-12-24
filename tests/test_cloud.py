@@ -922,7 +922,7 @@ def test_typy_w_hossie(sc, db, market):
     top = db.get("swing/top")
     assert top["d"] == "2026-12-23" and top["mkt"]["up"] == 1 and top["univ"] == 48
     assert out["dip"] and all(x["t"].startswith("DIP") and x["rsi2"] < 10 and x["s200"] > 0 for x in out["dip"])
-    assert 1 <= len(out["mom"]) <= sc.SYS_TOP and {x["t"][:3] for x in out["mom"]} <= {"MOM", "DIP"} and not out["bl"] and not out["bs"]          # Bessa śpi
+    assert 1 <= len(out["mom"]) <= sc.SYS_TOP and {x["t"][:3] for x in out["mom"]} <= {"MOM", "DIP"} and all(x["r90"] > 0 for x in out["mom"]) and not out["bl"] and not out["bs"]          # Bessa śpi
     e = top["log"][f"dip_2026-12-23_{out['dip'][0]['t']}"]
     assert e["i"] == 0 and "end" not in e and out["dip"][0]["sec"] == "Technology" and out["dip"][0]["earn"] == "2026-12-28"
     assert sc.sys_live() == {x["t"] for k in out for x in out[k]}

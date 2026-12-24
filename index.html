@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v22</title>
+<title>Swing Scanner v22.1</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -226,7 +226,7 @@
 <body>
 <header>
   <div>
-    <h1>Swing Scanner<small>v22</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v22.1</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -1770,7 +1770,7 @@ function renderPD(){
 
 // ===================== Top typy i Bessa: ranking całego rynku według sprawdzonych zasad (sys_pick w skanerze) =====================
 let TOPD = null, topBusy = false, topAt = 0;
-const TV = {top: 'dip', bear: 'bl'};
+const TV = {top: null, bear: null};          // wybrany system; bez wyboru otwiera się ten, który ma dziś typy
 let sysRulesOpen = true; try{ sysRulesOpen = localStorage.getItem('swing_rules') !== '0'; }catch(e){}
 // c: kryteria (takie same progi jak w sys_pick), how: jak to grać, st: wynik sprawdzianu [ile pozycji, średnio, S&P w tym czasie, na plusie, co dziesiąta najgorsza, średnio ze stopem 2N], y: średnio na pozycję w kolejnych latach
 const SYSI = {
@@ -1781,7 +1781,7 @@ const SYSI = {
   mom: {w: 'top', n: '2. Równy trend', ic: '🚀', side: 1, h: 40, sub: 'Kolejność: tempo wzrostu z 90 dni razy to, jak równo spółka rosła. Dotknij, żeby zobaczyć wykres.',
     c: ['<b>S&amp;P 500 jest nad średnią z 200 dni.</b> W bessie ten system stoi.', 'Najszybszy i najrówniejszy wzrost w ostatnie <b>90 dni</b>. Od tego zależy miejsce na liście.', 'Kurs jest <b>nad średnią ze 100 dni</b>.', 'Żadnego jednodniowego skoku ani spadku o <b>ponad 15%</b> w 90 dni.', 'Średni obrót <b>ponad 100 mln $ dziennie</b> i cena powyżej 5 $.', 'Nie jest „za późno”: bez skoku o ponad 25% w 5 dni.', 'Na liście najwyżej 10 spółek.'],
     how: 'kupno na otwarciu następnej sesji i trzymanie 40 sesji, czyli ok. 2 miesiące. Stop 2N pilnuje straty, ale w tym systemie często wyrzuca za wcześnie.', src: 'zasady Andreasa Clenowa z książki „Stocks on the Move”, z moim dodatkiem: duży obrót i odrzucanie spółek za późno.',
-    st: [868, 0.0481, 0.019, 0.57, -0.199, 0.025], per: "3321 spółek z USA, 12.2019–12.2026", y: [[2019, 0.0409], [2020, 0.1188], [2021, 0.0181], [2022, -0.0281], [2023, 0.0247], [2024, 0.0648], [2025, 0.1238], [2026, -0.0264]], note: "Największe zyski, ale i największe wahania. Stop 2N zamykał 65% pozycji przed czasem i zmniejszał średni wynik o połowę. W 2022 i 2026 roku system tracił.", cells: x => [['w rok', spct(x.mom, 0)], ['siła trendu', num(x.clen, 1)]]},
+    st: [868, 0.0481, 0.019, 0.57, -0.199, 0.025], per: "3321 spółek z USA, 12.2019–12.2026", y: [[2019, 0.0409], [2020, 0.1188], [2021, 0.0181], [2022, -0.0281], [2023, 0.0247], [2024, 0.0648], [2025, 0.1238], [2026, -0.0264]], note: "Największe zyski, ale i największe wahania. Stop 2N zamykał 65% pozycji przed czasem i zmniejszał średni wynik o połowę. W 2022 i 2026 roku system tracił.", cells: x => [x.r90 != null ? ['w 90 dni', spct(x.r90, 0)] : ['w rok', spct(x.mom, 0)], ['siła trendu', num(x.clen, 1)]]},
   bl: {w: 'bear', n: '1. Odbicie lidera', ic: '🟢', side: 1, h: 10, sub: 'Kupno silnych spółek w dniu paniki. Dotknij, żeby zobaczyć wykres.', wait: 'Jest bessa, ale dziś nie ma paniki na rynku. System czeka na dzień, gdy RSI z 2 dni dla S&amp;P 500 spadnie poniżej 10.',
     c: ['<b>S&amp;P 500 jest pod średnią z 200 dni</b>, czyli trwa bessa.', 'Na rynku panika: <b>RSI z 2 dni dla S&amp;P 500 poniżej 10</b>.', 'Spółka mimo bessy jest <b>nad swoją średnią z 200 dni</b>, a w rok rosła mocniej niż 80% rynku.', 'Jej też dostało się przy okazji: <b>RSI z 2 dni poniżej 10</b>.', 'Obrót większy niż u połowy rynku.', 'Na liście najwyżej 10 spółek.'],
     how: 'kupno na otwarciu następnej sesji, wyjście po 10 sesjach.', src: 'najsilniejsze odbicia zdarzają się w bessie, zaraz po dniach paniki. Kupujemy wtedy tylko spółki, które bessy prawie nie czują.',
@@ -1817,7 +1817,7 @@ function sysOpen(t, k){
   const I = SYSI[k], x = TOPD.sys[k].find(z => z.t === t), e = TOPD.log.find(z => z.t === t && z.s === k), p = x ? x.p : e.p, n = x ? x.n : e.n, st = e && e.st ? e.st : p - sysSide(k) * 2 * n, nm = (x && x.name) || (e && e.name) || '';
   const L = (h, l) => `<a class="btn" target="_blank" rel="noopener" href="${h}">${l}</a>`; selected = null;
   $('#detail').innerHTML = `<button class="x" data-close="detail">×</button><h2 style="margin:0">${esc(t)} <span class="mut" style="font-weight:400;font-size:15px">${esc(nm)}</span></h2><div style="margin:8px 0"><span class="flag ${I.side < 0 ? 'red' : 'green'}">${I.ic} ${I.n}</span>${x ? sysWarn(x) : ''}</div>${chartBox(t, null, [[e && e.e ? 'wejście' : 'cena typu', e && e.e ? e.e : p], ['stop', st]])}
-    <div class="kv"><div><span>Cena z typu:</span> ${pdP(p)}</div><div><span>Stop 2N:</span> ${pdP(st)} (${spct(st / (e && e.e ? e.e : p) - 1)})</div>${x ? `<div><span>Wzrost w rok (bez ost. miesiąca):</span> ${spct(x.mom, 0)}</div><div><span>Nad średnią z 200 dni:</span> ${spct(x.s200, 0)}</div><div><span>RSI z 2 dni:</span> ${num(x.rsi2, 0)}</div><div><span>Do szczytu z roku:</span> ${spct(x.h252 - 1, 0)}</div><div><span>Dzienne wahania:</span> ${pct(x.atrp)}</div><div><span>Średni obrót dziennie:</span> ${money(x.dv)} $</div>${x.mc ? `<div><span>Wartość spółki:</span> ${money(x.mc)} $</div>` : ''}` : ''}</div>
+    <div class="kv"><div><span>Cena z typu:</span> ${pdP(p)}</div><div><span>Stop 2N:</span> ${pdP(st)} (${spct(st / (e && e.e ? e.e : p) - 1)})</div>${x ? `<div><span>Wzrost w rok (bez ost. miesiąca):</span> ${spct(x.mom, 0)}</div>${x.r90 != null ? `<div><span>Wzrost w 90 dni:</span> ${spct(x.r90, 0)}</div>` : ''}<div><span>Nad średnią z 200 dni:</span> ${spct(x.s200, 0)}</div><div><span>RSI z 2 dni:</span> ${num(x.rsi2, 0)}</div><div><span>Do szczytu z roku:</span> ${spct(x.h252 - 1, 0)}</div><div><span>Dzienne wahania:</span> ${pct(x.atrp)}</div><div><span>Średni obrót dziennie:</span> ${money(x.dv)} $</div>${x.mc ? `<div><span>Wartość spółki:</span> ${money(x.mc)} $</div>` : ''}` : ''}</div>
     <div class="note">Tej spółki nie ma na głównej liście Skanera, bo tamta lista wybiera według wolumenu i szumu, a ten system patrzy na cały rynek.</div><div class="dbtns">${L('https://finance.yahoo.com/quote/' + t + '/news', 'Newsy')} ${L('https://www.tradingview.com/chart/?symbol=' + t, 'TradingView')} <button type="button" data-star="${esc(t)}">${isW(t) ? '★ Obserwujesz' : '☆ Obserwuj'}</button></div>`;
   $('#detail').classList.add('open'); $('#detail').scrollTop = 0;
 }
@@ -1826,7 +1826,7 @@ function renderSys(w){
   const intro = bear ? `<div class="intro" style="padding-left:0"><b>Bessa</b> = dwa systemy na czas, gdy rynek leci w dół. Włączają się same, dopiero gdy S&amp;P 500 spadnie pod swoją średnią z 200 dni. Prosta prawda z danych: na spadkach zarabia się dużo trudniej niż w hossie, a najczęściej wygrywa ten, kto mniej straci.</div>`
     : `<div class="intro" style="padding-left:0"><b>Top typy</b> = mój wybór. Codziennie po zamknięciu giełdy skaner sprawdza cały rynek${TOPD && TOPD.univ ? ` (${TOPD.univ} spółek z dużym obrotem)` : ''} i wybiera najlepsze według dwóch systemów, które wygrały z ok. 60 sprawdzonymi, także z zasadami znanych traderów. To podpowiedź, a nie pewniak: przewaga jest mała i widać ją dopiero po wielu pozycjach.</div>`;
   if(!TOPD){ area.innerHTML = intro + '<div class="empty" style="padding:24px">Ładuję…</div>'; return; }
-  const M = TOPD.mkt, k = TV[w], I = SYSI[k], L = TOPD.sys[k], log = s => TOPD.log.filter(e => e.s === s), mine = log(k), open = mine.filter(e => !e.end).sort((a, b) => (sysNow(b).r ?? -9) - (sysNow(a).r ?? -9)), done = mine.filter(e => e.end && e.r != null).sort((a, b) => a.ld < b.ld ? 1 : -1), dist = M.m200 ? M.p / M.m200 - 1 : null;
+  const M = TOPD.mkt, k = TV[w] || keys.find(s => TOPD.sys[s].length) || keys[0], I = SYSI[k], L = TOPD.sys[k], log = s => TOPD.log.filter(e => e.s === s), mine = log(k), open = mine.filter(e => !e.end).sort((a, b) => (sysNow(b).r ?? -9) - (sysNow(a).r ?? -9)), done = mine.filter(e => e.end && e.r != null).sort((a, b) => a.ld < b.ld ? 1 : -1), dist = M.m200 ? M.p / M.m200 - 1 : null;
   const baro = bear && M.p ? `<div class="box"><h3>${M.up ? '☀️ Teraz nie ma bessy' : '🐻 Teraz jest bessa'}</h3><div style="margin:6px 0">S&amp;P 500 (fundusz SPY) kosztuje <b>${num(M.p)} $</b>, a jego średnia z 200 dni to <b>${num(M.m200)} $</b>. ${M.up ? `Musiałby spaść o <b>${pct(1 - M.m200 / M.p)}</b>, żeby włączyć te systemy.` : `Jest pod nią od <b>${M.days}</b> sesji.`}</div><div class="kv"><div><span>Od szczytu z roku:</span> ${spctC(M.hi)}</div><div><span>Średnia z 50 dni:</span> ${M.p > M.m50 ? '<span class="pos">rynek nad nią</span>' : '<span class="neg">rynek pod nią</span>'}</div>${M.br != null ? `<div><span>Spółki nad średnią z 50 dni:</span> ${pct(M.br, 0)}</div>` : ''}<div><span>Nastrój (RSI z 2 dni):</span> ${num(M.rsi2, 0)} ${M.rsi2 < 10 ? '<span class="neg">panika</span>' : M.rsi2 > 90 ? '<span class="pos">euforia</span>' : ''}</div></div></div>` : '';
   const seg = `<div class="syss">${keys.map(s => { const d = log(s).filter(e => e.end && e.r != null), a = sysAvg(d, e => e.r); return `<button type="button" data-sys="${s}" class="${s === k ? 'pri' : ''}" aria-pressed="${s === k}"><b>${SYSI[s].ic} ${SYSI[s].n}</b><span>dziś: ${TOPD.sys[s].length} · trwa: ${log(s).filter(e => !e.end).length} · ${d.length ? `zakończone ${d.length}, średnio ${spct(a)}` : 'jeszcze nic nie zakończone'}</span></button>`; }).join('')}</div>`;
   const S = I.st, rules = `<details class="box" ${sysRulesOpen ? 'open' : ''} id="sysRules"><summary><b>Według czego wybieram i jak wypadł sprawdzian</b></summary><ul class="sig">${I.c.map(x => `<li>✔ ${x}</li>`).join('')}</ul><div style="margin:8px 0"><b>Jak to grać:</b> ${I.how}</div><div style="margin:8px 0"><b>Skąd pomysł:</b> ${I.src}</div>

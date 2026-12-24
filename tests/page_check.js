@@ -313,10 +313,10 @@ srv.listen(0, '127.0.0.1', async () => {
       r.rules = $('#sysRules li').parentNode.children.length >= 5 && $('#sysRules').textContent.includes('Sprawdzian na'); r.two = A.querySelectorAll('[data-sys]').length; r.cards = [...A.querySelectorAll('.simc')].map(x => x.querySelector('.pc').textContent); r.warn = A.querySelector('.simc').textContent.includes('wyniki za 3 d'); r.xss = !A.querySelector('.nm3 b');
       r.live = A.querySelector('[data-s=sysO] tbody tr').cells[1].textContent; r.done = $('#sysDone .kv').textContent.replace(/\s+/g, ' ').trim();
       A.querySelector('.simc[data-top=ZZZ]').click(); r.det = $('#detail').classList.contains('open') && !!$('#detail [data-chart=ZZZ]') && $('#detail').textContent.includes('92.00 $'); closeDetail(); A.querySelector('.simc[data-top=AAA]').click(); r.known = selected === 'AAA'; closeDetail();
-      A.querySelector('[data-sys=mom]').click(); r.sw = [...A.querySelectorAll('.simc')].map(x => x.dataset.top).join(); TV.top = 'dip';
+      A.querySelector('[data-sys=mom]').click(); r.sw = [...A.querySelectorAll('.simc')].map(x => x.dataset.top).join(); TV.top = null; TOPD.sys.dip = []; renderSys('top'); r.sw += '|' + A.querySelector('.simc').dataset.top;
       setTab('bear'); r.sleep = B.textContent.includes('Teraz nie ma bessy') && B.textContent.includes('10.0%') && B.textContent.includes('Pusto, bo teraz nie ma bessy');
       TOPD.mkt = {...TOPD.mkt, up: 0, p: 500, days: 12, rsi2: 95}; TOPD.sys.bs = [P('SHO')]; renderSys('bear'); B.querySelector('[data-sys=bs]').click(); r.bear = B.textContent.includes('Teraz jest bessa') && B.querySelector('.simc').textContent.includes('108.00 $'); r.short = sysNow({t: 'ZZZ', s: 'bs', d: day(4), e: 100, i: 2, ld: day(2)}).r.toFixed(2);
-      TV.bear = 'bl'; [TOPD, LQ] = was; return r; });
+      TV.bear = null; [TOPD, LQ] = was; return r; });
     // cena po godzinach przy spółce i podzakładki w „Poza sesją”
     out.ah = await page.evaluate(() => { const r = {}, now = Date.now() / 1000, keep = [XQ, lqMax, SG, PD, PM, PMV, ST.watch, ST.trades], px = $('#pmArea'), row = t => [...px.querySelectorAll('.mcard,tr.rw')].find(x => x.dataset.pm === t && x.offsetWidth);
       lqMax = now - 7200; XQ = {mt: pmTs, ts: now, q: {AAA: {p: 110, r: 100, t: now - 60, a: .1}, SGX: {p: 2.97, r: 3, t: now - 60, a: -.01}, OLD: {p: 5, r: 4, t: now - 9000, a: .25}}};

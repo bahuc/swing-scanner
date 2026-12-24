@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v22"
+VERSION = "v22.1"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -3429,7 +3429,7 @@ def sys_table(df):
         "s100": c / c.rolling(100).mean() - 1, "s200": c / c.rolling(200).mean() - 1, "rsi2": rsi2_of(c),
         "late": (r5 > 0.25) | ((c - c.shift(5)) / atr > 3) | ((c - h.rolling(20).max().shift(1)) / atr > 1),
         "mom": c.shift(21) / c.shift(min(252, len(c) - 1)) - 1,    # rok bez ostatniego miesiąca
-        "clen": (np.exp(slope * 252) - 1).clip(-1, 20) * cr ** 2, "gap90": r.abs().rolling(90).max(),
+        "clen": (np.exp(slope * 252) - 1).clip(-1, 20) * cr ** 2, "r90": c / c.shift(90) - 1, "gap90": r.abs().rolling(90).max(),
         "h252": c / h.rolling(252, min_periods=200).max()})
 
 
@@ -3543,7 +3543,7 @@ def sys_update(prices, spy_df, recs):
         for i, x in enumerate(q.itertuples(), 1):
             b, y, er = base.get(x.t) or {}, quotes.get(x.t) or {}, (earn.get(x.t) or {}).get("d")
             name = sv(b.get("name") or y.get("longName") or y.get("shortName"))[:40]
-            out[key].append({"t": x.t, "name": name, "sec": sec.get(x.t) if sec.get(x.t) != "-" else None, "p": r2(x.c, 4), "n": r2(x.n, 4), "mom": r2(x.mom, 4), "rsi2": r2(x.rsi2, 1), "s200": r2(x.s200, 4),
+            out[key].append({"t": x.t, "name": name, "sec": sec.get(x.t) if sec.get(x.t) != "-" else None, "p": r2(x.c, 4), "n": r2(x.n, 4), "mom": r2(x.mom, 4), "r90": r2(x.r90, 4), "rsi2": r2(x.rsi2, 1), "s200": r2(x.s200, 4),
                              "h252": r2(x.h252, 4), "clen": r2(x.clen, 2), "atrp": r2(x.atrp, 4), "dv": r2(x.dv, 0), "mc": y.get("marketCap"), "earn": er if er and er != "-" else None, "sc": b.get("score")})
             if (key, x.t) not in active:
                 log[f"{key}_{d}_{x.t}"] = {"s": key, "t": x.t, "name": name, "d": d, "p": r2(x.c, 4), "n": r2(x.n, 4), "k": i}
