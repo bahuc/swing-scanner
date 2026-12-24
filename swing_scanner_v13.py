@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v18.3"
+VERSION = "v18.4"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -2911,8 +2911,7 @@ def tg_connect():
         SOURCE_STATUS.setdefault("telegram", "czeka na Start w rozmowie z botem")
         return False
     print("Telegram: połączono z rozmową.")
-    return tg_send("✅ Swing Scanner połączony. Będę pisać, gdy pojawi się dobry czas na wejście (ze stop lossem), "
-                   "gdy o małej spółce zrobi się głośno na Reddicie albo gdy Twoja pozycja dojdzie do stopu.")
+    return tg_send("✅ Swing Scanner połączony. Będę wysyłać tylko sygnały kupna: dobry albo najlepszy czas na wejście, zawsze ze stop lossem.")
 
 
 def telegram_test():
@@ -2933,6 +2932,8 @@ def _pct(x, d=1):
 
 
 ALERT_OK_SCORE, ALERT_REPEAT_DAYS, ALERT_TOP = 50, 5, 5
+TG_KINDS = ("moment:",)                # na Telegram idą tylko sygnały kupna („dobry czas”, „najlepszy czas”).
+#                                        Wyłączone: "buzz:" Reddit, "new:" wysoki wynik, "pm" ruch poza sesją, "w"/"lmove:" ruchy ★, "stop:"/"tgt:" pozycje
 CAPITAL, RISK_1N = 1000, 1.0           # domyślny kapitał w $ i % kapitału na ruch o 1N (stop 2N = 2%)
 SITE = "https://bahuc.github.io/swing-scanner/"
 
@@ -3134,6 +3135,8 @@ def run_alerts(kind, payload):
             print(f"  ! dopisanie dawnych sygnałów pominięte: {e.__class__.__name__}: {e}")
     lines, more, keys = [], 0, []
     for key, text in build_alerts(kind, payload, PREV.get("latest"), min_score, pm_gap, watch_tickers(), opens):
+        if not key.startswith(TG_KINDS):
+            continue
         slow = key.startswith(("moment:", "buzz:"))
         if key in sent or key in seen or key.replace("moment:ok:", "moment:best:") in seen:      # po „najlepszym” nie piszemy już „dobry”
             continue

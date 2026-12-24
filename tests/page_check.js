@@ -190,7 +190,7 @@ srv.listen(0, '127.0.0.1', async () => {
       const e = SG.find(x => x.id === tr()[0].dataset.sg), was = LQ, q = p => { LQ = {[e.t]: {p, chg: 0, ts: Date.now() / 1000, prev: p}}; renderSG(); return A.querySelector(`tr[data-sg="${e.id}"]`); };
       delete e.end; delete e.hit; e.ts = Date.now() / 1000 - 60; r.live = q(e.p * 1.1).cells[1].textContent; r.stop = q(e.stop - .01).cells[4].textContent; LQ = was; renderSG();
       A.querySelector(`tr[data-sg="${e.id}"]`).click(); r.det = $('#sgDet').textContent.includes('Cena sygnału'); await new Promise(f => setTimeout(f, 500)); r.chart = !!$('#sgDet .chart svg') && $('#sgDet svg').textContent.includes('sygnał');
-      $('#sgKind').value = 'buzz'; $('#sgKind').onchange({target: $('#sgKind')}); r.filter = tr().length > 0 && tr().length < SG.length; $('#sgKind').value = ''; $('#sgKind').onchange({target: $('#sgKind')}); return r;
+      const old = SG[0], k0 = old.k; old.k = 'buzz'; $('#sgKind').value = 'buzz'; $('#sgKind').onchange({target: $('#sgKind')}); r.filter = tr().length === 1 && SG.length > 1; old.k = k0; $('#sgKind').value = ''; $('#sgKind').onchange({target: $('#sgKind')}); return r;
     });
     await page.evaluate(() => $('#sgDet').scrollIntoView());
     await page.screenshot({path: path.join(shots, 'sg_det.png')});

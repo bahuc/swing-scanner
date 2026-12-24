@@ -102,7 +102,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert {"dip", "ok"} <= {g["key"] for g in bt["track"]["groups"] if g["n"]}
     assert [r["ticker"] for r in scanned.get("swing/buzz/rows")] == ["AAA", "AAB", "ACC"] and scanned.get("swing/buzz/stats")
     sg, ch = scanned.get("swing/signals"), scanned.get("swing/chart")
-    assert {e["k"] for e in sg.values()} >= {"ok", "buzz"} and any(e.get("day") for e in sg.values())
+    assert "ok" in {e["k"] for e in sg.values()} <= {"ok", "best"} and any(e.get("day") for e in sg.values())
     assert set(recs) <= set(ch) and {e["t"] for e in sg.values()} <= set(ch) and len(ch["AAA"]["t"]) > 200
     assert set(recs) <= set(scanned.get("swing/chart5")) and len(scanned.get("swing/chart5/AAA/h1/t")) > 20
     assert set(recs) <= set(scanned.get("swing/chart1")) and set(recs) <= set(scanned.get("swing/chartl")) and len(scanned.get("swing/chartl/AAA/w5/t")) > 40

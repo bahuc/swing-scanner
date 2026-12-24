@@ -104,19 +104,23 @@ def test_alert_poza_sesja(sc):
     assert alerts(sc, "ext", [dict(r, pm_dollar=9e4)], watch=["AAA"], session="pre") == []
 
 
-def test_alert_wysylany_raz_dziennie(sc, db, clock, monkeypatch):
+def test_na_telegram_tylko_sygnaly_kupna(sc, db, clock, monkeypatch):
     clock.set(2026, 12, 23, 11, 0)
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")
     db.put("private/tg_chat", "77")
+    db.put("private/alert_state/seeded", True)
     sent = []
     monkeypatch.setattr(sc, "tg_send", lambda text, silent=False: sent.append(text) or True)
     sc.PREV.update(latest={"results": [dict(REC, score=50.0)]}, loaded=True)
-    sc.run_alerts("full", {"results": [REC]})
-    sc.run_alerts("full", {"results": [REC]})
-    assert len(sent) == 1
-    clock.advance(24 * 3600)
-    sc.run_alerts("full", {"results": [REC]})
-    assert len(sent) == 2
+    sc.USER_STATE.update(watch=["AAA"], open_trades=[{"t": "AAA", "st": 100}])
+    ext = {"ticker": "AAA", "gap": 0.09, "pm_price": 21, "prev_close": 20, "pm_dollar": 2e5, "pm_vol_ratio": 0.06}
+    buzz = {"ticker": "NUAI", "m": 6, "prev": 1, "small": 1, "k": "squeeze", "risk": 0, "short": 0.29, "price": 5.11, "n": 0.4}
+    for kind, r in (("full", REC), ("live", dict(REC, live={"p": 9.5, "chg": 0.1})), ("ext", ext), ("buzz", buzz)):
+        assert sc.build_alerts(kind, {"results": [r]}, sc.PREV["latest"], 70, 0.04, {"AAA"}, {"AAA": {"st": 100}})        # jest o czym pisać…
+        sc.run_alerts(kind, {"results": [r]})
+    assert sent == [] and not db.get("swing/signals")                                                                     # …ale to nie są sygnały kupna
+    sc.run_alerts("live", {"results": [dict(GOOD, ticker="BBB")]})
+    assert len(sent) == 1 and "BBB: dobry czas" in sent[0] and list(db.get("swing/signals")) == ["2026-12-23_BBB_ok"]
 
 
 @pytest.mark.parametrize("hour_et, quiet", [(16, False), (17, True), (1, True), (2, False)])
