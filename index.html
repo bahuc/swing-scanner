@@ -334,7 +334,7 @@ function normBT(b){
 if(DATA) normalize(DATA);
 
 const $ = s => document.querySelector(s);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const esc = s => String(s ?? '').replace(/&amp;/g, '&').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pct = (x, d=1) => x == null ? '–' : (x*100).toFixed(d) + '%';
 const spct = (x, d=1) => x == null ? '–' : (x>=0?'+':'') + (x*100).toFixed(d) + '%';
 const num = (x, d=2) => x == null ? '–' : Number(x).toFixed(d);
@@ -1239,7 +1239,7 @@ function simRows(){          // jedna pozycja na spółkę: kolejna wiadomość 
   return out.reverse();
 }
 const simF = r => r == null || Math.abs(r) < 5e-4 ? 0 : Math.sign(r);          // poniżej 0,05% = bez zmian
-const usdC = v => { const c = SIMC < 500, z = c ? .005 : .5; return v == null ? '–' : Math.abs(v) < z ? '<b class="mut">0 $</b>' : `<b class="${cls(v)}">${v > 0 ? '+' : '−'}${Math.abs(v).toLocaleString('pl-PL', c ? {minimumFractionDigits: 2, maximumFractionDigits: 2} : {maximumFractionDigits: 0})} $</b>`; };
+const usdC = v => { const c = SIMC < 500, z = c ? .005 : .5; return v == null ? '–' : Math.abs(v) < z ? '<b class="mut">0 $</b>' : `<b class="${cls(v)}">${v > 0 ? '+' : '−'}${Math.abs(v).toLocaleString('en-US', c ? {minimumFractionDigits: 2, maximumFractionDigits: 2} : {maximumFractionDigits: 0})} $</b>`; };
 function simOpen(id){
   const e = (SG || []).find(z => z.id === id); if(!e) return;
   if(DATA && DATA.results.some(r => r.ticker === e.t)) openDetail(e.t);
