@@ -3375,6 +3375,55 @@ def pump_safe(mode):
         print(f"  ! zakładka Pump & dump pominięta: {e.__class__.__name__}: {e}")
 
 
+# ===================== Top typy i Bessa: codzienny ranking całego rynku według sprawdzonych zasad =====================
+# Zasady wybrane w badaniu 24.12.2026 (ok. 60 rankingów, także zasady znanych traderów). sys_table i sys_pick liczą to samo w badaniu i w skanerze.
+SYS_PRICE, SYS_DV, SYS_TOP = 5, 2e7, 10            # cena, średni dzienny obrót w $, ile spółek na liście
+SYS_H = {"dip": 10, "mom": 40, "bl": 10, "bs": 5}  # ile sesji trzymamy pozycję
+
+
+def rsi2_of(c):
+    d = c.diff()
+    return 100 - 100 / (1 + d.clip(lower=0).ewm(alpha=0.5, adjust=False).mean() / (-d.clip(upper=0)).ewm(alpha=0.5, adjust=False).mean())
+
+
+def sys_table(df):
+    """Cechy spółki dzień po dniu (skaner bierze tylko ostatni wiersz). None, gdy notowania są za krótkie."""
+    df = df.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).astype(float)
+    if len(df) < 245:
+        return None
+    o, h, lo, c, v = (df[k] for k in ("Open", "High", "Low", "Close", "Volume"))
+    pc = c.shift(1)
+    tr = pd.concat([h - lo, (h - pc).abs(), (lo - pc).abs()], axis=1).max(axis=1)
+    atr, r = tr.ewm(alpha=1 / 14, adjust=False).mean(), c / pc - 1
+    y, x = np.log(c), pd.Series(np.arange(len(c), dtype=float), index=c.index)
+    cr = y.rolling(90).corr(x)                                      # wzrost z 90 dni przeliczony na rok × R² (jak równo rosła)
+    slope = cr * y.rolling(90).std() / x.rolling(90).std()
+    r5 = c / c.shift(5) - 1
+    return pd.DataFrame({
+        "c": c, "o": o, "n": tr.ewm(alpha=1 / 20, adjust=False).mean(), "atrp": atr / c, "dv": (c * v).rolling(20).mean(),
+        "s100": c / c.rolling(100).mean() - 1, "s200": c / c.rolling(200).mean() - 1, "rsi2": rsi2_of(c),
+        "late": (r5 > 0.25) | ((c - c.shift(5)) / atr > 3) | ((c - h.rolling(20).max().shift(1)) / atr > 1),
+        "mom": c.shift(21) / c.shift(min(252, len(c) - 1)) - 1,    # rok bez ostatniego miesiąca
+        "clen": (np.exp(slope * 252) - 1).clip(-1, 20) * cr ** 2, "gap90": r.abs().rolling(90).max(),
+        "h252": c / h.rolling(252, min_periods=200).max()})
+
+
+def sys_pick(D, spy):
+    """D: wiersze sys_table wielu spółek z kolumnami t (ticker) i d (dzień). spy: zamknięcia S&P 500. Zwraca {system: wiersze od najlepszego}."""
+    D = D[(D.c > SYS_PRICE) & (D.dv > SYS_DV) & D.s200.notna() & D.mom.notna() & D.atrp.between(0.005, 0.15)].copy()
+    G = D.groupby("d")
+    D["mr"], D["liq"] = G.mom.rank(pct=True), G.dv.rank(pct=True)
+    D["ra"] = (D.mom / D.atrp).groupby(D.d).rank(pct=True)
+    up, sr = D.d.map(spy > spy.rolling(200).mean()).fillna(True).astype(bool), D.d.map(rsi2_of(spy))
+    late, big = D.late.astype(bool), D.dv > 1e8
+    dip = (D.mr > 0.8) & (D.rsi2 < 10) & (D.s200 > 0) & ~late
+    rules = {"dip": (dip & big, D.ra),
+             "mom": (up & (D.s100 > 0) & (D.gap90 < 0.15) & big & ~late, D.clen),
+             "bl": (~up & (sr < 10) & dip & (D.liq > 0.5), D.ra),
+             "bs": (~up & (sr > 90) & (D.mr < 0.2) & (D.rsi2 > 90) & (D.s200 < 0) & (D.liq > 0.5), -D.ra)}
+    return {k: D[m].assign(k=s[m]).sort_values(["d", "k"], ascending=[True, False]).groupby("d").head(SYS_TOP) for k, (m, s) in rules.items()}
+
+
 def after_scan(mode, recs):
     """Sygnały i wykresy po skanie. To dodatki: awaria nie może zepsuć głównych wyników."""
     prices, full = EXTRA.get("prices") or {}, mode == "full"
