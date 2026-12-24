@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v21</title>
+<title>Swing Scanner v21.1</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -189,6 +189,7 @@
     .desk{display:none!important} .mob-only{display:flex!important}
     .sources{display:none}
     .bar:not(.open) label.flt{display:none}
+    .bar label.pick{width:100%;justify-content:space-between} .bar label.pick select{flex:0 1 64%;min-width:0}
     #liveNote{display:none}
     #btnFlt{padding:6px 12px}
     footer{padding:12px 14px 40px}
@@ -204,7 +205,7 @@
 <body>
 <header>
   <div>
-    <h1>Swing Scanner<small>v21</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v21.1</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -235,6 +236,8 @@
 <section id="tabScan" class="tab">
   <div class="bar" id="scanBar">
     <label>Szukaj <input type="text" id="q" placeholder="ticker / nazwa"></label>
+    <label class="pick">Moment wejścia <select id="fMoment"><option value="">wszystkie</option></select></label>
+    <label class="pick">Flaga spółki <select id="fFlag"><option value="">wszystkie</option></select></label>
     <button id="btnFlt" class="mob-only" type="button">Filtry ▾</button>
     <label class="flt">Min. score <input type="range" id="minScore" min="0" max="90" value="40"><b id="minScoreV" style="color:var(--text);width:24px">40</b></label>
     <label class="flt">Min. wolumen 3d <input type="range" id="minVol" min="1" max="3" step="0.1" value="1"><b id="minVolV" style="color:var(--text);width:52px">dowolny</b></label>
@@ -243,7 +246,6 @@
     <label class="flt"><input type="checkbox" id="onlyMF"> <b>Mój filtr</b> (jak w Finviz)</label>
     <label class="flt"><input type="checkbox" id="onlyRS"> tylko silni (RS ≥ 70)</label>
     <label class="flt"><input type="checkbox" id="onlySocial"> tylko z danymi social</label>
-    <label class="flt">Moment wejścia <select id="fMoment"><option value="">wszystkie</option><option value="good">dobry i najlepszy czas</option><option value="best">tylko najlepszy czas</option><option value="dip">korekta silnej spółki</option><option value="nolate">bez „za późno?”</option></select></label>
     <label class="flt"><input type="checkbox" id="hideEarn"> ukryj spółki z wynikami w 7 dni</label>
     <label class="flt"><input type="checkbox" id="hideFlag"> ukryj „ryzyko pump" i „rozciągnięte"</label>
     <label class="flt"><input type="checkbox" id="onlyWatch"> tylko ★ i moje pozycje</label>
@@ -786,32 +788,45 @@ function whyListed(r){
   return w.length ? w.join(' · ') : 'wolumen i trend na tle rynku';
 }
 // niski score chowamy tylko na liście; zostają ★, otwarte pozycje, wybrany filtr momentu i to, czego szukasz po nazwie
-const lowScore = (r, min, q) => r.score < min && !q && !isMine(r.ticker) && !['dip', 'good', 'best'].includes($('#fMoment').value);
+const lowScore = (r, min, q, fm = $('#fMoment').value, ff = $('#fFlag').value) => r.score < min && !q && !isMine(r.ticker) && !(fm && fm !== 'nolate') && !(ff && ff !== '-');
+// filtr „Moment wejścia” i „Flaga spółki”: zostają tylko spółki z wybraną oceną albo flagą
+const FMO = [['good', 'dobry i najlepszy czas'], ['best', '⭐ najlepszy czas'], ['ok', 'dobry czas'], ['wait', 'czekaj na wybicie'], ['dip', 'korekta silnej spółki'], ['earn', 'uwaga: wyniki'], ['late', 'za późno?'], ['nolate', 'wszystkie bez „za późno?”']];
+const fmHit = (r, v) => { if(!v) return true; const k = moment(r).k; return v === 'good' ? isGood(r) : v === 'late' ? isLate(r) : v === 'nolate' ? !isLate(r) : k === v; };
+const ffHit = (r, v) => !v || (v === '-' ? !r.flags.length : v === 'mf' ? isMF(r) : r.flags.includes(v));
+const ffName = v => v === 'mf' ? 'Mój filtr' : v === '-' ? 'bez żadnej flagi' : v;
+function pickFill(){          // opcje z liczbą spółek przy pozostałych włączonych filtrach
+  const fm = $('#fMoment'), ff = $('#fFlag'), all = DATA.results, n = f => all.filter(f).length;
+  const flags = [...new Set([...all.flatMap(r => r.flags), ...(ff.value && !['mf', '-'].includes(ff.value) ? [ff.value] : [])])].map(f => [f, n(r => passes(r, fm.value, f))]).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+  const fill = (el, L) => { const v = el.value, h = '<option value="">wszystkie</option>' + L.map(([k, l, c]) => `<option value="${esc(k)}">${esc(l)} (${c})</option>`).join(''); if(document.activeElement !== el && el._h !== h){ el._h = h; el.innerHTML = h; el.value = v; } };
+  fill(fm, FMO.map(([k, l]) => [k, l, n(r => passes(r, k, ff.value))]));
+  fill(ff, [...[['mf', 'Mój filtr']].map(([k, l]) => [k, l, n(r => passes(r, fm.value, k))]), ...flags.map(([f, c]) => [f, f, c]), ['-', 'bez żadnej flagi', n(r => passes(r, fm.value, '-'))]]);
+}
+function pick(fm, ff){ pickFill(); $('#fMoment').value = fm; $('#fFlag').value = ff; render(); }
 function setMinScore(v){
   $('#minScore').value = v; $('#minScoreV').textContent = $('#minScore').value;
   try{ localStorage.setItem('swing_min', $('#minScore').value); }catch(e){}
 }
-function filtered(){
-  if(!DATA) return [];
+function passes(r, fm, ff){
   const q = $('#q').value.trim().toLowerCase();
   const minS = +$('#minScore').value, minV = +$('#minVol').value, sec = $('#fSector').value;
   const onlySocial = $('#onlySocial').checked, hideFlag = $('#hideFlag').checked, onlyWatch = $('#onlyWatch').checked, onlyRS = $('#onlyRS').checked, onlyMF = $('#onlyMF').checked;
-  const fm = $('#fMoment').value;
-  let rows = DATA.results.filter(r => {
-    if(q && !(r.ticker.toLowerCase().includes(q) || (r.name||'').toLowerCase().includes(q))) return false;
-    if(lowScore(r, minS, q)) return false;
-    if(minV > 1 && (r.vol_ratio_3d ?? 0) < minV) return false;      // 1.0× = bez filtra
-    if(sec && r.sector_etf !== sec) return false;
-    if(onlyRS && (r.rs_rank ?? 0) < 70) return false;
-    if($('#onlySecUp').checked && !(secChg(r) > 0)) return false;
-    if(onlyMF && !isMF(r)) return false;
-    if(onlySocial && r.scores.social == null) return false;
-    if(hideFlag && (r.flags.includes('ryzyko pump') || r.flags.includes('rozciągnięta'))) return false;
-    if(['dip', 'best'].includes(fm) ? moment(r).k !== fm : fm === 'good' ? !isGood(r) : fm === 'nolate' && isLate(r)) return false;
-    if($('#hideEarn').checked && (earnDays(r) ?? 99) <= 7) return false;
-    if(onlyWatch && !isMine(r.ticker)) return false;
-    return true;
-  });
+  if(q && !(r.ticker.toLowerCase().includes(q) || (r.name||'').toLowerCase().includes(q))) return false;
+  if(lowScore(r, minS, q, fm, ff)) return false;
+  if(minV > 1 && (r.vol_ratio_3d ?? 0) < minV) return false;      // 1.0× = bez filtra
+  if(sec && r.sector_etf !== sec) return false;
+  if(onlyRS && (r.rs_rank ?? 0) < 70) return false;
+  if($('#onlySecUp').checked && !(secChg(r) > 0)) return false;
+  if(onlyMF && !isMF(r)) return false;
+  if(onlySocial && r.scores.social == null) return false;
+  if(hideFlag && (r.flags.includes('ryzyko pump') || r.flags.includes('rozciągnięta'))) return false;
+  if(!fmHit(r, fm) || !ffHit(r, ff)) return false;
+  if($('#hideEarn').checked && (earnDays(r) ?? 99) <= 7) return false;
+  if(onlyWatch && !isMine(r.ticker)) return false;
+  return true;
+}
+function filtered(){
+  if(!DATA) return [];
+  const fm = $('#fMoment').value, ff = $('#fFlag').value, rows = DATA.results.filter(r => passes(r, fm, ff));
   const col = COLS.find(c => c.k === sort.key) || COLS[2];
   rows.sort((a,b) => {
     const x = col.get(a), y = col.get(b);
@@ -842,11 +857,14 @@ function render(){
     ['Widoczne po filtrach', rows.length],
     ['≥3 filary „na plus"', hot],
     ['Silne social (≥0.5)', soc],
-    ['Mój filtr', all.filter(isMF).length],
-    ['Dobry / najlepszy czas', `${all.filter(r => moment(r).k === 'ok').length} / ${all.filter(r => moment(r).k === 'best').length}`],
+    ['⭐ Najlepszy czas', all.filter(r => fmHit(r, 'best')).length, 'best', ''],
+    ['Dobry czas', all.filter(r => fmHit(r, 'ok')).length, 'ok', ''],
+    ['Mój filtr', all.filter(isMF).length, '', 'mf'],
     ['Silni (RS ≥ 80)', all.filter(r => (r.rs_rank ?? 0) >= 80).length],
     ['Z flagą ryzyka', all.filter(r=>r.flags.includes('ryzyko pump')||r.flags.includes('rozciągnięta')).length],
-  ].map(([k,v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+  ].map(([k, v, m, f]) => { const on = (m || f) && $('#fMoment').value === m && $('#fFlag').value === f; return `<div class="card${m || f ? ` clk${on ? ' on' : ''}" role="button" tabindex="0" aria-pressed="${!!on}" data-pm="${m}" data-pf="${f}` : ''}"><div class="k">${k}</div><div class="v">${v}</div></div>`; }).join('');
+  $('#cards').querySelectorAll('[data-pm]').forEach(c => { c.onclick = () => c.classList.contains('on') ? pick('', '') : pick(c.dataset.pm, c.dataset.pf); c.onkeydown = e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); c.click(); } }; });
+  pickFill();
 
   sortBar('#mSort', '#mDir', COLS, sort);
   const head = COLS.map(c => `<th class="${c.l?'l':''}" data-tbl="scan" data-k="${c.k}">${c.t}${sort.key===c.k?`<span class="arr">${sort.dir<0?'▼':'▲'}</span>`:''}<i class="rz" data-rz="${c.k}"></i></th>`).join('');
@@ -900,8 +918,12 @@ function render(){
   }
   const minS = +$('#minScore').value, low = all.filter(r => lowScore(r, minS, $('#q').value.trim())).length;
   if(low || minS === 0) miss += `<div class="note" style="margin:0 0 10px">${low ? `Ukryte ze względu na score poniżej ${minS}: <b>${low}</b>.` : 'Widać spółki z każdym score.'} <button class="sm" type="button" id="lowBtn">${low ? 'Pokaż wszystkie' : 'Ukryj poniżej 40'}</button></div>`;
-  area.innerHTML = miss + `<div class="mcards">${mcards || '<div class="empty">Brak spółek spełniających filtry.</div>'}</div><div class="tablewrap tw-cards"><table><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${COLS.length}" class="empty">Brak spółek spełniających filtry.</td></tr>`}</tbody></table></div>${legend('mom', 'flg', 'kol', 'sl')}`;
+  const pm = $('#fMoment').value, pf = $('#fFlag').value, pn = [pm && (FMO.find(x => x[0] === pm) || [])[1], pf && ffName(pf)].filter(Boolean).map(x => `<b>${esc(x)}</b>`).join(' + ');
+  const none = !pn ? 'Brak spółek spełniających filtry.' : `Teraz żadna spółka nie pasuje do: ${pn}.${pm === 'best' ? ' To normalne: „najlepszy czas” wymaga co najmniej 60 punktów i kompletu zasad Żółwi, więc zdarza się rzadko.' : ''}`;
+  if(pn) miss += `<div class="note" style="margin:0 0 10px">Pokazuję tylko: ${pn} (spółek: <b>${rows.length}</b>). <button class="sm" type="button" id="pickOff">Pokaż wszystkie</button></div>`;
+  area.innerHTML = miss + `<div class="mcards">${mcards || `<div class="empty">${none}</div>`}</div><div class="tablewrap tw-cards"><table><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${COLS.length}" class="empty">${none}</td></tr>`}</tbody></table></div>${legend('mom', 'flg', 'kol', 'sl')}`;
   colPlace();
+  const po = $('#pickOff'); if(po) po.onclick = () => pick('', '');
   const lb = $('#lowBtn'); if(lb) lb.onclick = () => { setMinScore(low ? 0 : 40); render(); };
 }
 
@@ -2266,7 +2288,8 @@ document.addEventListener('change', e => {
 try { const v = localStorage.getItem('swing_min'); if(v != null) setMinScore(v); } catch(e) {}
 try { $('#onlyMF').checked = localStorage.getItem('swing_mf') === '1'; } catch(e) {}
 $('#onlyMF').addEventListener('change', () => { try { localStorage.setItem('swing_mf', $('#onlyMF').checked ? '1' : '0'); } catch(e) {} });
-['q','minScore','minVol','onlySocial','fMoment','hideEarn','hideFlag','onlyWatch','onlyRS','onlyMF','onlySecUp','fSector'].forEach(id => $('#'+id).addEventListener('input', () => {
+['fMoment', 'fFlag'].forEach(id => $('#' + id).addEventListener('change', e => { e.target.blur(); render(); }));
+['q','minScore','minVol','onlySocial','hideEarn','hideFlag','onlyWatch','onlyRS','onlyMF','onlySecUp','fSector'].forEach(id => $('#'+id).addEventListener('input', () => {
   setMinScore($('#minScore').value); $('#minVolV').textContent = +$('#minVol').value > 1 ? (+$('#minVol').value).toFixed(1)+'×' : 'dowolny'; render();
 }));
 ['pmGap','pmMine','pmHideSmall','pmUp'].forEach(id => $('#'+id).addEventListener('input', renderPM));

@@ -301,6 +301,18 @@ srv.listen(0, '127.0.0.1', async () => {
     await page.evaluate(() => { document.querySelector('#tArea tr[data-tt]').click(); });
     await page.screenshot({path: path.join(shots, 'tt_det.png')});
     await page.evaluate(() => closeDetail());
+    // filtr „Moment wejścia” i „Flaga spółki”: widoczne od razu, liczby przy opcjach zgadzają się z listą, zostają tylko pasujące spółki
+    out.pick = await page.evaluate(() => {
+      setTab('scan'); const m = $('#fMoment'), f = $('#fFlag'), n = () => document.querySelectorAll('#tableArea tbody tr[data-t]').length, r = {}, set = (el, v) => { el.value = v; el.dispatchEvent(new Event('change')); };
+      const opts = el => [...el.options].slice(1).map(o => [o.value, +o.textContent.match(/\((\d+)\)$/)[1]]), full = n();
+      const each = el => opts(el).every(([v, c]) => { set(el, v); const ok = n() === c && filtered().every(x => el === m ? fmHit(x, v) : ffHit(x, v)); set(el, ''); return ok; });
+      r.moments = each(m); r.flags = each(f) && opts(f).length > 3;
+      r.kinds = ['ok', 'dip', 'late'].every(k => opts(m).find(x => x[0] === k)[1] === DATA.results.filter(x => k === 'late' ? isLate(x) : moment(x).k === k).length);          // niski score nie chowa wybranych
+      const [fl] = opts(f).filter(x => x[0] !== 'mf' && x[0] !== '-' && x[1] > 0)[0]; set(m, 'ok'); set(f, fl); r.both = filtered().every(x => moment(x).k === 'ok' && x.flags.includes(fl)) && $('#tableArea .note').textContent.includes('dobry czas + ' + fl);
+      $('#pickOff').click(); r.off = n() === full && !m.value && !f.value;
+      const card = v => $(`#cards [data-pm="${v}"]`); card('ok').click(); r.card = m.value === 'ok' && card('ok').classList.contains('on') && n() === +card('ok').querySelector('.v').textContent; card('ok').click(); r.cardOff = n() === full;
+      const sc = DATA.results.map(x => x.score); DATA.results.forEach(x => { x.score = 1; }); set(m, 'best'); r.none = n() === 0 && $('#tableArea .mcards').textContent.includes('zdarza się rzadko'); DATA.results.forEach((x, i) => { x.score = sc[i]; }); set(m, '');
+      r.seen = !m.closest('.flt') && !f.closest('.flt') && n() === full; return r; });
     // moment wejścia: filtr, opis na karcie, „za późno” liczone na żywo
     out.moment = await page.evaluate(() => {
       const d = DATA.results.find(r => r.moment === 'dip'), was = d.live, L = d.spark_close, k = L.length, now = Date.now() / 1000, r = {};
