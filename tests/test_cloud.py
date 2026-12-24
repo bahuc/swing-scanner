@@ -298,7 +298,7 @@ def test_dawne_sygnaly_dopisane_mimo_pierwszego_skanu_glosno(sc, db, clock, monk
     db.put("private/tg_chat", "77")
     seen = {f"moment:ok:{t}": "2026-12-22" for t in ("AAA", "LOW", "STAR")}
     db.put("private/alert_state", {"date": "2026-12-23", "keys": ["new:NEW"], "seen": dict(seen, **{"buzz:NUAI": "2026-12-23"})})
-    db.put("swing/signals", {"2026-12-23_NUAI_buzz": {"t": "NUAI", "k": "buzz", "d": "2026-12-23", "ts": 1.0, "p": 5.61, "a": 1}})
+    db.put("swing/signals", {"2026-12-23_NUAI_buzz": {"t": "NUAI", "k": "buzz", "d": "2026-12-23", "ts": 1.0, "p": 5.61}})
     db.put("swing/latest/results", [dict(GOOD), dict(GOOD, ticker="LOW", score=30.0), dict(GOOD, ticker="STAR"), dict(GOOD, ticker="NEW")])
     sc.USER_STATE["watch"] = ["STAR"]
     buzz = {"results": [{"ticker": "NUAI", "price": 5.7, "n": 0.4, "m": 6}]}
@@ -365,6 +365,19 @@ def test_symulator_trzyma_dluzej_niz_obserwacja(sc, db, clock, monkeypatch):
     sc.signals_update({"AAA": up})
     x = db.get("swing/signals/x")
     assert x["end"] == 1 and x["day"] == 10 and x["sim"]["st"] == "open" and x["sim"]["n"] == 20 and sc.signals_active() == {"AAA"}     # obserwacja skończona, symulator trzyma dalej
+
+
+def test_przyblizone_ceny_zamienione_na_ceny_z_wiadomosci(sc, db):
+    row = lambda t, k, **o: dict({"t": t, "k": k, "d": "2026-12-23", "ts": 9.0, "p": 82.31, "stop": 72.7, "n": 4.8}, **o)
+    db.put("swing/signals", {"2026-12-23_CDNA_ok": row("CDNA", "ok", a=1, s=67.1), "2026-12-23_AMZN_ok": row("AMZN", "ok"), "2026-12-29_BB_ok": row("BB", "ok", d="2026-12-29")})
+    S = sc.signals()
+    e = db.get("swing/signals/2026-12-23_CDNA_ok")
+    assert (e["p"], e["stop"], e["s"]) == (80.88, 71.27, 67.1) and "a" not in e and S["2026-12-23_CDNA_ok"]["p"] == 80.88
+    assert pd.Timestamp(e["ts"], unit="s").strftime("%d %H:%M") == "23 17:27"
+    assert db.get("swing/signals/2026-12-23_AMZN_ok/p") == db.get("swing/signals/2026-12-29_BB_ok/p") == 82.31      # reszty nie rusza
+    db.put("swing/signals/2026-12-23_CDNA_ok/p", 40.44)                                # np. po splicie: drugi raz już nie poprawia
+    sc.SIGS["rows"] = None
+    assert sc.signals()["2026-12-23_CDNA_ok"]["p"] == 40.44
 
 
 def test_wykresy_swiece(sc, db):

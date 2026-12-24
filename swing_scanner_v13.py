@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v18"
+VERSION = "v18.1"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -2393,6 +2393,27 @@ SIGS = {"rows": None}
 SIG_DAYS, SIG_KEEP = 10, 200
 
 
+# 23.12.2026: wiadomości sprzed zakładki Sygnały miały cenę przybliżoną. Tu cena, stop i godzina (UTC) z samych wiadomości na Telegramie.
+MSG_PRICES = {"CDNA_ok": (80.88, 71.27, "17:27"), "SPCX_ok": (157.10, 142.31, "17:27"), "KODK_ok": (10.45, 9.28, "17:27"),
+              "MOS_ok": (22.58, 20.76, "17:27"), "FTNT_ok": (198.87, 180.55, "17:27"), "NUAI_buzz": (5.51, 4.29, "17:36"),
+              "VZ_ok": (50.83, 48.76, "17:51"), "NYT_ok": (78.36, 73.92, "18:05"), "HAWK_ok": (21.68, 19.18, "18:24"),
+              "RDDT_ok": (114.97, 102.90, "18:35"), "BB_ok": (13.01, 11.65, "19:15")}
+
+
+def fix_msg_prices(rows):
+    """Raz: przybliżone ceny (a = 1) zamienia na ceny z wiadomości. Zwraca poprawione wpisy."""
+    out = {}
+    for k, (p, stop, hm) in MSG_PRICES.items():
+        e = rows.get(f"2026-12-23_{k}")
+        if e and e.get("a"):
+            e.pop("a")
+            e.update(p=p, stop=stop, ts=dt.datetime.fromisoformat(f"2026-12-23T{hm}:00+00:00").timestamp())
+            if k == "KODK_ok":
+                e["lk"] = "mf"
+            out[f"2026-12-23_{k}"] = e
+    return out
+
+
 def signals():
     if SIGS["rows"] is None:
         d = fb_get("swing/signals") if FB["url"] else None
@@ -2401,6 +2422,9 @@ def signals():
         if bad and fb_put("swing/signals", {k: None for k in bad}, critical=False, merge=True):
             print(f"Sygnały: usunięto {len(bad)} wysłanych bez spełnienia warunków ({', '.join(rows[k]['t'] for k in bad)})")
         SIGS["rows"] = {k: v for k, v in rows.items() if k not in bad}
+        fixed = fix_msg_prices(SIGS["rows"])
+        if fixed and fb_put("swing/signals", fixed, critical=False, merge=True):
+            print(f"Sygnały: poprawiono {len(fixed)} cen na te z wiadomości")
     return SIGS["rows"]
 
 
