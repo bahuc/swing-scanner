@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v18.5"
+VERSION = "v18.6"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -1752,6 +1752,59 @@ def fetch_yahoo_screener(kind, count=40):
         return {}
 
 
+EXT_FIELDS = (("after", "postMarketPrice", "postMarketTime"), ("night", "overnightMarketPrice", "overnightMarketTime"),
+              ("pre", "preMarketPrice", "preMarketTime"))
+EXT_MOVE, EXT_WIDE, EXT_ROWS = 0.015, 300, 200     # z całego rynku dochodzą spółki z ruchem ≥ 1,5%, najwyżej 300; na stronie 200
+
+
+def yahoo_quotes(syms):
+    """Notowania z Yahoo (v7/quote), 200 spółek na zapytanie. Osobna funkcja, żeby dało się ją podmienić w testach."""
+    from yfinance.data import YfData
+    r = YfData().get("https://query2.finance.yahoo.com/v7/finance/quote",
+                     params={"symbols": ",".join(syms), "formatted": "false", "overnightPrice": "true"})
+    return r.json()["quoteResponse"]["result"]
+
+
+def ext_quotes(tickers, chunk=200):
+    """Cały rynek poza sesją w kilka sekund: {ticker: {p, ts, ref, ref_ts, chg, dollar, name, ses}}. Bez wolumenu (Yahoo go tu nie podaje)."""
+    out, bad = {}, 0
+    for i in range(0, len(tickers), chunk):
+        try:
+            res = yahoo_quotes(tickers[i:i + chunk])
+        except Exception as e:
+            bad += 1
+            print(f"  ! notowania całego rynku: {e.__class__.__name__}: {str(e)[:120]}")
+            if bad >= 3:
+                break
+            continue
+        for x in res:
+            ref, rts = x.get("regularMarketPrice"), x.get("regularMarketTime") or 0
+            ses = {k: {"p": float(x[p]), "ts": float(x[t])} for k, p, t in EXT_FIELDS if x.get(p) and (x.get(t) or 0) > rts}
+            if ref and ses:
+                last = max(ses.values(), key=lambda v: v["ts"])
+                out[x["symbol"]] = {"p": last["p"], "ts": last["ts"], "ref": float(ref), "ref_ts": float(rts), "chg": last["p"] / ref - 1, "ses": ses,
+                                    "dollar": ref * (x.get("averageDailyVolume3Month") or 0), "name": sv(x.get("longName") or x.get("shortName"))}
+    SOURCE_STATUS["yahoo_caly_rynek"] = f"ok ({len(out)} spółek z ceną poza sesją)" if out else "brak"
+    return out
+
+
+def ext_merge(m, q):
+    """Uzupełnia ruch ze świec (m, może być None) o świeższe notowanie; zamknięcie z notowania jest oficjalne (po aukcji)."""
+    et = lambda ts: pd.Timestamp(ts, unit="s", tz="UTC").tz_convert("America/New_York")
+    day = et(q["ref_ts"]).date().isoformat()
+    if m is None:
+        m = {"pm_vol": 0.0, "bars": 0, "ses": {}, "pm_high": q["p"], "pm_low": q["p"], "pm_price": q["p"], "last_ts": 0.0, "ref_date": day}
+    elif m.get("ref_date") != day:
+        return m
+    m["ref_close"] = q["ref"]
+    for k, v in q["ses"].items():
+        m["ses"].setdefault(k, {"v": 0.0, "n": 0})["p"] = v["p"]
+    if q["ts"] >= m["last_ts"] - 300:
+        m.update(pm_price=q["p"], last_ts=q["ts"], last_et=et(q["ts"]).strftime("%d.%m %H:%M"),
+                 pm_high=max(m["pm_high"], q["p"]), pm_low=min(m["pm_low"], q["p"]))
+    return m
+
+
 def run_premarket(args, out_dir, today):
     t0 = time.time()
     log("[1/4] Poza sesją: buduję listę spółek do sprawdzenia...")
@@ -1777,6 +1830,15 @@ def run_premarket(args, out_dir, today):
     for t in watch:
         names.setdefault(t, "")
     names = drop_funds(names, watch)
+    quotes, wide, checked = {}, set(), 0
+    if not args.tickers and us_session() != "regular":           # cały rynek: kto naprawdę się rusza
+        quotes = ext_quotes(sorted(set(EXCH) | set(names)))
+        liquid = {t: q for t, q in quotes.items() if q["ref"] >= args.min_price and q["dollar"] >= args.min_dollar_vol}
+        checked = len(liquid)
+        for t in sorted((t for t in liquid if abs(liquid[t]["chg"]) >= EXT_MOVE and t not in names), key=lambda t: -abs(liquid[t]["chg"]))[:EXT_WIDE]:
+            wide.add(t)
+            names[t] = liquid[t]["name"]
+        print(f"      cały rynek: {checked} spółek z ceną poza sesją, dochodzi {len(wide)} z ruchem ≥ {EXT_MOVE * 100:.1f}%")
     tick = sorted(t for t in names if re.fullmatch(r"[A-Z]{1,5}", t))
     if args.tickers:
         tick = [t.strip().upper() for t in args.tickers.split(",") if t.strip()]
@@ -1789,6 +1851,12 @@ def run_premarket(args, out_dir, today):
     daily = download_prices(tick, period="3mo", drop_today=True, track=False)
     log(f"[3/4] Pobieram świece 5-minutowe (teraz: {SESSION_PL.get(us_session(), '')})...")
     pm = fetch_premarket(sorted(daily), daily)
+    for t in quotes:
+        if t in daily:
+            pm[t] = ext_merge(pm.get(t), quotes[t])
+    nights = sum("night" in q["ses"] for q in quotes.values())
+    if nights:
+        SOURCE_STATUS["yahoo_noc"] = f"ok ({nights} spółek z handlem nocnym)"
 
     log("[4/4] Liczę zmianę od zamknięcia i wolumen poza sesją...")
     sess_now = us_session()
@@ -1808,11 +1876,11 @@ def run_premarket(args, out_dir, today):
         dollar = p["pm_vol"] * p["pm_price"]
         base = prev_res.get(t) or {}
         s_gap = scale(abs(gap), 0.01, 0.12)
-        s_vol = scale(ratio, 0.01, 0.25)
+        s_vol = scale(ratio, 0.01, 0.25) * min(1.0, abs(gap) / 0.02)      # sam wolumen bez ruchu (np. aukcja na zamknięciu) to nie jest ruch
         s_base = (base.get("score") or 0) / 100.0
         pm_score = 100 * (0.45 * s_gap + 0.35 * s_vol + 0.20 * s_base)
         flags, sig = [], []
-        if dollar < 1e5:
+        if 0 < dollar < 1e5:                           # 0 = Yahoo nie podało wolumenu, a nie brak handlu
             flags.append("mały obrót")
         if abs(gap) >= 0.10:
             flags.append("duży gap")
@@ -1839,14 +1907,14 @@ def run_premarket(args, out_dir, today):
                 flags.append(f)
         rows.append({"ticker": t, "name": names.get(t, ""), "prev_close": r2(prev_close),
                      "pm_price": r2(p["pm_price"]), "gap": r2(gap, 4), "pm_vol": int(p["pm_vol"]),
-                     "pm_vol_ratio": r2(ratio, 4), "pm_dollar": int(dollar),
+                     "pm_vol_ratio": r2(ratio, 4) if dollar else None, "pm_dollar": int(dollar) if dollar else None, "wide": 1 if t in wide else 0,
                      "pm_high": r2(p["pm_high"]), "pm_low": r2(p["pm_low"]), "bars": p["bars"],
                      "base_score": base.get("score"), "pm_score": r2(pm_score, 1),
                      "ref_date": p.get("ref_date"), "ses": ses, "last_et": p.get("last_et"), "last_ts": p.get("last_ts"),
                      "vol_ratio_3d": base.get("vol_ratio_3d"), "ret_5d": base.get("ret_5d"),
                      "flags": flags, "signals": sig, "headlines": [], "watch": t in watch})
     rows.sort(key=lambda r: -(r["pm_score"] or 0))
-    rows = rows[:150]
+    rows = rows[:EXT_ROWS]
     if not args.no_social:                                # nagłówki wyjaśniające ruch – tylko dla czołówki
         for r in rows[:15]:
             try:
@@ -1860,7 +1928,7 @@ def run_premarket(args, out_dir, today):
     payload = {"version": VERSION, "kind": "ext", "session": sess, "session_pl": SESSION_PL.get(sess, sess),
                "date": et.date().isoformat(),
                "et_time": et.strftime("%H:%M"), "generated": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
-               "generated_ts": time.time(), "live_ts": LAST_PAYLOAD.get("live_ts"), "universe": len(tick), "with_premarket": len(pm),
+               "generated_ts": time.time(), "live_ts": LAST_PAYLOAD.get("live_ts"), "universe": max(len(tick), checked), "with_premarket": max(len(pm), checked),
                "count": len(rows), "sources": SOURCE_STATUS, "results": rows}
     return payload, time.time() - t0
 
@@ -3083,7 +3151,7 @@ def build_alerts(kind, payload, prev_latest, min_score, pm_gap, watch, opens):
         for r in res:
             t, gap = r["ticker"], r["gap"] or 0
             stop_check(t, r.get("pm_price"))
-            if (r.get("pm_dollar") or 0) < 1e5:
+            if (r.get("pm_dollar") or 0) < 1e5 or r.get("wide"):          # spółki dobrane z całego rynku są tylko na stronie
                 continue
             known = t in watch or t in opens or (r.get("base_score") or 0) >= min_score
             if known and abs(gap) >= pm_gap:

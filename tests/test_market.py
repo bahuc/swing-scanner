@@ -111,6 +111,38 @@ def test_poza_sesja_liczona_od_zamkniecia(sc):
     assert m["ses"]["after"]["v"] == 200 and m["ses"]["pre"]["p"] == 110
 
 
+def test_poza_sesja_caly_rynek(sc, clock, monkeypatch):
+    clock.set(2026, 12, 23, 8, 30)
+    at = lambda d, h, m: pd.Timestamp(2026, 12, d, h, m, tz="America/New_York").timestamp()
+    Q = lambda t, chg, **o: dict({"symbol": t, "regularMarketPrice": 100.0, "regularMarketTime": at(22, 16, 0), "averageDailyVolume3Month": 1e6,
+                                  "preMarketPrice": 100 * (1 + chg), "preMarketTime": at(23, 8, 25), "longName": t + " Inc"}, **o)
+    data = [Q("AAA", .12), Q("BBB", -.08, overnightMarketPrice=95.0, overnightMarketTime=at(23, 2, 0)), Q("SMALL", .5, averageDailyVolume3Month=100),
+            Q("FLAT", .001), Q("OLD", .3, preMarketTime=at(22, 9, 0))]                       # OLD: cena sprzed ostatniej sesji
+    monkeypatch.setattr(sc, "yahoo_quotes", lambda syms: [x for x in data if x["symbol"] in syms])
+    monkeypatch.setattr(sc, "load_prev_latest", lambda: {"results": [{"ticker": "FLAT", "name": "Flat", "score": 50}]})
+    days = pd.bdate_range("2026-10-01", "2026-12-22")
+    got = []
+    monkeypatch.setattr(sc, "download_prices", lambda ts, **k: got.extend(ts) or {t: pd.DataFrame({c: 100.0 for c in ("Open", "High", "Low", "Close")} | {"Volume": 1e6}, index=days) for t in ts})
+    monkeypatch.setattr(sc, "yf_download_intraday", lambda part, period="5d": pd.concat({"AAA": bars(
+        [("2026-12-22 15:55", 99, 500), ("2026-12-23 08:00", 110, 0)])}, axis=1))
+    sc.EXCH.update({x["symbol"]: "NYSE" for x in data})
+    a = types.SimpleNamespace(no_social=True, tickers=None, min_price=2.0, min_dollar_vol=3e6)
+    p, _ = sc.run_premarket(a, None, "2026-12-23")
+    rows = {r["ticker"]: r for r in p["results"]}
+    assert set(got) == {"AAA", "BBB", "FLAT"} and list(rows)[:2] == ["AAA", "BBB"] and p["universe"] == 3
+    r = rows["AAA"]
+    assert (r["prev_close"], r["pm_price"], r["gap"], r["pm_dollar"], r["wide"]) == (100, 112, 0.12, None, 1) and "mały obrót" not in r["flags"]
+    b = rows["BBB"]
+    assert b["gap"] == -0.08 and b["ses"]["night"]["chg"] == -0.05 and b["bars"] == 0 and rows["FLAT"]["wide"] == 0
+    assert "ok (1" in sc.SOURCE_STATUS["yahoo_noc"]
+    big = dict(r, pm_dollar=1e6, pm_vol_ratio=.2)                                              # na Telegram: bez zmian
+    assert sc.build_alerts("ext", {"results": [big]}, None, 70, 0.04, set(), {}) == []
+    assert len(sc.build_alerts("ext", {"results": [dict(big, wide=0)]}, None, 70, 0.04, set(), {})) == 1
+    monkeypatch.setattr(sc, "yahoo_quotes", lambda syms: 1 / 0)                               # awaria: zostaje dotychczasowa lista
+    assert [r["ticker"] for r in sc.run_premarket(a, None, "2026-12-23")[0]["results"]] == []
+    assert sc.SOURCE_STATUS["yahoo_caly_rynek"] == "brak"
+
+
 def test_ceny_na_zywo_i_filtr_live(sc, clock, monkeypatch):
     clock.set(2026, 12, 23, 10, 30)
     monkeypatch.setattr(sc, "yf_download_intraday", lambda part, period="5d": pd.concat({"AAA": bars(INTRADAY)}, axis=1))

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v18.5</title>
+<title>Swing Scanner v18.6</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -195,7 +195,7 @@
 <body>
 <header>
   <div>
-    <h1>Swing Scanner<small>v18.5</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v18.6</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -931,7 +931,7 @@ function pmFiltered(){
   let rows = PM.results.filter(r => {
     if(Math.abs(r.gap || 0) < minGap) return false;
     if(mine && !isMine(r.ticker)) return false;
-    if(hide && (r.pm_dollar || 0) < 1e5 && !isMine(r.ticker)) return false;
+    if(hide && r.pm_dollar > 0 && r.pm_dollar < 1e5 && !isMine(r.ticker)) return false;          // brak danych o obrocie (0 albo puste) nie chowa spółki
     if(up && (r.gap || 0) <= 0) return false;
     return true;
   });
@@ -954,7 +954,7 @@ function renderPM(){
   intro.innerHTML = `Skan: <b>${esc(sp)}</b>, ${esc(lt(PM.generated_ts))} (${ago(PM.generated_ts)}) · sprawdzono ${PM.universe} spółek, ruch poza sesją miało ${PM.with_premarket}. `
     + (pmFresh() ? '' : `<span class="warnc">Dane mają ponad 1,5 godziny. W czasie sesji głównej i przerwy ta zakładka pokazuje ostatni stan sprzed otwarcia.</span> `)
     + (PM.sources && PM.sources.yahoo_noc && /brak/.test(PM.sources.yahoo_noc) ? `<span class="warnc">Yahoo nie podało danych z sesji nocnej.</span> ` : '')
-    + `<br><span class="mut">Zmiana = ostatnia cena względem zamknięcia ostatniej sesji głównej. Kolumna „Po sesji · noc · pre" pokazuje, gdzie była cena na koniec każdej części (też względem zamknięcia). „Wol." = wolumen poza sesją jako % normalnego, całego dnia. Handel poza sesją jest cienki: to filtr, który mówi, na jaki wykres spojrzeć, a nie sygnał do wejścia. Godziny (czas UK, zimą): po sesji 21:00–01:00, noc 02:00–09:00, premarket 09:00–14:30.</span>`;
+    + `<br><span class="mut">Zmiana = ostatnia cena względem zamknięcia ostatniej sesji głównej. Kolumna „Po sesji · noc · pre" pokazuje, gdzie była cena na koniec każdej części (też względem zamknięcia). „Wol." = wolumen poza sesją jako % normalnego, całego dnia. Yahoo często nie podaje obrotu poza sesją, wtedy jest „brak danych”. Handel poza sesją jest cienki: to filtr, który mówi, na jaki wykres spojrzeć, a nie sygnał do wejścia. Godziny (czas UK, zimą): po sesji 21:00–01:00, noc 02:00–09:00, premarket 09:00–14:30.</span>`;
   const rows = pmFiltered();
   sortBar('#pmSortSel', '#pmDir', PMCOLS, pmSort);
   const head = PMCOLS.map(c => `<th class="${c.l ? 'l' : ''} ${c.nosort ? 'ns' : ''}" data-tbl="pm" data-k="${c.k}">${c.t}${pmSort.key === c.k ? `<span class="arr">${pmSort.dir < 0 ? '▼' : '▲'}</span>` : ''}</th>`).join('');
@@ -967,7 +967,7 @@ function renderPM(){
       <td class="l">${r.flags.map(flagHtml).join('')}</td></tr>`).join('');
   const mcards = rows.map(r => `<div class="mcard" data-pm="${esc(r.ticker)}">
       <div class="mtop"><span class="star ${isMine(r.ticker) ? 'on' : ''}" data-star="${esc(r.ticker)}">★</span><span class="tk">${esc(r.ticker)}</span><span class="nm2">${esc(r.name)}</span><span class="msc ${cls(r.gap)}"><b>${spct(r.gap)}</b></span></div>
-      <div class="mrow"><span>${num(r.pm_price)} <span class="mut">(zamk. ${num(r.prev_close)})</span></span><span>Wol. <b>${pct(r.pm_vol_ratio, 0)}</b></span><span>${money(r.pm_dollar)} $</span>${r.base_score != null ? `<span>Score ${num(r.base_score, 0)}</span>` : ''}</div>
+      <div class="mrow"><span>${num(r.pm_price)} <span class="mut">(zamk. ${num(r.prev_close)})</span></span>${r.pm_dollar ? `<span>Wol. <b>${pct(r.pm_vol_ratio, 0)}</b></span><span>${money(r.pm_dollar)} $</span>` : '<span class="mut">brak danych o obrocie</span>'}${r.base_score != null ? `<span>Score ${num(r.base_score, 0)}</span>` : ''}</div>
       <div class="mrow"><span class="mut">po sesji · noc · pre:</span><span>${sesCell(r)}</span>${r.last_ts ? `<span class="mut">ost. transakcja ${esc(lt(r.last_ts))}</span>` : ''}</div>
       ${r.flags.length ? `<div class="mflags">${r.flags.map(flagHtml).join('')}</div>` : ''}</div>`).join('');
   area.innerHTML = `<div class="mcards">${mcards || '<div class="empty">Brak spółek spełniających filtry.</div>'}</div>
@@ -985,8 +985,8 @@ function openPmDetail(t){
     <div class="sec"><h3>Ruch od zamknięcia sesji ${esc(r.ref_date || '')}</h3><div class="kv">
       <div><span>Zamknięcie:</span> ${num(r.prev_close)}</div><div><span>Ostatnia cena:</span> ${num(r.pm_price)} <span class="mut">(${esc(lt(r.last_ts))} u Ciebie)</span></div>
       <div><span>Zmiana:</span> <b class="${cls(r.gap)}">${spct(r.gap)}</b></div><div><span>Zakres poza sesją:</span> ${num(r.pm_low)}–${num(r.pm_high)}</div>
-      <div><span>Wolumen poza sesją:</span> ${Number(r.pm_vol).toLocaleString('pl-PL')}</div><div><span>% normalnego dnia:</span> ${pct(r.pm_vol_ratio, 1)}</div>
-      <div><span>Obrót:</span> ${usd(r.pm_dollar)}</div><div><span>Świec 5-min:</span> ${r.bars}</div></div></div>
+      <div><span>Wolumen poza sesją:</span> ${r.pm_vol ? Number(r.pm_vol).toLocaleString('pl-PL') : 'Yahoo nie podało'}</div><div><span>% normalnego dnia:</span> ${pct(r.pm_vol_ratio, 1)}</div>
+      <div><span>Obrót:</span> ${r.pm_dollar ? usd(r.pm_dollar) : 'brak danych'}</div><div><span>Świec 5-min:</span> ${r.bars}</div></div></div>
     <div class="sec"><h3>Po kolei</h3><div class="kv">
       ${[['after', 'Po sesji'], ['night', 'Sesja nocna'], ['pre', 'Premarket']].map(([k, l]) => `<div><span>${l}:</span> ${r.ses[k] ? `<b class="${cls(r.ses[k].chg)}">${spct(r.ses[k].chg)}</b> · cena ${num(r.ses[k].p)} · wol. ${pct(r.ses[k].vr, 1)} normy` : '<span class="mut">brak transakcji</span>'}</div>`).join('')}
       <div><span>Score skanera:</span> ${r.base_score != null ? num(r.base_score, 1) : '–'}</div><div><span>Wol. 3d (skaner):</span> ${r.vol_ratio_3d != null ? num(r.vol_ratio_3d, 1) + '×' : '–'}</div></div></div>
