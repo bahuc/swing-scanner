@@ -117,9 +117,10 @@ def test_poza_sesja_caly_rynek(sc, clock, monkeypatch):
     Q = lambda t, chg, **o: dict({"symbol": t, "regularMarketPrice": 100.0, "regularMarketTime": at(22, 16, 0), "averageDailyVolume3Month": 1e6,
                                   "preMarketPrice": 100 * (1 + chg), "preMarketTime": at(23, 8, 25), "longName": t + " Inc"}, **o)
     data = [Q("AAA", .12), Q("BBB", -.08, overnightMarketPrice=95.0, overnightMarketTime=at(23, 2, 0)), Q("SMALL", .5, averageDailyVolume3Month=100),
-            Q("FLAT", .001), Q("OLD", .3, preMarketTime=at(22, 9, 0))]                       # OLD: cena sprzed ostatniej sesji
+            Q("FLAT", .001), Q("OWN", .01, averageDailyVolume3Month=100), Q("OLD", .3, preMarketTime=at(22, 9, 0))]                       # OLD: cena sprzed ostatniej sesji
     monkeypatch.setattr(sc, "yahoo_quotes", lambda syms: [x for x in data if x["symbol"] in syms])
     monkeypatch.setattr(sc, "load_prev_latest", lambda: {"results": [{"ticker": "FLAT", "name": "Flat", "score": 50}]})
+    monkeypatch.setattr(sc, "signals", lambda: {"x": {"t": "OWN", "end": 1, "sim": {"st": "stop"}}})
     days = pd.bdate_range("2026-10-01", "2026-12-22")
     got = []
     monkeypatch.setattr(sc, "download_prices", lambda ts, **k: got.extend(ts) or {t: pd.DataFrame({c: 100.0 for c in ("Open", "High", "Low", "Close")} | {"Volume": 1e6}, index=days) for t in ts})
@@ -135,6 +136,8 @@ def test_poza_sesja_caly_rynek(sc, clock, monkeypatch):
     b = rows["BBB"]
     assert b["gap"] == -0.08 and b["ses"]["night"]["chg"] == -0.05 and b["bars"] == 0 and rows["FLAT"]["wide"] == 0
     assert "ok (1" in sc.SOURCE_STATUS["yahoo_noc"]
+    xq = sc.EXTRA["extq"]                                                                    # ceny do wszystkich zakładek: płynny rynek i nasze listy
+    assert set(xq) == {"AAA", "BBB", "FLAT", "OWN"} and xq["BBB"] == {"p": 92.0, "r": 100.0, "t": int(at(23, 8, 25)), "n": -0.05, "e": -0.08}
     big = dict(r, pm_dollar=1e6, pm_vol_ratio=.2)                                              # na Telegram: bez zmian
     assert sc.build_alerts("ext", {"results": [big]}, None, 70, 0.04, set(), {}) == []
     assert len(sc.build_alerts("ext", {"results": [dict(big, wide=0, cond=dict(big["cond"], send=True))]}, None, 70, 0.04, set(), {})) == 1

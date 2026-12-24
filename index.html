@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v21.1</title>
+<title>Swing Scanner v22</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -113,6 +113,18 @@
   .s2u{display:flex;align-items:center;gap:5px;margin-top:10px;color:var(--muted);font-size:12px} .s2u i{width:22px;height:8px;border-radius:3px;background:var(--line)} .s2u i.on{background:#4c8dff} .s2u span{margin-left:4px} td.s2win{background:rgba(76,194,160,.14)}
   .simbar{position:relative;height:8px;border-radius:4px;background:#0d1117;margin:12px 0 5px} .simbar:after{content:'';position:absolute;left:50%;top:-3px;width:2px;height:14px;background:var(--muted)} .simbar i{position:absolute;top:0;height:8px;border-radius:4px}
   .simlab{display:grid;grid-template-columns:1fr 1fr 1fr;font-size:12px;color:var(--muted)} .simlab>:nth-child(2){text-align:center} .simlab>:nth-child(3){text-align:right} .simlab b{display:block;font-size:14px;color:var(--text)} .simlab b.pos,.simlab b .pos{color:#4cc2a0} .simlab b.neg{color:#ef6f6c}
+  .syss{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin:12px 0} .syss button{text-align:left;padding:12px 14px;border-radius:12px;white-space:normal;height:auto} .syss button b{display:block;font-size:16px} .syss button span{font-size:12px;opacity:.85}
+  #sysRules summary{cursor:pointer;font-size:15px} #sysRules ul.sig{margin:12px 0;list-style:none;padding-left:0} #sysRules ul.sig li{margin:6px 0}
+  /* wybór widoku: kafelki albo lista */
+  .dbtns.vwb{display:inline-flex;gap:6px;margin:0;flex-wrap:nowrap} .vwb button{white-space:nowrap}
+  .vk .mcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr));gap:10px} .vk .mcard{margin:0} .vk .tw-cards,.vl .mcards,.vc .mcards,.vc .tw-cards{display:none!important} .vl .tw-cards{display:block!important}
+  .lstbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin:10px 0}
+  table.lst{width:100%;min-width:0} .lst tbody tr{cursor:pointer} .lst td.l,.lst th{white-space:normal} .lst .nmx{color:var(--muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:min(220px,32vw)}
+  @media (max-width:800px){ table.lst{min-width:0!important} table.lst th,table.lst td{padding:9px 4px;font-size:13px} table.lst th{font-size:12px} table.lst th.srt::after{margin-left:2px} table.lst .ahb{display:block;width:fit-content;margin:1px 0 0;padding:0 4px;font-size:10.5px} table.lst .nmx{max-width:27vw} table.fit.lst td{padding:0} .box .tablewrap:has(>.lst){margin-left:-10px;margin-right:-10px}
+    table.lst .wd,table[data-s=simL] :is(th,td):is(:nth-child(4),:nth-child(7),:nth-child(8),:nth-child(9),:nth-child(10)),table[data-s=sim2L] :is(th,td):is(:nth-child(5),:nth-child(7),:nth-child(8),:nth-child(9),:nth-child(10),:nth-child(11),:nth-child(12)){display:none} .lst .flag{white-space:normal;margin:1px 0} }
+  .pdwhy{border-left:4px solid var(--accent);background:var(--bg);border-radius:8px;padding:10px 12px;margin:10px 0;font-size:14px;line-height:1.5} .pdwhy .t{display:block;font-size:15px;margin-bottom:4px} .pdwhy div+div{margin-top:6px}
+  .pmsrc{display:flex;flex-wrap:wrap;gap:6px;padding:10px 24px} .pmsrc button{white-space:nowrap} .pmsrc button span{opacity:.75;font-size:12px} @media (max-width:800px){.pmsrc{padding:8px 12px 10px}}
+  .ahb{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid currentColor;border-radius:6px;font:600 11px/17px system-ui,sans-serif;white-space:nowrap;vertical-align:middle;opacity:.95} .ahline{margin:8px 0;font-size:14px}
   .simft{margin-top:9px;font-size:12px;color:var(--muted)}
   .secgrid{columns:4;column-gap:18px;font-size:13px;margin-top:4px} .secgrid>div{display:flex;justify-content:space-between;gap:8px;padding:5px 4px;break-inside:avoid;border-bottom:1px solid var(--line)} .secgrid [data-sec]{cursor:pointer} .secgrid .on{background:#13233a;border-radius:5px}
   @media(max-width:900px){.secgrid{columns:2}}
@@ -214,7 +226,7 @@
 <body>
 <header>
   <div>
-    <h1>Swing Scanner<small>v21.1</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v22</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -228,6 +240,7 @@
 
 <nav id="tabs" class="tabs">
   <button data-tab="scan" class="on">Skaner</button>
+  <button data-tab="top">🎯 Top typy</button>
   <button data-tab="mf">Mój filtr</button>
   <button data-tab="bz">🔥 Głośno</button>
   <button data-tab="pd">💣 Pump &amp; dump</button>
@@ -235,6 +248,7 @@
   <button data-tab="sim">🎮 Symulator</button>
   <button data-tab="sim2">🐢 Symulator 2</button>
   <button data-tab="pm">Poza sesją</button>
+  <button data-tab="bear">🐻 Bessa</button>
   <button data-tab="bt">Backtest</button>
   <button data-tab="j">Dziennik</button>
   <button data-tab="tt">Żółw</button>
@@ -262,6 +276,7 @@
     <span class="spacer"></span>
     <label class="mob-only">Sortuj <select id="mSort" style="background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px"></select></label>
     <button id="mDir" type="button" title="Odwróć kolejność"></button>
+    <span id="scanView"></span>
     <button id="btnCols" class="desk" type="button">☰ Kolumny</button>
     <button id="btnCsv" class="desk">Eksport CSV (widok)</button>
     <label class="btn desk" style="color:var(--text)">Wczytaj results.json<input type="file" id="file" accept=".json" hidden></label>
@@ -280,12 +295,15 @@
 
 <section id="tabMF" class="tab" hidden><div class="pad" id="mfArea"></div></section>
 <section id="tabBZ" class="tab" hidden><div class="pad" id="bzArea"></div></section>
+<section id="tabTop" class="tab" hidden><div class="pad" id="topArea"></div></section>
+<section id="tabBear" class="tab" hidden><div class="pad" id="bearArea"></div></section>
 <section id="tabPD" class="tab" hidden><div class="pad" id="pdArea"></div></section>
 <section id="tabSG" class="tab" hidden><div class="pad" id="sgArea"></div></section>
 <section id="tabSim" class="tab" hidden><div class="pad" id="simArea"></div></section>
 <section id="tabSim2" class="tab" hidden><div class="pad" id="sim2Area"></div></section>
 <section id="tabPM" class="tab" hidden>
   <div class="intro" id="pmIntro"></div>
+  <div class="pmsrc" id="pmSrc"></div>
   <div class="bar" id="pmBar">
     <label>Min. zmiana <input type="range" id="pmGap" min="0" max="15" step="0.5" value="2"><b id="pmGapV" style="color:var(--text);width:38px">2%</b></label>
     <label><input type="checkbox" id="pmMine"> tylko ★ i moje pozycje</label>
@@ -294,6 +312,7 @@
     <span class="spacer"></span>
     <label class="mob-only">Sortuj <select id="pmSortSel" style="background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px"></select></label>
     <button id="pmDir" type="button" title="Odwróć kolejność"></button>
+    <span id="pmView"></span>
     <button id="pmReload" type="button">↻ Sprawdź teraz</button>
   </div>
   <div class="pad" id="pmArea"></div>
@@ -475,19 +494,20 @@ function openModal(){ renderModal(); $('#modal').hidden = false; }
 function setTab(n){
   tab = n;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === n));
-  const ids = {scan:'#tabScan', mf:'#tabMF', bz:'#tabBZ', pd:'#tabPD', sg:'#tabSG', sim:'#tabSim', sim2:'#tabSim2', pm:'#tabPM', bt:'#tabBT', j:'#tabJ', tt:'#tabT', tt2:'#tabT2', rules:'#tabR'};
+  const ids = {scan:'#tabScan', mf:'#tabMF', bz:'#tabBZ', pd:'#tabPD', top:'#tabTop', bear:'#tabBear', sg:'#tabSG', sim:'#tabSim', sim2:'#tabSim2', pm:'#tabPM', bt:'#tabBT', j:'#tabJ', tt:'#tabT', tt2:'#tabT2', rules:'#tabR'};
   Object.keys(ids).forEach(k => { $(ids[k]).hidden = k !== n; });
   try { history.replaceState(null, '', n === 'scan' ? location.pathname + location.search : '#' + n); } catch(e) {}
   if(n === 'bt' || n === 'tt' || n === 'mf') loadBT(false);
-  if(n === 'pm') pmPoll(false);
+  if(n === 'pm'){ pmPoll(false); pmOwn(); }
   if(n === 'bz') bzPoll();
   if(n === 'pd') pdPoll();
+  if(n === 'top' || n === 'bear') topPoll();
   if(n === 'sg' || n === 'sim' || n === 'sim2') sgPoll();
   if(n === 'sim2') s2Poll();
   if(n === 'tt2') t2Poll();
   renderTab();
 }
-function renderTab(){ if(tab === 'scan') render(); else if(tab === 'pm') renderPM(); else if(tab === 'bt') renderBT(); else if(tab === 'j') renderJournal(); else if(tab === 'tt') renderTurtle(); else if(tab === 'tt2') renderT2(); else if(tab === 'mf') renderMF(); else if(tab === 'sim2') renderSim2(); else if(tab === 'bz') renderBZ(); else if(tab === 'pd') renderPD(); else if(tab === 'sg') renderSG(); else if(tab === 'sim') renderSim(); else renderRules(); }
+function renderTab(){ if(tab === 'scan') render(); else if(tab === 'top' || tab === 'bear') renderSys(tab); else if(tab === 'pm') renderPM(); else if(tab === 'bt') renderBT(); else if(tab === 'j') renderJournal(); else if(tab === 'tt') renderTurtle(); else if(tab === 'tt2') renderT2(); else if(tab === 'mf') renderMF(); else if(tab === 'sim2') renderSim2(); else if(tab === 'bz') renderBZ(); else if(tab === 'pd') renderPD(); else if(tab === 'sg') renderSG(); else if(tab === 'sim') renderSim(); else renderRules(); }
 function refreshAll(){ renderMarket(); renderTab(); }
 
 // ===================== pasek rynku =====================
@@ -568,8 +588,17 @@ function sortTable(tb){
   rows.forEach((r, k) => { r.hidden = k >= lim; });
   if(h && HSEL[key] && $(HSEL[key])) $(HSEL[key]).selectedIndex = -1;
 }
-['#mfArea', '#bzArea', '#pdArea', '#sgArea', '#simArea', '#btArea', '#jArea', '#tArea', '#t2Area'].forEach(a =>
+['#mfArea', '#bzArea', '#pdArea', '#topArea', '#bearArea', '#sgArea', '#simArea', '#btArea', '#jArea', '#tArea', '#t2Area'].forEach(a =>
   new MutationObserver(() => document.querySelectorAll(a + ' table[data-s]').forEach(sortTable)).observe($(a), {childList: true}));
+// Kafelki albo lista: wybór osobno w każdej zakładce, pamięta go przeglądarka. Skaner i Poza sesją bez wyboru: na telefonie kafelki, na dużym ekranie tabela.
+let VW = {}; try{ VW = JSON.parse(localStorage.getItem('swing_view') || '{}') || {}; }catch(e){}
+const vwNarrow = matchMedia('(max-width:800px)'), vwOf = k => VW[k] === 'k' || VW[k] === 'l' ? VW[k] : (k === 'scan' || k === 'pm') && !vwNarrow.matches ? 'l' : 'k';
+const viewBtns = k => `<div class="dbtns vwb">${[['k', '▦ Kafelki'], ['l', '☰ Lista']].map(([v, l]) => `<button type="button" data-view="${k}:${v}" class="${vwOf(k) === v ? 'pri' : ''}" aria-pressed="${vwOf(k) === v}">${l}</button>`).join('')}</div>`;
+const viewArea = (area, k) => { const v = vwOf(k), c = v === 'l' && vwNarrow.matches; area.classList.toggle('vk', v === 'k'); area.classList.toggle('vl', v === 'l' && !c); area.classList.toggle('vc', c); return c; };          // true = telefon i lista: krótka tabela
+const lstTable = (id, th, rows, extra = '') => `<div class="tablewrap" style="margin-bottom:12px"><table class="narrow lst" ${id ? `data-s="${id}"` : ''} ${extra}><thead><tr>${th.map(([l, c]) => `<th class="ns ${c || ''}">${l}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+document.addEventListener('click', e => { const b = e.target.closest('[data-view]'); if(!b) return; const [k, v] = b.dataset.view.split(':'); VW[k] = v; try{ localStorage.setItem('swing_view', JSON.stringify(VW)); }catch(x){} renderTab(); });
+document.addEventListener('click', e => { const b = e.target.closest('[data-pmv]'); if(!b) return; PMV = b.dataset.pmv; pmSort = {key: PMV ? 'gap' : 'pm_score', dir: -1}; try{ localStorage.setItem('swing_pmv', PMV); }catch(x){} renderPM(); pmOwn(); });
+vwNarrow.addEventListener('change', () => { if(DATA) renderTab(); });
 // Widok bez przewijania w bok: gdy tabela nie mieści się na ekranie, wiersze stają się blokami, a kolumny zawijają się w dół. Wybór pamięta przeglądarka.
 let FIT = true; try{ FIT = localStorage.getItem('swing_fit') !== '0'; }catch(e){}
 function fitTable(tb){
@@ -578,7 +607,7 @@ function fitTable(tb){
   tb.classList.remove('fit'); wrap.classList.remove('fitw'); const old = wrap.previousElementSibling; if(old && old.matches('.fitbar')) old.remove();
   const over = wrap.scrollWidth > wrap.clientWidth + 2, bar = document.createElement('div'); tb._fit = [FIT, wrap.clientWidth, body.rows.length].join(); if(!over) return;
   const ths = [...tb.tHead.rows[0].cells], name = th => { const c = th.cloneNode(true); c.querySelectorAll('.arr').forEach(x => x.remove()); return c.textContent.trim(); }, names = ths.map(name);
-  bar.className = 'fitbar'; bar.innerHTML = `<button type="button" class="sm" data-fit="${FIT ? 0 : 1}">${FIT ? '☰ Pokaż jako tabelę' : '▦ Zmieść bez przewijania'}</button>`; wrap.before(bar);
+  bar.className = 'fitbar'; bar.innerHTML = `<button type="button" class="sm" data-fit="${FIT ? 0 : 1}">${FIT ? '↔ Pokaż jako tabelę' : '↕ Zmieść bez przewijania'}</button>`; wrap.before(bar);
   if(!FIT) return;
   const k = tb.dataset.s;
   if(k && body.rows.length > 1){          // nagłówki są schowane, więc sortuje się listą
@@ -599,7 +628,7 @@ function fitTable(tb){
   tb.classList.add('fit'); wrap.classList.add('fitw');
 }
 const fitObs = new MutationObserver(() => fitAll());
-function fitAll(){ document.querySelectorAll('section.tab:not([hidden]) .tablewrap table').forEach(fitTable); fitObs.takeRecords(); }
+function fitAll(){ ahAll(); document.querySelectorAll('section.tab:not([hidden]) .tablewrap table').forEach(fitTable); fitObs.takeRecords(); }
 document.querySelectorAll('section.tab').forEach(x => fitObs.observe(x, {childList: true, subtree: true}));
 { let w = innerWidth; addEventListener('resize', () => { if(innerWidth !== w){ w = innerWidth; fitAll(); } }); }
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-fit]'); if(!b) return; FIT = b.dataset.fit === '1'; try{ localStorage.setItem('swing_fit', FIT ? '1' : '0'); }catch(err){} fitAll(); });
@@ -662,7 +691,7 @@ function colCss(){
 const colWidth = k => { const t = document.querySelector(`#tableArea th[data-k="${k}"]`); return Math.round(COLV.w[k] || (t && t.offsetWidth) || 90); };
 function colPanel(){
   const el = $('#colPanel');
-  el.innerHTML = `<h3>Kolumny tabeli</h3><p>Odznacz kolumnę, żeby ją ukryć. Suwakiem zwężasz ją lub poszerzasz. Szerokość i kolejność zmieniasz w widoku tabeli (przycisk „☰ Pokaż jako tabelę”): złap prawą krawędź nagłówka i przeciągnij. Żeby przenieść kolumnę w inne miejsce, złap jej nazwę w nagłówku i przeciągnij w lewo albo w prawo.</p>
+  el.innerHTML = `<h3>Kolumny tabeli</h3><p>Odznacz kolumnę, żeby ją ukryć. Suwakiem zwężasz ją lub poszerzasz. Szerokość i kolejność zmieniasz w widoku tabeli (przycisk „↔ Pokaż jako tabelę”): złap prawą krawędź nagłówka i przeciągnij. Żeby przenieść kolumnę w inne miejsce, złap jej nazwę w nagłówku i przeciągnij w lewo albo w prawo.</p>
     <div class="colg">${colOrd().map(k => COLS.find(c => c.k === k)).map(c => { const on = !COLV.off.includes(c.k); return `<div><label><input type="checkbox" data-col="${c.k}"${on ? ' checked' : ''}${c.k === 'ticker' ? ' disabled' : ''}> ${esc(colName(c))}</label><input type="range" data-colw="${c.k}" min="${COLMIN}" max="${COLMAX}" value="${on ? colWidth(c.k) : 90}"${on ? '' : ' disabled'} aria-label="Szerokość: ${esc(colName(c))}"></div>`; }).join('')}</div>
     <div class="dbtns" style="margin-top:12px"><button type="button" id="colReset">Przywróć wszystko</button> <button type="button" id="colClose" class="pri">Gotowe</button></div>`;
   el.querySelectorAll('[data-col]').forEach(x => x.onchange = () => { COLV.off = COLV.off.filter(k => k !== x.dataset.col); if(!x.checked) COLV.off.push(x.dataset.col); colSave(); colCss(); colPanel(); });
@@ -963,7 +992,9 @@ function render(){
   const pm = $('#fMoment').value, pf = $('#fFlag').value, pn = [pm && (FMO.find(x => x[0] === pm) || [])[1], pf && ffName(pf)].filter(Boolean).map(x => `<b>${esc(x)}</b>`).join(' + ');
   const none = !pn ? 'Brak spółek spełniających filtry.' : `Teraz żadna spółka nie pasuje do: ${pn}.${pm === 'best' ? ' To normalne: „najlepszy czas” wymaga co najmniej 60 punktów i kompletu zasad Żółwi, więc zdarza się rzadko.' : ''}`;
   if(pn) miss += `<div class="note" style="margin:0 0 10px">Pokazuję tylko: ${pn} (spółek: <b>${rows.length}</b>). <button class="sm" type="button" id="pickOff">Pokaż wszystkie</button></div>`;
-  area.innerHTML = miss + `<div class="mcards">${mcards || `<div class="empty">${none}</div>`}</div><div class="tablewrap tw-cards"><table><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${COLS.length}" class="empty">${none}</td></tr>`}</tbody></table></div>${legend('mom', 'flg', 'kol', 'sl')}`;
+  const cmp = viewArea(area, 'scan'); $('#scanView').innerHTML = viewBtns('scan');
+  const list = cmp && rows.length ? lstTable('', [['Spółka', 'l'], ['Score'], ['Cena'], ['Dziś'], ['Moment', 'l']], rows.map(r => `<tr data-t="${esc(r.ticker)}"><td class="l"><span class="tk">${esc(r.ticker)}</span>${isMine(r.ticker) ? ' ★' : ''}<div class="nmx">${esc(r.name)}</div></td><td><b>${num(r.score, 0)}</b></td><td>${num(curPrice(r))}${liveOk(r) ? '<span class="livedot">●</span>' : ''}</td><td class="${cls(liveOk(r) ? r.live.chg : r.ret_1d)}">${pct(liveOk(r) ? r.live.chg : r.ret_1d)}</td><td class="l">${momentChip(r)}</td></tr>`)) : cmp ? `<div class="empty">${none}</div>` : '';
+  area.innerHTML = miss + list + `<div class="mcards">${mcards || `<div class="empty">${none}</div>`}</div><div class="tablewrap tw-cards"><table><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${COLS.length}" class="empty">${none}</td></tr>`}</tbody></table></div>${legend('mom', 'flg', 'kol', 'sl')}`;
   colPlace();
   const po = $('#pickOff'); if(po) po.onclick = () => pick('', '');
   const lb = $('#lowBtn'); if(lb) lb.onclick = () => { setMinScore(low ? 0 : 40); render(); };
@@ -1064,7 +1095,7 @@ function download(name, text){
 }
 
 // ===================== zakładka POZA SESJĄ (after-hours, noc, premarket) =====================
-let pmSort = { key: 'pm_score', dir: -1 }, pmTs = null;
+let pmSort = { key: (() => { try{ return localStorage.getItem('swing_pmv') ? 'gap' : 'pm_score'; }catch(e){ return 'pm_score'; } })(), dir: -1 }, pmTs = null;
 const PMCOLS = [
   { k:'star', t:'', nosort:true, get:r=>0 },
   { k:'ticker', t:'Spółka', l:true, get:r=>r.ticker },
@@ -1084,8 +1115,64 @@ const lt = ts => ts ? new Date(ts * 1000).toLocaleString('pl-PL', {day: '2-digit
 const SESPL = {night: 'sesja nocna', pre: 'premarket', after: 'po sesji', regular: 'sesja główna', closed: 'przerwa'};
 const sesCell = r => ['after', 'night', 'pre'].map(k => r.ses[k] ? `<span class="${cls(r.ses[k].chg)}">${spct(r.ses[k].chg)}</span>` : '<span class="mut">·</span>').join(' <span class="mut">→</span> ');
 
+// Podzakładki: ruch poza sesją tylko dla spółek z wybranej naszej listy. Ceny (swing/extq) obejmują cały płynny rynek, a listę ★ zna tylko ta przeglądarka.
+let PMV = ''; try{ PMV = localStorage.getItem('swing_pmv') || ''; }catch(e){}
+const PMSRC = [['', 'Cały rynek'], ['watch', '★ Obserwowane'], ['scan', 'Skaner'], ['top', '🎯 Top typy'], ['mf', 'Mój filtr'], ['bz', '🔥 Głośno'], ['pd', '💣 Pump &amp; dump'], ['sg', '📨 Sygnały'], ['sim', '🎮 Symulator'], ['sim2', '🐢 Symulator 2']];
+if(!PMSRC.some(x => x[0] === PMV)) PMV = '';
+let XQ = null, xqBusy = false;
+async function xqLoad(){
+  if(!DB || LIVE || xqBusy || (XQ && XQ.mt === pmTs)) return;
+  xqBusy = true;
+  try{ const mt = pmTs, d = await (await fetch(`${DB}/swing/extq.json`, {cache: 'no-store'})).json(); XQ = {mt, ts: (d && d.ts) || 0, q: (d && d.q) || {}}; ahAll(true); fitAll(); }catch(e){}
+  finally{ xqBusy = false; }
+}
+// Cena po godzinach (AH), w nocy (NOC) i przed otwarciem (PRE) przy każdej spółce w każdej zakładce. Znika, gdy rusza kolejna sesja i jest świeższa cena z giełdy.
+let lqMax = 0;
+function ahOf(t){
+  const q = XQ && XQ.q[t]; if(!q || !q.p || !q.r || lqMax > q.t || Date.now() / 1000 - q.t > 5 * 86400) return null;
+  return {p: q.p, chg: q.p / q.r - 1, r: q.r, t: q.t, k: q.e != null ? 'PRE' : q.n != null ? 'NOC' : 'AH'};
+}
+const ahPx = p => num(p, p < 1 ? 4 : 2), ahCls = a => Math.abs(a.chg) < 5e-4 ? 'mut' : cls(a.chg);
+const ahLine = t => { const a = ahOf(t); return a ? `<div class="ahline"><b>${{AH: 'Po godzinach (AH)', NOC: 'W nocy', PRE: 'Przed otwarciem'}[a.k]}:</b> ${ahPx(a.p)} $ <b class="${ahCls(a)}">${spct(a.chg)}</b> <span class="mut">od zamknięcia ${ahPx(a.r)} $ · ${esc(lt(a.t))}</span></div>` : ''; };
+function ahAll(redo){
+  const V = document.querySelector('section.tab:not([hidden])'); if(!V) return;
+  if(redo){ V.querySelectorAll('.ahb').forEach(x => x.remove()); V.querySelectorAll('.tablewrap table').forEach(x => { x._fit = ''; }); }
+  if(tab === 'pm' || !XQ) return;          // Poza sesją pokazuje to w kolumnach
+  V.querySelectorAll('.tk').forEach(x => { if(x.nextElementSibling && x.nextElementSibling.classList.contains('ahb')) return; const a = ahOf(x.textContent.trim()); if(a) x.insertAdjacentHTML('afterend', `<span class="ahb ${ahCls(a)}" title="Cena i zmiana poza sesją, od zamknięcia giełdy">${a.k} ${ahPx(a.p)} (${spct(a.chg)})</span>`); });
+}
+async function pmOwn(){          // dane wybranej listy, potem rysowanie
+  if(!PMV) return;
+  await Promise.all([xqLoad(), ['sg', 'sim', 'sim2'].includes(PMV) && sgPoll(), PMV === 'sim2' && s2Poll(), PMV === 'top' && topPoll(), PMV === 'pd' && pdPoll(), PMV === 'bz' && bzPoll()]);
+  if(tab === 'pm') softRender();
+}
+function pmList(k){          // [{t, n: nazwa, en: cena wejścia, lb: od czego liczony wynik, side}] albo null, gdy lista jeszcze się nie wczytała
+  const gone = z => z.x.st === 'stop' || z.x.st === 'low', scan = f => DATA ? DATA.results.filter(f).map(r => ({t: r.ticker, n: r.name})) : null; let L = null;
+  if(k === 'watch') L = [...openTrades().map(t => ({t: t.t, en: t.en, lb: 'od kupna'})), ...Object.keys(ST.watch).filter(isW).map(t => ({t}))];
+  else if(k === 'scan') L = scan(() => true);
+  else if(k === 'mf') L = scan(isMF);
+  else if(k === 'bz') L = BZ && BZ.rows.filter(r => !r.stale).map(r => ({t: r.ticker, n: r.name}));
+  else if(k === 'pd') L = PD && PD.rows.filter(e => !e.end).sort((a, b) => b.ts - a.ts).map(e => ({t: e.t, n: e.name, en: e.p, lb: 'od złapania'}));
+  else if(k === 'top') L = TOPD && TOPD.log.filter(e => !e.end).sort((a, b) => a.d < b.d ? 1 : -1).map(e => ({t: e.t, n: e.name, en: e.e || e.p, lb: 'od typu', side: sysSide(e.s)}));
+  else if(k === 'sg') L = SG && SG.filter(e => !e.end).sort((a, b) => b.ts - a.ts).map(e => ({t: e.t, n: e.name, en: e.p, lb: 'od sygnału'}));
+  else if(k === 'sim') L = SG && simRows().filter(z => !gone(z)).map(({e}) => ({t: e.t, n: e.name, en: e.p, lb: 'od kupna'}));
+  else if(k === 'sim2') L = S2 && SG && s2Rows().filter(z => !gone(z)).map(({p, e, x}) => ({t: p.t, n: e.name, en: x.u.reduce((s, u) => s + u[1], 0) / x.u.length, lb: 'od kupna'}));
+  if(!L) return null;
+  const seen = new Set(); return L.filter(x => !seen.has(x.t) && seen.add(x.t));
+}
+function pmRow(x){          // wiersz jak w całym rynku: z dokładnego skanu, a gdy go tam nie ma, z notowania
+  const full = PM && PM.results.find(r => r.ticker === x.t), q = XQ && XQ.q[x.t], b = DATA && DATA.results.find(r => r.ticker === x.t), S = (c, r) => c == null ? undefined : {chg: c, p: r * (1 + c)};
+  const r = full ? {...full} : q ? {ticker: x.t, name: x.n || (b && b.name) || '', gap: q.p / q.r - 1, pm_price: q.p, prev_close: q.r, last_ts: q.t, ses: {after: S(q.a, q.r), night: S(q.n, q.r), pre: S(q.e, q.r)}, base_score: b ? b.score : null, vol_ratio_3d: b ? b.vol_ratio_3d : null, flags: [], signals: [], headlines: [], bars: '–'} : null;
+  if(r && x.en){ r.own = (x.side || 1) * (r.pm_price / x.en - 1); r.lb = x.lb; }
+  return r;
+}
+const ownChip = r => r.own == null ? '' : `<span class="flag ${r.own >= 0 ? 'green' : 'red'}">${r.lb} ${spct(r.own)}</span>`;
+
 function pmFiltered(){
   if(!PM) return [];
+  if(PMV){          // własna lista: bez progu zmiany i obrotu, żeby nic nie znikało
+    const c = PMCOLS.find(c => c.k === pmSort.key) || PMCOLS.find(c => c.k === 'gap');
+    return (pmList(PMV) || []).map(pmRow).filter(r => r && (!$('#pmUp').checked || r.gap > 0)).sort((a, b) => cmpVals(c.get(a), c.get(b), pmSort.dir));
+  }
   const minGap = (+$('#pmGap').value) / 100, mine = $('#pmMine').checked, hide = $('#pmHideSmall').checked, up = $('#pmUp').checked;
   let rows = PM.results.filter(r => {
     if(Math.abs(r.gap || 0) < minGap) return false;
@@ -1104,6 +1191,8 @@ function pmFiltered(){
 function renderPM(){
   const intro = $('#pmIntro'), area = $('#pmArea');
   $('#pmGapV').textContent = (+$('#pmGap').value) + '%';
+  $('#pmSrc').innerHTML = PMSRC.map(([k, l]) => { const L = k ? pmList(k) : null; return `<button type="button" data-pmv="${k}" class="${PMV === k ? 'pri' : ''}" aria-pressed="${PMV === k}">${l}${L ? ` <span>${L.length}</span>` : ''}</button>`; }).join('');
+  ['pmGap', 'pmMine', 'pmHideSmall'].forEach(id => { $('#' + id).closest('label').style.display = PMV ? 'none' : ''; });
   if(!PM){
     intro.innerHTML = 'Ruch poza sesją główną: po sesji (after-hours), w sesji nocnej i w premarkecie. Giełdy USA handlują teraz 23 godziny na dobę, a skaner sprawdza to co 30 minut.';
     area.innerHTML = `<div class="drop empty">${DB ? 'Brak danych. Pojawią się po pierwszym automatycznym skanie poza sesją albo po ręcznym uruchomieniu (GitHub → Actions → Run workflow → <b>ext</b>).' : 'Ta zakładka działa w trybie chmurowym (GitHub + Firebase).'}</div>`;
@@ -1114,7 +1203,8 @@ function renderPM(){
     + (pmFresh() ? '' : `<span class="warnc">Dane mają ponad 1,5 godziny. W czasie sesji głównej i przerwy ta zakładka pokazuje ostatni stan sprzed otwarcia.</span> `)
     + (PM.sources && PM.sources.yahoo_noc && /brak/.test(PM.sources.yahoo_noc) ? `<span class="warnc">Yahoo nie podało danych z sesji nocnej.</span> ` : '')
     + `<br><span class="mut">Zmiana = ostatnia cena względem zamknięcia ostatniej sesji głównej. Kolumna „Po sesji · noc · pre" pokazuje, gdzie była cena na koniec każdej części (też względem zamknięcia). „Wol." = wolumen poza sesją jako % normalnego, całego dnia. Yahoo często nie podaje obrotu poza sesją, wtedy jest „brak danych”. Handel poza sesją jest cienki: to filtr, który mówi, na jaki wykres spojrzeć, a nie sygnał do wejścia. Godziny (czas UK, zimą): po sesji 21:00–01:00, noc 02:00–09:00, premarket 09:00–14:30.</span>`;
-  const rows = pmFiltered();
+  const rows = pmFiltered(), src = PMV ? pmList(PMV) : null, dead = src && XQ ? src.filter(x => !pmRow(x)).map(x => x.t) : [];
+  const none = !PMV ? 'Brak spółek spełniających filtry.' : !src || !XQ ? 'Ładuję…' : !src.length ? (PMV === 'watch' ? 'Nie masz jeszcze obserwowanych spółek. Dotknij ★ przy spółce, a pojawi się tutaj.' : 'Ta lista jest teraz pusta.') : $('#pmUp').checked ? 'Żadna z tych spółek nie rośnie teraz poza sesją.' : 'Żadna z tych spółek nie ma teraz handlu poza sesją.';
   sortBar('#pmSortSel', '#pmDir', PMCOLS, pmSort);
   const head = PMCOLS.map(c => `<th class="${c.l ? 'l' : ''} ${c.nosort ? 'ns' : ''}" data-tbl="pm" data-k="${c.k}">${c.t}${pmSort.key === c.k ? `<span class="arr">${pmSort.dir < 0 ? '▼' : '▲'}</span>` : ''}</th>`).join('');
   const body = rows.map(r => `<tr class="rw" data-pm="${esc(r.ticker)}">
@@ -1123,17 +1213,20 @@ function renderPM(){
       <td class="${cls(r.gap)}"><b>${spct(r.gap)}</b></td><td>${num(r.pm_price)}</td><td>${num(r.prev_close)}</td>
       <td style="white-space:nowrap">${sesCell(r)}</td><td>${pct(r.pm_vol_ratio, 0)}</td><td>${money(r.pm_dollar)}</td><td class="mut">${esc(lt(r.last_ts))}</td>
       <td>${r.base_score != null ? num(r.base_score, 0) : '<span class="mut">–</span>'}</td><td><b>${num(r.pm_score, 0)}</b></td>
-      <td class="l">${r.flags.map(flagHtml).join('')}</td></tr>`).join('');
+      <td class="l">${ownChip(r)}${r.flags.map(flagHtml).join('')}</td></tr>`).join('');
   const mcards = rows.map(r => `<div class="mcard" data-pm="${esc(r.ticker)}">
       <div class="mtop"><span class="star ${isMine(r.ticker) ? 'on' : ''}" data-star="${esc(r.ticker)}">★</span><span class="tk">${esc(r.ticker)}</span><span class="nm2">${esc(r.name)}</span><span class="msc ${cls(r.gap)}"><b>${spct(r.gap)}</b></span></div>
       <div class="mrow"><span>${num(r.pm_price)} <span class="mut">(zamk. ${num(r.prev_close)})</span></span>${r.pm_dollar ? `<span>Wol. <b>${pct(r.pm_vol_ratio, 0)}</b></span><span>${money(r.pm_dollar)} $</span>` : '<span class="mut">brak danych o obrocie</span>'}${r.base_score != null ? `<span>Score ${num(r.base_score, 0)}</span>` : ''}</div>
       <div class="mrow"><span class="mut">po sesji · noc · pre:</span><span>${sesCell(r)}</span>${r.last_ts ? `<span class="mut">ost. transakcja ${esc(lt(r.last_ts))}</span>` : ''}</div>
-      ${r.flags.length ? `<div class="mflags">${r.flags.map(flagHtml).join('')}</div>` : ''}</div>`).join('');
-  area.innerHTML = `<div class="mcards">${mcards || '<div class="empty">Brak spółek spełniających filtry.</div>'}</div>
-    <div class="tablewrap tw-cards"><table class="narrow"><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${PMCOLS.length}" class="empty">Brak spółek spełniających filtry.</td></tr>`}</tbody></table></div>`;
+      ${r.flags.length || r.own != null ? `<div class="mflags">${ownChip(r)}${r.flags.map(flagHtml).join('')}</div>` : ''}</div>`).join('');
+  const cmp = viewArea(area, 'pm'); $('#pmView').innerHTML = viewBtns('pm');
+  const own = rows.find(r => r.own != null), dn = rows.filter(r => r.gap < -5e-4).length, up = rows.filter(r => r.gap > 5e-4).length, avg = rows.length ? rows.reduce((s, r) => s + r.gap, 0) / rows.length : null;
+  const list = !cmp ? '' : rows.length ? lstTable('', [['Spółka', 'l'], ['Zmiana'], ['Cena'], [own ? own.lb[0].toUpperCase() + own.lb.slice(1) : 'Obrót'], ['Score']], rows.map(r => `<tr data-pm="${esc(r.ticker)}"><td class="l"><span class="tk">${esc(r.ticker)}</span>${isMine(r.ticker) ? ' ★' : ''}<div class="nmx">${esc(r.name)}</div></td><td class="${cls(r.gap)}"><b>${spct(r.gap)}</b></td><td>${num(r.pm_price)}</td>${own ? `<td class="${cls(r.own)}">${spct(r.own)}</td>` : `<td>${r.pm_dollar ? money(r.pm_dollar) : '–'}</td>`}<td>${r.base_score != null ? num(r.base_score, 0) : '–'}</td></tr>`)) : `<div class="empty">${none}</div>`;
+  area.innerHTML = `${PMV && rows.length ? `<div class="note" style="margin:0 0 10px">Poza sesją rośnie <b class="pos">${up}</b>, spada <b class="neg">${dn}</b>, średnia zmiana ${avg == null ? '–' : `<b class="${cls(avg)}">${spct(avg)}</b>`}.${own ? ` „${own.lb[0].toUpperCase() + own.lb.slice(1)}” to wynik przy cenie poza sesją.` : ''}${dead.length ? ` Bez handlu poza sesją: ${dead.map(esc).join(', ')}.` : ''}</div>` : ''}${list}<div class="mcards">${mcards || `<div class="empty">${none}</div>`}</div>
+    <div class="tablewrap tw-cards"><table class="narrow"><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${PMCOLS.length}" class="empty">${none}</td></tr>`}</tbody></table></div>`;
 }
 function openPmDetail(t){
-  const r = PM && PM.results.find(x => x.ticker === t); if(!r) return;
+  const r = PM && (PM.results.find(x => x.ticker === t) || pmRow((PMV && (pmList(PMV) || []).find(x => x.t === t)) || {t})); if(!r) return;
   const base = DATA && DATA.results.find(x => x.ticker === t);
   $('#detail').innerHTML = `<button class="x" data-close="detail">×</button>
     <h2>${esc(r.ticker)} <span style="font-size:15px;font-family:system-ui" class="${cls(r.gap)}">${num(r.pm_price)} (${spct(r.gap)})</span></h2>
@@ -1169,7 +1262,7 @@ try{ chR = localStorage.getItem('swing_chr') || '3m'; }catch(e){}
 if(!CR.some(x => x[0] === chR)) chR = '3m';
 let chS = 'c';                // c = świece, l = linia
 try{ chS = localStorage.getItem('swing_chs') === 'l' ? 'l' : 'c'; }catch(e){}
-const chartBox = (t, P, mark) => `<div class="sec chart" data-chart="${esc(t)}" data-lines='${esc(JSON.stringify(mark || (P ? [['stop', P.entry - 2 * P.N], ...(P.wait ? [['wejście', P.entry]] : [])] : []))).replace(/'/g, '&#39;')}'><div class="chh"><h3>Wykres</h3><div class="seg" role="group" aria-label="Rodzaj wykresu">${[['c', 'Świece'], ['l', 'Linia']].map(([k, l]) => `<button type="button" class="sm${k === chS ? ' pri' : ''}" data-chs="${k}" aria-pressed="${k === chS}">${l}</button>`).join('')}</div></div>
+const chartBox = (t, P, mark) => `<div class="sec chart" data-chart="${esc(t)}" data-lines='${esc(JSON.stringify(mark || (P ? [['stop', P.entry - 2 * P.N], ...(P.wait ? [['wejście', P.entry]] : [])] : []))).replace(/'/g, '&#39;')}'>${ahLine(t)}<div class="chh"><h3>Wykres</h3><div class="seg" role="group" aria-label="Rodzaj wykresu">${[['c', 'Świece'], ['l', 'Linia']].map(([k, l]) => `<button type="button" class="sm${k === chS ? ' pri' : ''}" data-chs="${k}" aria-pressed="${k === chS}">${l}</button>`).join('')}</div></div>
   <div class="rng" role="group" aria-label="Zakres wykresu">${CR.map(([k, l]) => `<button type="button" class="sm${k === chR ? ' pri' : ''}" data-chr="${k}" aria-pressed="${k === chR}">${l}</button>`).join('')}</div><div class="chw"></div><div class="chv"></div></div>`;
 async function chLoad(t, k){
   const c = CH[t] = CH[t] || {}, [node, ttl] = CHS[k];
@@ -1436,7 +1529,7 @@ function renderSim(){
       <div style="flex-basis:100%"><div class="simwin"><i style="width:${up / all.length * 100}%"></i><i style="width:${dn / all.length * 100}%"></i></div><div class="simsub" style="display:flex;justify-content:space-between"><span class="pos">▲ na plusie: ${up}</span><span class="neg">▼ na minusie: ${dn}</span></div><div class="simsub" id="simRest" style="margin-top:4px">${[flat ? `bez zmian: <b>${flat}</b>` : '', wait ? `czekają na sesję: <b>${wait}</b>` : '', `razem spółek: <b>${all.length}</b>`].filter(Boolean).join(' · ')}</div></div></div>
     <div class="cards" style="padding:0 0 8px">${[[`Trzymane: ${nOpen}`, usdC(op.length ? S(op) : null)], [`Sprzedane: ${so.length}`, usdC(so.length ? S(so) : null)], ['Średnio po tygodniu', wa == null ? '–' : `<span class="${cls(wa)}">${spct(wa)}</span>`], ['S&amp;P 500 w tym czasie', sa == null ? '–' : `<span class="${cls(sa)}">${spct(sa)}</span>`]].map(([k, v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('')}</div>
     ${simBar()}<div class="form"><label>Pokaż<select id="simSt">${[['', 'wszystkie'], ['open', 'trzymane'], ['sold', 'sprzedane']].map(([k, l]) => `<option value="${k}"${SIMF.st === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label><label>Sortuj<select id="simSo">${Object.entries(SIMSO).map(([k, v]) => `<option value="${k}"${SIMF.so === k ? ' selected' : ''}>${v[0]}</option>`).join('')}</select></label></div>
-    ${!rows.length ? '<div class="empty" style="padding:16px">Brak spółek w tym widoku.</div>' : simView === 'l' ? `<div class="tablewrap" style="margin-bottom:12px"><table class="narrow" data-s="simL" style="min-width:760px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Zmiana</th><th class="ns">Wynik</th><th class="ns">Kupno</th><th class="ns">Teraz</th><th class="ns">Sprzedaj poniżej</th><th class="l ns">Stan</th><th class="l ns">Wiadomość</th><th class="ns">Kupiono</th><th class="ns">Po tygodniu</th></tr></thead><tbody>${rows.map(line).join('')}</tbody></table></div>` : `<div class="simlist">${rows.map(card).join('')}</div>`}
+    ${!rows.length ? '<div class="empty" style="padding:16px">Brak spółek w tym widoku.</div>' : simView === 'l' ? `<div class="tablewrap" style="margin-bottom:12px"><table class="narrow lst" data-s="simL" style="min-width:760px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Zmiana</th><th class="ns">Wynik</th><th class="ns">Kupno</th><th class="ns">Teraz</th><th class="ns">Sprzedaj poniżej</th><th class="l ns">Stan</th><th class="l ns">Wiadomość</th><th class="ns">Kupiono</th><th class="ns">Po tygodniu</th></tr></thead><tbody>${rows.map(line).join('')}</tbody></table></div>` : `<div class="simlist">${rows.map(card).join('')}</div>`}
     <div class="note" style="margin-bottom:12px">Pasek: środek to cena kupna, zielony w prawo to zysk, czerwony w lewo to strata, a lewy koniec to stop. Dotknij spółki, żeby otworzyć jej opis. Ceny w sesji odświeżają się co minutę, a sprzedaż potwierdza wieczorny skan.${rows.some(z => z.e.a) ? ' * Cena przybliżona: wiadomość sprzed powstania zakładki Sygnały.' : ''} Żeby naprawdę trzymać teraz ${nOpen} pozycji po ${usd(SIMC)}, trzeba by mieć ${usd(nOpen * SIMC)}. Nie liczę prowizji, przewalutowania i różnicy między ceną kupna a sprzedaży, więc w prawdziwym życiu wynik byłby trochę gorszy. Nie dokładam do pozycji, jak robili Żółwie. Jedna spółka może być kupiona ponownie dopiero po sprzedaży. Wiadomości wysłanych tylko ze względu na Twoje ★ tu nie ma, bo baza jest publiczna.</div>
     ${kinds.length ? `<div class="box"><h3>Które wiadomości zarabiają</h3><div class="tablewrap"><table class="narrow" data-s="simk" style="min-width:0;width:100%"><thead><tr><th class="l ns">Wiadomość</th><th class="ns">Ile</th><th class="ns">Na plusie</th><th class="ns">Średnio</th><th class="ns">Razem</th></tr></thead><tbody>${kinds.map(([k, a]) => { const m = S(a) / SIMC / a.length; return `<tr><td class="l" style="white-space:normal">${SK[k][1]}</td><td>${a.length}</td><td>${a.filter(z => simF(z.x.r) > 0).length}</td><td data-v="${m}" class="${cls(m)}">${spct(m)}</td><td data-v="${S(a)}">${usdC(S(a))}</td></tr>`; }).join('')}</tbody></table></div><div class="note">Wnioski mają sens dopiero przy co najmniej ok. 30 sprzedanych spółkach danego rodzaju.</div></div>` : ''}${legend('sim', 'msg', 'kol', 'sl')}`;
   simBarBind(area, renderSim);
@@ -1507,7 +1600,7 @@ function renderSim2(){
       ${row('Wynik', usdC(A.pl), usdC(B.pl), tie ? null : d)}${row('Zysk od włożonych pieniędzy', pc(A), pc(B), Math.abs(dr) < 5e-4 ? null : dr)}${row('Włożone pieniądze', usd(A.inv), usd(B.inv))}${row('Na plusie / na minusie', pm(A), pm(B))}${row('Trzymane / sprzedane', `${A.n - A.sold} / ${A.sold}`, `${B.n - B.sold} / ${B.sold}`)}</tbody></table></div>
       <p style="margin:10px 0 0">${verdict}</p><div class="note">${Math.min(A.sold, B.sold) < 30 ? `Na prawdziwy wniosek jest za wcześnie. Ma on sens dopiero, gdy w obu będzie ok. 30 sprzedanych spółek (teraz ${A.sold} i ${B.sold}).` : 'Sprzedanych spółek jest już dość, żeby porównanie coś mówiło.'} Dokupowanie pomaga przy długich, mocnych trendach, a szkodzi, gdy cena zaraz zawraca.</div></div>
     ${simBar()}<div class="form"><label>Sortuj<select id="s2So">${Object.entries(S2SO).map(([k, v]) => `<option value="${k}"${S2F.so === k ? ' selected' : ''}>${v[0]}</option>`).join('')}</select></label></div>
-    ${simView === 'l' ? `<div class="tablewrap" style="margin-bottom:12px"><table class="narrow" data-s="sim2L" style="min-width:860px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Zmiana</th><th class="ns">Wynik</th><th class="ns">Porcje</th><th class="ns">Średnio kupno</th><th class="ns">Teraz</th><th class="ns">Sprzedaj poniżej</th><th class="ns">Dokup przy</th><th class="l ns">Stan</th><th class="ns">Włożone</th><th class="ns">W Symulatorze 1</th><th class="ns">Kupiono</th></tr></thead><tbody>${rows.map(line).join('')}</tbody></table></div>` : `<div class="simlist">${rows.map(card).join('')}</div>`}
+    ${simView === 'l' ? `<div class="tablewrap" style="margin-bottom:12px"><table class="narrow lst" data-s="sim2L" style="min-width:860px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Zmiana</th><th class="ns">Wynik</th><th class="ns">Porcje</th><th class="ns">Średnio kupno</th><th class="ns">Teraz</th><th class="ns">Sprzedaj poniżej</th><th class="ns">Dokup przy</th><th class="l ns">Stan</th><th class="ns">Włożone</th><th class="ns">W Symulatorze 1</th><th class="ns">Kupiono</th></tr></thead><tbody>${rows.map(line).join('')}</tbody></table></div>` : `<div class="simlist">${rows.map(card).join('')}</div>`}
     ${K ? `<div class="box" id="s2Acc" style="margin-top:12px"><h3>Konto Żółwi za ${usd(K.cap)}, ze wszystkimi limitami</h3><p>Tu zasady są najostrzejsze: kupuję tylko prawdziwe wybicia, porcja to ryzyko 1% konta na ruch o 1N, a porcji może być najwyżej 4 na spółkę, 6 w sektorze, 10 w pokrewnych sektorach i 12 razem. Po stracie 10% kolejne porcje są o 20% mniejsze.</p>
       <div class="cards" style="padding:4px 0 8px">${[['Stan konta', usdN(K.cap + kpl)], ['Wynik', usdC(kpl)], ['Zajęte porcje', `${ku} z 12`], ['W akcjach', usdN(kin)]].map(([k, v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('')}</div>
       ${kin > K.cap + kpl ? `<div class="note warnc">Akcje kosztują więcej, niż jest na koncie. Żółwie grali na kontraktach, gdzie wystarczał mały depozyt. Na zwykłym koncie z ${usd(K.cap)} tylu porcji nie da się kupić bez pożyczonych pieniędzy.</div>` : ''}
@@ -1618,13 +1711,29 @@ function pdNow(e){          // cena teraz: co minutę z sesji, a poza nią z ost
 }
 const pdP = x => num(x, x < 1 ? 4 : 2) + ' $';
 const pdSes = {pre: 'przed sesją', after: 'po sesji', night: 'w nocy'};
+// Dlaczego skaner dodał spółkę do zakładki: zdania z liczb zapisanych w chwili złapania
+function pdWhy(e){
+  const m = e.m0 ?? e.m, mp = (e.m0 != null ? e.mp0 : e.mp) || 0, x = v => num(v, v < 10 ? 1 : 0) + '×', out = [], ext = pdSes[e.ses];
+  const red = m ? `Na Reddicie pojawiło się <b>${m}</b> wpisów o niej, a dzień wcześniej ${mp ? `<b>${mp}</b>` : 'żadnego'}.` : '', vol = e.rv ? `wolumen był <b>${x(e.rv)}</b> normy` : '';
+  if(ext) out.push(`Kurs skoczył ${ext} o <b>${spct(e.chg)}</b> od ostatniego zamknięcia${vol ? `, a ${vol}` : ''}.`);
+  else if(e.k0 === 'vol') out.push(`Nagły wybuch handlu: ${vol || 'wolumen mocno urósł'}, a kurs w sesji prawie stał${e.chg != null ? ` (<b>${spct(e.chg)}</b>)` : ''}. Ktoś mocno nią handluje, zanim cena ruszyła.`);
+  else if(e.k0 === 'early') out.push(`Szum na Reddicie rośnie, a kurs jeszcze stoi${e.chg != null ? ` (<b>${spct(e.chg)}</b> w dniu)` : ''}. ${red}`);
+  else if(e.k0 === 'squeeze') out.push(`${e.sh != null ? `<b>${pct(e.sh, 0)}</b> akcji sprzedano na krótko` : 'Dużo akcji sprzedano na krótko'}, a szum rośnie. ${red} Gdy kurs pójdzie w górę, grający na spadek muszą odkupować akcje i mogą go wypchnąć jeszcze wyżej.`);
+  else if(e.k0 === 'jump' && !(e.chg >= .3)) out.push(`Zrobiło się o niej głośno, a kurs był już po dużym skoku${e.chg != null ? ` (w dniu dodania <b>${spct(e.chg)}</b>)` : ''}. ${red}`);
+  else out.push(`Kurs skoczył w jeden dzień o <b>${spct(e.chg)}</b>${vol ? `, a ${vol}` : ''}.`);
+  if(e.gx != null && Math.abs(e.gx) >= .03) out.push(`Po sesji ${e.gx > 0 ? 'wzrosła' : 'spadła'} o kolejne <b>${pct(Math.abs(e.gx))}</b> i dopiero po tej cenie ją złapałem.`);
+  if(red && !['early', 'squeeze'].includes(e.k0) && !out[0].includes('Reddicie')) out.push(red);
+  if(e.k !== e.k0 && PK[e.k]) out.push(`Później sytuacja się zmieniła na: <b>${PK[e.k][1]}</b>.`);
+  const news = e.heads.length ? `<b>Co mogło to wywołać:</b> „${esc(e.heads[0])}”` : e.nw == null ? '' : '<b>Co mogło to wywołać:</b> nie znalazłem newsa o tej spółce z ostatnich 3 dni. Ruch bez wyraźnego powodu to częsty znak pompowania.';
+  return `<div class="pdwhy"><b class="t">Dlaczego tu jest</b><div>${out.join(' ')}</div>${news ? `<div>${news}</div>` : ''}<div class="mut">Dodana ${sgWhen(e)}${ext ? ' ' + ext : ''} po cenie ${pdP(e.p)}.</div></div>`;
+}
 function pdDetail(e){
   const q = encodeURIComponent('$' + e.t + ' OR ' + e.t), L = (h, t) => `<a class="btn" target="_blank" rel="noopener" href="${h}">${t}</a>`, h = (k, l) => `<div><span>${l}:</span> ${e[k] == null ? '<span class="mut">jeszcze trwa</span>' : `<b class="${cls(e[k])}">${spct(e[k])}</b>`}</div>`;
   return `<div class="box" id="pdDet"><h3>${esc(e.t)} <span class="mut" style="font-weight:400">${esc(e.name || '')}</span></h3>
-    <div style="margin:6px 0"><span class="flag ${PK[e.k][0]}">${PK[e.k][1]}</span> ${PK[e.k][2]}</div>${chartBox(e.t, null, [['złapana', e.p]])}
+    <div style="margin:6px 0"><span class="flag ${PK[e.k][0]}">${PK[e.k][1]}</span>${e.risk === 2 ? '<span class="flag red">wysokie ryzyko</span>' : ''}</div>${pdWhy(e)}${chartBox(e.t, null, [['złapana', e.p]])}
     <div class="kv">${h('h1', 'Po 1 sesji')}${h('h5', 'Po 5 sesjach')}${h('h10', 'Po 10 sesjach')}<div><span>Wartość spółki:</span> ${e.mc ? money(e.mc) + ' $' : '–'}</div><div><span>Akcje w obrocie:</span> ${e.fl ? money(e.fl) : '–'}</div><div><span>Sprzedane na krótko:</span> ${e.sh != null ? pct(e.sh, 0) : '–'}</div><div><span>Newsy w Yahoo, 3 dni:</span> ${e.nw ?? '–'}</div></div>
     ${e.why.length ? `<div style="margin:8px 0"><b>Na co uważać:</b> <span class="mut">${e.why.map(esc).join(' · ')}</span></div>` : ''}
-    ${e.heads.length ? `<ul class="sig">${e.heads.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    ${e.heads.length > 1 ? `<ul class="sig">${e.heads.slice(1).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
     <div class="note"><b>Bez planu wejścia:</b> przy takich skokach cena potrafi przelecieć przez stop loss, więc strata może być dużo większa niż zaplanowana.</div>
     <div class="dbtns">${L('https://www.reddit.com/search/?q=' + q + '&sort=new&t=week', 'Wpisy na Reddicie')} ${L('https://stocktwits.com/symbol/' + e.t, 'StockTwits')} ${L('https://finance.yahoo.com/quote/' + e.t + '/news', 'Newsy')} <button type="button" data-star="${esc(e.t)}">${isW(e.t) ? '★ Obserwujesz' : '☆ Obserwuj'}</button></div></div>`;
 }
@@ -1639,11 +1748,13 @@ function renderPD(){
       <div class="simlab" style="margin-top:8px"><div>złapana po<b>${pdP(e.p)}</b></div><div>${e.end ? 'po 10 sesjach' : 'teraz'}${x.live ? ' <span class="livedot">●</span>' : ''}<b class="${c}">${pdP(x.p)}</b></div><div>szczyt / dołek<b>${spct(x.hi, 0)} / ${spct(x.lo, 0)}</b></div></div>
       <div style="margin-top:9px"><span class="flag ${PK[e.k][0]}">${PK[e.k][1]}</span>${e.risk === 2 ? '<span class="flag red">wysokie ryzyko</span>' : ''}${tagHtml(e)}</div>
       <div class="simft">Złapana ${sgWhen(e)}${pdSes[e.ses] ? ' ' + pdSes[e.ses] : ''}${e.chg != null ? `, wtedy ${spct(e.chg)} w dniu` : ''}${inf ? '<br>' + inf : ''}</div></div>`; };
+  const line = e => { const x = pdNow(e), f = Math.abs(x.r) < 5e-4 ? 0 : x.r; return `<tr data-pd="${esc(e.id)}"><td class="l"><span class="tk">${esc(e.t)}</span>${isW(e.t) ? ' ★' : ''}<div class="nmx">${esc(e.name || '')}</div></td><td data-v="${x.r}" class="${f > 0 ? 'pos' : f < 0 ? 'neg' : 'mut'}"><b>${spct(f)}</b></td><td data-v="${x.p}">${pdP(x.p)}${x.live ? '<span class="livedot">●</span>' : ''}</td><td class="l"><span class="flag ${PK[e.k][0]}">${PK[e.k][1]}</span></td><td class="wd" data-v="${e.p}">${pdP(e.p)}</td><td class="wd" data-v="${x.hi}">${spct(x.hi, 0)} / ${spct(x.lo, 0)}</td><td class="wd" data-v="${e.rv ?? ''}">${e.rv ? num(e.rv, e.rv < 10 ? 1 : 0) + '×' : '–'}</td><td class="wd" data-v="${e.mc ?? ''}">${e.mc ? money(e.mc) + ' $' : '–'}</td><td class="wd" data-v="${e.ts}">${sgWhen(e)}</td></tr>`; };
   const done = k => { const v = PD.rows.filter(e => e.k0 === k && e.h5 != null).map(e => e.h5).sort((a, b) => a - b); return v.length < 10 ? `<span class="mut">za mało (${v.length} z 10)</span>` : `<b class="${cls(v[v.length >> 1])}">${spct(v[v.length >> 1])}</b>, na plusie ${pct(v.filter(x => x > 0).length / v.length, 0)}`; };
   area.innerHTML = `${intro}<div class="cards" style="padding:4px 0 8px">${Object.keys(PK).map(k => `<div class="card clk${PF.k === k ? ' on' : ''}" data-pk="${k}" role="button" tabindex="0" aria-pressed="${PF.k === k}"><div class="k">${PK[k][1]}</div><div class="v">${cnt(k)}</div></div>`).join('')}</div>
     <div class="form"><label>Sytuacja<select id="pdKind">${opt([['', `wszystkie (${all.length})`], ...Object.keys(PK).map(k => [k, `${PK[k][1]} (${cnt(k)})`])], PF.k)}</select></label><label>Kiedy<select id="pdWhen">${opt([['', 'wszystkie dni'], ['d', 'dzisiaj'], ['3', 'ostatnie 3 dni']], PF.w)}</select></label><label>Sortuj<select id="pdSo">${opt(Object.entries(PDSO).map(([k, v]) => [k, v[0]]), PF.so)}</select></label></div>
     <div id="pdDetWrap">${sel ? pdDetail(sel) : ''}</div>
-    ${rows.length ? `<div class="simlist">${rows.slice(0, pdMax).map(card).join('')}</div>${rows.length > pdMax ? `<div style="margin:0 0 12px"><button type="button" id="pdMore">Pokaż więcej (${rows.length - pdMax})</button></div>` : ''}` : `<div class="empty" style="padding:16px">${PD.rows.length ? 'Brak spółek w tym widoku.' : 'Jeszcze pusto. Spółki pojawią się po najbliższym przebiegu skanera.'}</div>`}
+    <div class="lstbar"><span class="simsub">Spółek: ${rows.length}</span>${viewBtns('pd')}</div>
+    ${rows.length ? `${vwOf('pd') === 'l' ? lstTable('pdL', [['Spółka', 'l'], ['Od złapania'], ['Teraz'], ['Sytuacja', 'l'], ['Złapana po', 'wd'], ['Szczyt / dołek', 'wd'], ['Wolumen', 'wd'], ['Wartość', 'wd'], ['Kiedy', 'wd']], rows.slice(0, pdMax).map(line)) : `<div class="simlist">${rows.slice(0, pdMax).map(card).join('')}</div>`}${rows.length > pdMax ? `<div style="margin:0 0 12px"><button type="button" id="pdMore">Pokaż więcej (${rows.length - pdMax})</button></div>` : ''}` : `<div class="empty" style="padding:16px">${PD.rows.length ? 'Brak spółek w tym widoku.' : 'Jeszcze pusto. Spółki pojawią się po najbliższym przebiegu skanera.'}</div>`}
     <div class="box"><h3>Co zwykle dzieje się potem?</h3><div class="tablewrap"><table class="narrow" data-s="pdst" style="min-width:560px;width:100%"><thead><tr><th class="l ns">Sytuacja</th><th class="ns">Typowo po 5 sesjach</th><th class="ns">Na plusie</th><th class="ns">Jeszcze +30% w górę</th><th class="ns">Spadek o 30%</th><th class="l ns">Nasze, po 5 sesjach</th></tr></thead><tbody>
       ${PDSTAT.map(([k, n, m, w, u, d]) => `<tr><td class="l">${PK[k][1]}</td><td data-v="${m}" class="${m ? cls(m) : 'mut'}">${m ? spct(m, 0) : 'bez zmian'}</td><td data-v="${w}">${pct(w, 0)}</td><td data-v="${u}">${pct(u, 0)}</td><td data-v="${d}">${pct(d, 0)}</td><td class="l">${done(k)}</td></tr>`).join('')}</tbody></table></div>
       <div class="note">Sprawdzone na ${PDSTAT.reduce((s, x) => s + x[1], 0).toLocaleString('pl-PL')} takich dniach z ostatniego roku na giełdach w USA. „Jeszcze +30%” i „spadek o 30%” to szczyt i dołek w ciągu 10 sesji, a jedna spółka mogła zaliczyć oba. Kto kupił po skoku i trzymał, zwykle tracił. Liczone od ceny zamknięcia, bez kosztów i bez spółek, które zniknęły już z giełdy, więc w prawdziwym życiu byłoby jeszcze trochę gorzej.</div></div>
@@ -1656,6 +1767,91 @@ function renderPD(){
   const mb = $('#pdMore'); if(mb) mb.onclick = () => { pdMax += 40; renderPD(); };
   area.querySelectorAll('[data-pd]').forEach(x => x.addEventListener('click', () => { pdSel = pdSel === x.dataset.pd ? null : x.dataset.pd; renderPD(); if(pdSel) $('#pdDetWrap').scrollIntoView({behavior: 'smooth', block: 'start'}); }));
 }
+
+// ===================== Top typy i Bessa: ranking całego rynku według sprawdzonych zasad (sys_pick w skanerze) =====================
+let TOPD = null, topBusy = false, topAt = 0;
+const TV = {top: 'dip', bear: 'bl'};
+let sysRulesOpen = true; try{ sysRulesOpen = localStorage.getItem('swing_rules') !== '0'; }catch(e){}
+// c: kryteria (takie same progi jak w sys_pick), how: jak to grać, st: wynik sprawdzianu [ile pozycji, średnio, S&P w tym czasie, na plusie, co dziesiąta najgorsza, średnio ze stopem 2N], y: średnio na pozycję w kolejnych latach
+const SYSI = {
+  dip: {w: 'top', n: '1. Korekta lidera', ic: '💎', side: 1, h: 10, sub: 'Kolejność: najpierw te, które rosły najmocniej w stosunku do swoich wahań. Dotknij, żeby zobaczyć wykres.',
+    c: ['W ciągu roku rosła mocniej niż <b>80% rynku</b> (nie licząc ostatniego miesiąca).', 'Kurs jest <b>nad średnią z 200 dni</b>, więc trend trwa.', 'Od kilku dni spada: <b>RSI z 2 dni poniżej 10</b>. Kupujesz przecenę lidera, a nie szczyt.', 'Średni obrót <b>ponad 100 mln $ dziennie</b> i cena powyżej 5 $.', 'Nie jest „za późno”: bez skoku o ponad 25% w 5 dni.', 'Na liście najwyżej 10 spółek.'],
+    how: 'kupno na otwarciu następnej sesji, wyjście po 10 sesjach. Stop 2N jak u Żółwi.', src: 'moje połączenie dwóch znanych rzeczy: siły z ostatniego roku (momentum) i zasady Larry’ego Connorsa „kupuj krótką przecenę w trendzie”.',
+    st: [5350, 0.0085, 0.0046, 0.539, -0.11, 0.0065], per: "3321 spółek z USA, 12.2019–12.2026", y: [[2019, 0.0334], [2020, 0.0264], [2021, -0.0012], [2022, 0.0041], [2023, 0.0076], [2024, 0.0185], [2025, 0.0048], [2026, 0.0008]], note: "Przewaga nad S&amp;P 500 jest mała: ok. 0,4 punktu procentowego na pozycję. Na spółkach, których nie użyłem przy wyborze zasad, było to tylko +0,50% wobec +0,42% dla S&amp;P 500. W 2025 i 2026 roku system nie był lepszy od S&amp;P 500.", cells: x => [['w rok', spct(x.mom, 0)], ['RSI z 2 dni', num(x.rsi2, 0)]]},
+  mom: {w: 'top', n: '2. Równy trend', ic: '🚀', side: 1, h: 40, sub: 'Kolejność: tempo wzrostu z 90 dni razy to, jak równo spółka rosła. Dotknij, żeby zobaczyć wykres.',
+    c: ['<b>S&amp;P 500 jest nad średnią z 200 dni.</b> W bessie ten system stoi.', 'Najszybszy i najrówniejszy wzrost w ostatnie <b>90 dni</b>. Od tego zależy miejsce na liście.', 'Kurs jest <b>nad średnią ze 100 dni</b>.', 'Żadnego jednodniowego skoku ani spadku o <b>ponad 15%</b> w 90 dni.', 'Średni obrót <b>ponad 100 mln $ dziennie</b> i cena powyżej 5 $.', 'Nie jest „za późno”: bez skoku o ponad 25% w 5 dni.', 'Na liście najwyżej 10 spółek.'],
+    how: 'kupno na otwarciu następnej sesji i trzymanie 40 sesji, czyli ok. 2 miesiące. Stop 2N pilnuje straty, ale w tym systemie często wyrzuca za wcześnie.', src: 'zasady Andreasa Clenowa z książki „Stocks on the Move”, z moim dodatkiem: duży obrót i odrzucanie spółek za późno.',
+    st: [868, 0.0481, 0.019, 0.57, -0.199, 0.025], per: "3321 spółek z USA, 12.2019–12.2026", y: [[2019, 0.0409], [2020, 0.1188], [2021, 0.0181], [2022, -0.0281], [2023, 0.0247], [2024, 0.0648], [2025, 0.1238], [2026, -0.0264]], note: "Największe zyski, ale i największe wahania. Stop 2N zamykał 65% pozycji przed czasem i zmniejszał średni wynik o połowę. W 2022 i 2026 roku system tracił.", cells: x => [['w rok', spct(x.mom, 0)], ['siła trendu', num(x.clen, 1)]]},
+  bl: {w: 'bear', n: '1. Odbicie lidera', ic: '🟢', side: 1, h: 10, sub: 'Kupno silnych spółek w dniu paniki. Dotknij, żeby zobaczyć wykres.', wait: 'Jest bessa, ale dziś nie ma paniki na rynku. System czeka na dzień, gdy RSI z 2 dni dla S&amp;P 500 spadnie poniżej 10.',
+    c: ['<b>S&amp;P 500 jest pod średnią z 200 dni</b>, czyli trwa bessa.', 'Na rynku panika: <b>RSI z 2 dni dla S&amp;P 500 poniżej 10</b>.', 'Spółka mimo bessy jest <b>nad swoją średnią z 200 dni</b>, a w rok rosła mocniej niż 80% rynku.', 'Jej też dostało się przy okazji: <b>RSI z 2 dni poniżej 10</b>.', 'Obrót większy niż u połowy rynku.', 'Na liście najwyżej 10 spółek.'],
+    how: 'kupno na otwarciu następnej sesji, wyjście po 10 sesjach.', src: 'najsilniejsze odbicia zdarzają się w bessie, zaraz po dniach paniki. Kupujemy wtedy tylko spółki, które bessy prawie nie czują.',
+    st: [1004, 0.0163, 0.01, 0.583, -0.096, 0.0103], per: "wszystkie okresy pod średnią z 200 dni od 2007 roku", y: [[2008, -0.019], [2010, 0.0235], [2011, 0.0099], [2014, 0.0967], [2015, 0.0139], [2016, 0.0171], [2018, -0.01], [2019, 0.0595], [2020, -0.0682], [2022, 0.0228], [2023, 0.0387], [2025, 0.054], [2026, 0.0944]], note: "Bess było za mało, żeby mieć pewność. W 2008, 2018 i 2020 roku kupowanie w panice kończyło się stratą. Lata z mniej niż 15 pozycjami pominąłem.", cells: x => [['w rok', spct(x.mom, 0)], ['RSI z 2 dni', num(x.rsi2, 0)]]},
+  bs: {w: 'bear', n: '2. Zarabianie na spadku', ic: '🔻', side: -1, h: 5, sub: 'Krótka sprzedaż (short) słabych spółek po odbiciu. Dotknij, żeby zobaczyć wykres.', wait: 'Jest bessa, ale rynek nie zdążył się odbić. System czeka na dzień, gdy RSI z 2 dni dla S&amp;P 500 przekroczy 90.',
+    c: ['<b>S&amp;P 500 jest pod średnią z 200 dni</b>, czyli trwa bessa.', 'Rynek właśnie mocno odbił: <b>RSI z 2 dni dla S&amp;P 500 powyżej 90</b>.', 'Spółka należy do <b>20% najsłabszych</b> z ostatniego roku i jest pod średnią z 200 dni.', 'Odbiła razem z rynkiem: <b>RSI z 2 dni powyżej 90</b>.', 'Obrót większy niż u połowy rynku.', 'Na liście najwyżej 10 spółek.'],
+    how: 'krótka sprzedaż na otwarciu następnej sesji, odkupienie po 5 sesjach. Stop 2N jest nad ceną.', src: 'w bessie słabe spółki po kilku dniach odbicia często wracają do spadków.',
+    st: [652, 0.0124, -0.0019, 0.538, -0.063, 0.0108], per: "wszystkie okresy pod średnią z 200 dni od 2007 roku", y: [[2008, 0.0312], [2009, -0.0065], [2010, -0.0065], [2011, 0.0194], [2015, -0.0062], [2016, -0.0018], [2019, -0.0207], [2020, 0.038], [2022, 0.0184], [2025, 0.0044], [2026, 0.03]], note: "Plus oznacza zarobek na spadku. W 2009, 2010, 2015, 2016 i 2019 roku system tracił. Nie policzyłem kosztu pożyczenia akcji.", cells: x => [['w rok', spct(x.mom, 0)], ['RSI z 2 dni', num(x.rsi2, 0)]]}
+};
+async function topPoll(){
+  if(!DB || LIVE || topBusy || (TOPD && Date.now() - topAt < 55000)) return;
+  topBusy = true;
+  try{
+    const ts = await (await fetch(`${DB}/swing/top/ts.json`, {cache: 'no-store'})).json(); topAt = Date.now();
+    if(!TOPD || (ts && ts !== TOPD.ts)){
+      const d = ts ? await (await fetch(`${DB}/swing/top.json`, {cache: 'no-store'})).json() : null;
+      TOPD = {ts: ts || 0, d: d && d.d, univ: d && d.univ, mkt: (d && d.mkt) || {}, sys: Object.fromEntries(Object.keys(SYSI).map(k => [k, arr(d && d.sys && d.sys[k])])), log: Object.entries((d && d.log) || {}).filter(x => x[1] && SYSI[x[1].s]).map(([id, e]) => ({...e, id}))};
+    }
+    if(tab === 'top' || tab === 'bear') softRender();
+  }catch(e){}
+  finally{ topBusy = false; }
+}
+const sysSide = k => k === 'bs' ? -1 : 1;
+function sysNow(e){          // wynik trwającego typu: z wieczornego skanu, a w sesji z ceny na żywo
+  const q = LQ[e.t], now = Date.now() / 1000, live = !e.end && q && q.p != null && now - q.ts < 4 * 86400 && etDay(q.ts) > (e.ld || e.d);
+  if(!live) return {p: e.lp ?? e.p, r: e.r ?? null, n: e.i || 0};
+  const en = e.e ?? q.open; return {p: q.p, r: en ? sysSide(e.s) * (q.p / en - 1) : null, n: Math.min((e.i || 0) + 1, SYSI[e.s].h), live: now - q.ts < 1200};
+}
+const sysAvg = (L, f) => { const v = L.map(f).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; }, spctC = v => v == null ? '–' : `<span class="${Math.abs(v) < 5e-4 ? 'mut' : cls(v)}">${spct(v)}</span>`;
+const sysWarn = x => { const e = x.earn ? Math.round((new Date(x.earn) - new Date(etDay(Date.now() / 1000))) / 864e5) : null; return e != null && e >= 0 && e <= 14 ? `<span class="flag red">wyniki za ${e} d</span>` : ''; };
+function sysOpen(t, k){
+  if(DATA && DATA.results.some(r => r.ticker === t)){ openDetail(t); $('#detail').scrollTop = 0; return; }
+  const I = SYSI[k], x = TOPD.sys[k].find(z => z.t === t), e = TOPD.log.find(z => z.t === t && z.s === k), p = x ? x.p : e.p, n = x ? x.n : e.n, st = e && e.st ? e.st : p - sysSide(k) * 2 * n, nm = (x && x.name) || (e && e.name) || '';
+  const L = (h, l) => `<a class="btn" target="_blank" rel="noopener" href="${h}">${l}</a>`; selected = null;
+  $('#detail').innerHTML = `<button class="x" data-close="detail">×</button><h2 style="margin:0">${esc(t)} <span class="mut" style="font-weight:400;font-size:15px">${esc(nm)}</span></h2><div style="margin:8px 0"><span class="flag ${I.side < 0 ? 'red' : 'green'}">${I.ic} ${I.n}</span>${x ? sysWarn(x) : ''}</div>${chartBox(t, null, [[e && e.e ? 'wejście' : 'cena typu', e && e.e ? e.e : p], ['stop', st]])}
+    <div class="kv"><div><span>Cena z typu:</span> ${pdP(p)}</div><div><span>Stop 2N:</span> ${pdP(st)} (${spct(st / (e && e.e ? e.e : p) - 1)})</div>${x ? `<div><span>Wzrost w rok (bez ost. miesiąca):</span> ${spct(x.mom, 0)}</div><div><span>Nad średnią z 200 dni:</span> ${spct(x.s200, 0)}</div><div><span>RSI z 2 dni:</span> ${num(x.rsi2, 0)}</div><div><span>Do szczytu z roku:</span> ${spct(x.h252 - 1, 0)}</div><div><span>Dzienne wahania:</span> ${pct(x.atrp)}</div><div><span>Średni obrót dziennie:</span> ${money(x.dv)} $</div>${x.mc ? `<div><span>Wartość spółki:</span> ${money(x.mc)} $</div>` : ''}` : ''}</div>
+    <div class="note">Tej spółki nie ma na głównej liście Skanera, bo tamta lista wybiera według wolumenu i szumu, a ten system patrzy na cały rynek.</div><div class="dbtns">${L('https://finance.yahoo.com/quote/' + t + '/news', 'Newsy')} ${L('https://www.tradingview.com/chart/?symbol=' + t, 'TradingView')} <button type="button" data-star="${esc(t)}">${isW(t) ? '★ Obserwujesz' : '☆ Obserwuj'}</button></div>`;
+  $('#detail').classList.add('open'); $('#detail').scrollTop = 0;
+}
+function renderSys(w){
+  const area = $(w === 'top' ? '#topArea' : '#bearArea'), bear = w === 'bear', keys = Object.keys(SYSI).filter(k => SYSI[k].w === w);
+  const intro = bear ? `<div class="intro" style="padding-left:0"><b>Bessa</b> = dwa systemy na czas, gdy rynek leci w dół. Włączają się same, dopiero gdy S&amp;P 500 spadnie pod swoją średnią z 200 dni. Prosta prawda z danych: na spadkach zarabia się dużo trudniej niż w hossie, a najczęściej wygrywa ten, kto mniej straci.</div>`
+    : `<div class="intro" style="padding-left:0"><b>Top typy</b> = mój wybór. Codziennie po zamknięciu giełdy skaner sprawdza cały rynek${TOPD && TOPD.univ ? ` (${TOPD.univ} spółek z dużym obrotem)` : ''} i wybiera najlepsze według dwóch systemów, które wygrały z ok. 60 sprawdzonymi, także z zasadami znanych traderów. To podpowiedź, a nie pewniak: przewaga jest mała i widać ją dopiero po wielu pozycjach.</div>`;
+  if(!TOPD){ area.innerHTML = intro + '<div class="empty" style="padding:24px">Ładuję…</div>'; return; }
+  const M = TOPD.mkt, k = TV[w], I = SYSI[k], L = TOPD.sys[k], log = s => TOPD.log.filter(e => e.s === s), mine = log(k), open = mine.filter(e => !e.end).sort((a, b) => (sysNow(b).r ?? -9) - (sysNow(a).r ?? -9)), done = mine.filter(e => e.end && e.r != null).sort((a, b) => a.ld < b.ld ? 1 : -1), dist = M.m200 ? M.p / M.m200 - 1 : null;
+  const baro = bear && M.p ? `<div class="box"><h3>${M.up ? '☀️ Teraz nie ma bessy' : '🐻 Teraz jest bessa'}</h3><div style="margin:6px 0">S&amp;P 500 (fundusz SPY) kosztuje <b>${num(M.p)} $</b>, a jego średnia z 200 dni to <b>${num(M.m200)} $</b>. ${M.up ? `Musiałby spaść o <b>${pct(1 - M.m200 / M.p)}</b>, żeby włączyć te systemy.` : `Jest pod nią od <b>${M.days}</b> sesji.`}</div><div class="kv"><div><span>Od szczytu z roku:</span> ${spctC(M.hi)}</div><div><span>Średnia z 50 dni:</span> ${M.p > M.m50 ? '<span class="pos">rynek nad nią</span>' : '<span class="neg">rynek pod nią</span>'}</div>${M.br != null ? `<div><span>Spółki nad średnią z 50 dni:</span> ${pct(M.br, 0)}</div>` : ''}<div><span>Nastrój (RSI z 2 dni):</span> ${num(M.rsi2, 0)} ${M.rsi2 < 10 ? '<span class="neg">panika</span>' : M.rsi2 > 90 ? '<span class="pos">euforia</span>' : ''}</div></div></div>` : '';
+  const seg = `<div class="syss">${keys.map(s => { const d = log(s).filter(e => e.end && e.r != null), a = sysAvg(d, e => e.r); return `<button type="button" data-sys="${s}" class="${s === k ? 'pri' : ''}" aria-pressed="${s === k}"><b>${SYSI[s].ic} ${SYSI[s].n}</b><span>dziś: ${TOPD.sys[s].length} · trwa: ${log(s).filter(e => !e.end).length} · ${d.length ? `zakończone ${d.length}, średnio ${spct(a)}` : 'jeszcze nic nie zakończone'}</span></button>`; }).join('')}</div>`;
+  const S = I.st, rules = `<details class="box" ${sysRulesOpen ? 'open' : ''} id="sysRules"><summary><b>Według czego wybieram i jak wypadł sprawdzian</b></summary><ul class="sig">${I.c.map(x => `<li>✔ ${x}</li>`).join('')}</ul><div style="margin:8px 0"><b>Jak to grać:</b> ${I.how}</div><div style="margin:8px 0"><b>Skąd pomysł:</b> ${I.src}</div>
+    <div style="margin:10px 0 4px"><b>Sprawdzian na ${S[0].toLocaleString('pl-PL')} pozycjach</b> <span class="mut">(${I.per})</span></div><div class="kv"><div><span>Średnio na pozycję:</span> ${spctC(S[1])}</div><div><span>S&amp;P 500 w tym czasie:</span> ${spctC(S[2])}</div><div><span>Na plusie:</span> ${pct(S[3], 0)}</div><div><span>Co dziesiąta gorsza niż:</span> ${spctC(S[4])}</div><div><span>Średnio ze stopem 2N:</span> ${spctC(S[5])}</div></div>
+    <div style="margin:10px 0 4px"><b>Średnio na pozycję w kolejnych latach</b></div><div class="kv">${I.y.map(([y, v]) => `<div><span>${y}:</span> ${spctC(v)}</div>`).join('')}</div><div class="note">${I.note} Wyniki bez prowizji i bez spółek, które zniknęły z giełdy, więc w prawdziwym życiu byłyby trochę gorsze. Przeszłość niczego nie gwarantuje.</div></details>`;
+  const card = (x, i) => { const st = x.p - I.side * 2 * x.n, q = LQ[x.t], lv = q && q.p != null && Date.now() / 1000 - q.ts < 4 * 86400 && etDay(q.ts) > TOPD.d ? q.p : null;
+    return `<div class="simc" data-top="${esc(x.t)}"><div class="h"><div><span class="mut">${i + 1}.</span> <span class="tk">${esc(x.t)}</span>${isW(x.t) ? ' ★' : ''}<div class="nm3">${esc(x.name || '')}${x.sec ? ' · ' + esc(x.sec) : ''}</div></div><div><div class="pc">${pdP(lv ?? x.p)}</div><div class="simsub">${lv ? spct(lv / x.p - 1) + ' od typu' : 'cena z typu'}</div></div></div>
+      <div class="simlab" style="margin-top:8px">${I.cells(x).map(([l, v]) => `<div>${l}<b>${v}</b></div>`).join('')}<div>stop 2N<b>${pdP(st)}</b></div></div>
+      <div style="margin-top:9px">${sysWarn(x)}${x.sc != null ? `<span class="flag">Score ${num(x.sc, 0)}</span>` : ''}<span class="flag">wahania ${pct(x.atrp)} dziennie</span><span class="flag">obrót ${money(x.dv)} $</span></div></div>`; };
+  const line = (x, i) => { const q = LQ[x.t], lv = q && q.p != null && Date.now() / 1000 - q.ts < 4 * 86400 && etDay(q.ts) > TOPD.d ? q.p : null, st = x.p - I.side * 2 * x.n;
+    return `<tr data-top="${esc(x.t)}"><td class="l"><span class="mut">${i + 1}.</span> <span class="tk">${esc(x.t)}</span>${isW(x.t) ? ' ★' : ''}<div class="nmx">${esc(x.name || '')}</div>${sysWarn(x)}</td><td data-v="${lv ?? x.p}">${pdP(lv ?? x.p)}</td>${I.cells(x).map(([l, v]) => `<td>${v}</td>`).join('')}<td data-v="${st}">${pdP(st)}</td><td class="wd">${pct(x.atrp)}</td><td class="wd">${money(x.dv)} $</td><td class="wd">${x.sc != null ? num(x.sc, 0) : '–'}</td><td class="l wd">${esc(x.sec || '–')}</td></tr>`; };
+  const tr = e => { const x = sysNow(e); return `<tr data-top="${esc(e.t)}" style="cursor:pointer"><td class="l"><span class="tk">${esc(e.t)}</span>${isW(e.t) ? ' ★' : ''}<div class="mut" style="font-size:11px">${esc((e.name || '').slice(0, 26))}</div></td><td data-v="${x.r ?? ''}"><b>${spctC(x.r)}</b></td><td data-v="${e.sp ?? ''}">${spctC(e.sp)}</td><td data-v="${e.e ?? ''}">${e.e ? pdP(e.e) : 'na otwarciu'}</td><td data-v="${x.p}">${pdP(x.p)}${x.live ? '<span class="livedot">●</span>' : ''}</td><td data-v="${e.st ?? ''}">${e.st ? pdP(e.st) : '–'}${e.hit ? ' <span class="flag red">był stop</span>' : ''}</td><td data-v="${e.d}">${dmy(e.d)}</td><td data-v="${x.n}">${x.n} z ${I.h}</td></tr>`; };
+  const table = (id, R) => `<div class="tablewrap"><table class="narrow" data-s="${id}" data-lim="60" style="min-width:720px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Wynik</th><th class="ns">S&amp;P 500</th><th class="ns">Wejście</th><th class="ns">${id === 'sysD' ? 'Wyjście' : 'Teraz'}</th><th class="ns">Stop 2N</th><th class="ns">Typ z dnia</th><th class="ns">Sesja</th></tr></thead><tbody>${R.map(tr).join('')}</tbody></table></div>`;
+  const why = !TOPD.ts ? 'Jeszcze pusto. Typy pojawią się po najbliższym pełnym skanie.' : I.w === 'bear' ? (M.up ? 'Pusto, bo teraz nie ma bessy. Gdy się zacznie, typy pojawią się tu same.' : I.wait) : k === 'mom' && !M.up ? 'System wstrzymany: S&amp;P 500 jest pod średnią z 200 dni, a wtedy ten sposób tracił. Zajrzyj do zakładki Bessa.' : 'Dziś żadna spółka nie spełnia wszystkich warunków. To normalne, lepiej poczekać niż brać na siłę.';
+  const dr = sysAvg(done, e => e.r), ds = sysAvg(done, e => e.sp), dx = sysAvg(done, e => e.rs), or = sysAvg(open, e => sysNow(e).r);
+  area.innerHTML = `${intro}${baro}${seg}${rules}
+    <div class="box"><h3>Typy z sesji ${TOPD.d ? dmy(TOPD.d) : ''}: ${L.length}</h3><div class="simsub">${I.sub}</div>${L.length ? `<div class="lstbar" style="justify-content:flex-end">${viewBtns(w)}</div>${vwOf(w) === 'l' ? lstTable('sysL', [['Spółka', 'l'], ['Cena'], ...I.cells(L[0]).map(([l]) => [l[0].toUpperCase() + l.slice(1)]), ['Stop 2N'], ['Wahania', 'wd'], ['Obrót dziennie', 'wd'], ['Score', 'wd'], ['Sektor', 'l wd']], L.map(line)) : `<div class="simlist">${L.map(card).join('')}</div>`}` : `<div class="empty" style="padding:16px">${why}</div>`}</div>
+    ${open.length ? `<div class="box"><h3>W trakcie: ${open.length}${or != null ? `, średnio ${spctC(or)}` : ''}</h3>${table('sysO', open)}</div>` : ''}
+    <div class="box" id="sysDone"><h3>Prawdziwe wyniki typów</h3>${done.length ? `<div class="kv"><div><span>Zakończone:</span> ${done.length}</div><div><span>Średnio:</span> ${spctC(dr)}</div><div><span>S&amp;P 500 w tym czasie:</span> ${spctC(ds)}</div><div><span>Na plusie:</span> ${pct(done.filter(e => e.r > 0).length / done.length, 0)}</div><div><span>Średnio ze stopem 2N:</span> ${spctC(dx)}</div></div>${done.length < 30 ? '<div class="note">Za wcześnie na wnioski. Sens ma dopiero ok. 30 zakończonych pozycji.</div>' : ''}${table('sysD', done)}` : `<div class="note">Zapisuję każdy typ, także te nieudane. Pierwsze wyniki będą po ${I.h} sesjach od typu. Tu zobaczysz, czy system naprawdę działa.</div>`}</div>
+    ${bear ? BEARX : ''}<div class="note" style="margin-bottom:12px">Nic stąd nie idzie na Telegram ani do symulatorów. Ta sama spółka może wejść drugi raz dopiero po zakończeniu poprzedniej pozycji. Wejście liczę po cenie otwarcia następnej sesji. ${bear ? 'Krótka sprzedaż oznacza zarabianie na spadku: strata nie ma tam górnej granicy, a do tego potrzebne jest konto z depozytem zabezpieczającym. ' : ''}To nie jest porada inwestycyjna.</div>`;
+  area.querySelector('#sysRules').addEventListener('toggle', e => { sysRulesOpen = e.target.open; try{ localStorage.setItem('swing_rules', sysRulesOpen ? '1' : '0'); }catch(x){} });
+  area.querySelectorAll('[data-sys]').forEach(b => b.onclick = () => { TV[w] = b.dataset.sys; renderSys(w); });
+  area.querySelectorAll('[data-top]').forEach(x => x.addEventListener('click', () => sysOpen(x.dataset.top, k)));
+}
+const BEARX = `<div class="box"><h3>Co jeszcze działało, gdy S&amp;P 500 był pod średnią z 200 dni</h3><div class="tablewrap"><table class="narrow" data-s="bearx" style="min-width:0;width:100%"><thead><tr><th class="l ns">Co</th><th class="ns" style="white-space:normal">Po 20 sesjach</th><th class="ns" style="white-space:normal">Na plusie</th></tr></thead><tbody>${[['Złoto (GLD)', .0094, .58], ['Spółki energetyczne (XLE)', .0142, .61], ['Prąd, woda, gaz (XLU)', .0067, .63], ['Jedzenie i środki czystości (XLP)', .0065, .61], ['Obligacje 7–10 lat (IEF)', .0033, .57], ['Gotówka (BIL)', .0009, .67], ['Fundusz na spadki S&amp;P 500 (SH)', -.0114, .37], ['Fundusz na spadki Nasdaq (PSQ)', -.0162, .36]].map(([n, a, w]) => `<tr><td class="l" style="white-space:normal">${n}</td><td data-v="${a}">${spctC(a)}</td><td data-v="${w}">${pct(w, 0)}</td></tr>`).join('')}</tbody></table></div><div class="note">Ok. 1040 sesji pod średnią od 2007 roku. Fundusze grające na spadki traciły, bo najsilniejsze odbicia zdarzają się właśnie w bessie. W latach 2007–2009 zarabiały (SH średnio +1,1%), a później prawie nigdy.</div></div>`;
 
 // ===================== plan: wejście, stop według Żółwi, wyjście =====================
 const cfgV = (k, d) => { const v = ST.cfg && ST.cfg[k] && +ST.cfg[k].v; return v > 0 ? v : d; };
@@ -1728,10 +1924,12 @@ async function pmPoll(force){
         pmTs = meta.generated_ts; PM = normPM(d);
         try { localStorage.setItem('swing_pm', JSON.stringify(PM)); } catch(e) {}
         if(tab === 'pm' || tab === 'j') renderTab();
+        if(tab === 'pm') pmOwn();
       }
     }
   }catch(e){}
   finally{ pmBusy = false; }
+  if(pmTs) xqLoad();
 }
 
 // ===================== zakładka BACKTEST =====================
@@ -2064,13 +2262,14 @@ function renderT2(){
     return `<div class="simc ${f > .005 ? 'up' : f < -.005 ? 'dn' : ''}"><div class="h"><div><span class="tk">${esc(nm(p.t))}</span><div class="nm3">${t2Side(p.s)}<span class="flag blue">${p.sys} dni</span></div></div><div>${t2Usd(f)}<div class="simsub">teraz ${dg(p.p)}</div></div></div>
       <div class="s2u">${[0, 1, 2, 3].map(i => `<i class="${i < a.length ? 'on' : ''}"></i>`).join('')}<span>${a.length} z 4 porcji</span></div>
       <div class="simft">${p.s > 0 ? 'Zakupy' : 'Shorty'}: ${u.map(x => `${dmy(x[0])} po <b>${dg(x[1])}</b>${x[3] != null ? ' (zamknięta na stopie)' : ''}`).join(' · ')}<br>Stop: <b>${st.map(dg).join(' / ')}</b> · koniec trendu ${p.s > 0 ? 'poniżej' : 'powyżej'} <b>${dg(p.ex)}</b><br>${exFirst ? 'Bliżej jest koniec trendu.' : 'Bliżej jest stop.'} ${!p.nx ? 'Już nie dokładam' : p.s * p.p >= p.s * p.nx ? `Porcja przy <b>${dg(p.nx)}</b> przepadła, bo limit był pełny` : `Następna porcja przy <b>${dg(p.nx)}</b>`}</div></div>`; };
+  const oline = p => { const a = live(p), st = [...new Set(a.map(x => x[2]))], f = p.pl * k; return `<tr style="cursor:default"><td class="l"><span class="tk">${esc(nm(p.t))}</span><div>${t2Side(p.s)}</div></td><td data-v="${f}">${t2Usd(f)}</td><td data-v="${p.p}">${dg(p.p)}</td><td data-v="${st[0]}" style="white-space:normal">${st.map(dg).join(' / ')}</td><td data-v="${a.length}">${a.length} z 4</td><td class="wd">${dg(p.ex)}</td><td class="wd">${p.nx ? dg(p.nx) : '–'}</td><td class="wd">${p.sys} dni</td></tr>`; };
   const sum = (n, v) => `<tr><td class="l">${t2Side(n)}</td><td>${v.n}</td><td>${v.n ? Math.round(v.w / v.n * 100) + '%' : '–'}</td><td>${t2Usd(v.pl * k)}</td><td>${v.ou} z 12</td><td>${t2Usd(v.opl * k)}</td><td>${t2Usd((v.pl + v.opl) * k)}</td></tr>`;
   const four = ['stk', 'fut'].flatMap(u => [1, 2].map(s => ({u, s, b: T2[u + s]}))).filter(z => z.b), best = four.slice().sort((a, b) => t2Bal(b.b) / b.b.cap - t2Bal(a.b) / a.b.cap)[0];
   area.innerHTML = `${intro}<div class="simctl"><div><span class="simsub">Rynek</span><div class="dbtns">${btn('u', 'stk', 'Duże spółki')}${btn('u', 'fut', 'Rynki Żółwi')}</div></div><div><span class="simsub">Zasady wejścia</span><div class="dbtns">${btn('s', 1, 'System 1 (20 dni)')}${btn('s', 2, 'System 2 (55 dni)')}</div></div></div>
     <div class="simtop ${r > 0 ? 'pos' : r < 0 ? 'neg' : ''}"><div><div class="simsub">Stan konta</div><div class="big">${usd(bal * k)}</div></div><div style="text-align:right"><div class="r ${cls(r)}">${spct(r)}</div><div class="simsub">na starcie ${usd(ACC())}</div></div><div style="flex-basis:100%">${t2Line(eq, B.cap, k)}<div class="simsub" style="margin-top:6px">Największy spadek konta po drodze: <b class="neg">−${pct(B.dd)}</b>${B.base < t2Bal(B) - 1 && B.base < B.cap ? ` · po stratach porcje liczone od <b>${usd(B.base * k)}</b>` : ''}</div></div></div>
     <div class="box"><h3>Long i short osobno</h3><div class="tablewrap"><table class="narrow" id="t2Sum" style="min-width:560px"><thead><tr><th class="l ns">Strona</th><th class="ns">Zamknięte</th><th class="ns">Z zyskiem</th><th class="ns">Wynik zamkniętych</th><th class="ns">Otwarte porcje</th><th class="ns">Wynik otwartych</th><th class="ns">Razem</th></tr></thead><tbody>${sum(1, L)}${sum(-1, Sh)}</tbody></table></div></div>
     <div class="box"><h3>Który wariant Żółwi wypada najlepiej?</h3><div class="tablewrap"><table class="narrow" id="t2Four" style="min-width:0;width:100%"><thead><tr><th class="l ns">Wariant</th><th class="ns">Wynik</th><th class="ns">Największy spadek</th></tr></thead><tbody>${four.map(z => { const x = t2Bal(z.b) / z.b.cap - 1; return `<tr><td class="l" style="white-space:normal">${T2N[z.u]}, system ${z.s}</td><td class="${z === best ? 's2win' : ''}"><b class="${cls(x)}">${spct(x)}</b></td><td>−${pct(z.b.dd)}</td></tr>`; }).join('')}</tbody></table></div></div>
-    <h3 style="margin:16px 0 8px;font-size:16px">Otwarte pozycje: ${open.length}</h3><div class="simlist">${open.map(card).join('') || '<div class="empty" style="padding:16px">Teraz nic nie jest otwarte.</div>'}</div>
+    <div class="lstbar"><h3 style="margin:0;font-size:16px">Otwarte pozycje: ${open.length}</h3>${viewBtns('tt2')}</div>${open.length && vwOf('tt2') === 'l' ? lstTable('t2L', [['Rynek', 'l'], ['Wynik'], ['Teraz'], ['Stop'], ['Porcje'], ['Koniec trendu', 'wd'], ['Następna porcja', 'wd'], ['System', 'wd']], open.map(oline)) : `<div class="simlist">${open.map(card).join('') || '<div class="empty" style="padding:16px">Teraz nic nie jest otwarte.</div>'}</div>`}
     <div class="box"><h3>Najbliżej wejścia na następną sesję</h3><p>Gdy cena przebije poziom, Żółwie wchodzą od razu. Tu są rynki, którym brakuje do tego najwyżej 1N${nearN.length > 12 && !T2F.all ? ` (pierwsze 12 z ${nearN.length})` : ''}.</p>
       ${show.length ? `<div class="tablewrap"><table class="narrow" data-s="t2n" style="min-width:640px"><thead><tr><th class="l ns">Rynek</th><th class="l ns">Strona</th><th class="ns">Wejście przy</th><th class="ns">Teraz</th><th class="ns">Brakuje</th><th class="ns">Poziom</th><th class="ns">Stop</th><th class="l ns">Czy można</th></tr></thead><tbody>${show.map(({z, s, d, k: n, lv, lim}) => `<tr><td class="l"><span class="tk">${esc(nm(z.t))}</span></td><td class="l">${t2Side(s)}</td><td><b>${dg(lv)}</b></td><td>${dg(z.p)}</td><td data-v="${d}">${num(d, 2)} N</td><td data-v="${n}">${n} dni</td><td>${dg(lv - s * 2 * z.n)}</td><td class="l">${lim ? `<span class="mut">limit: ${esc(lim)}</span>` : '<span class="pos">tak</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty" style="padding:12px">Nic nie jest teraz blisko wejścia.</div>'}
       <div class="dbtns" style="margin-top:10px"><button type="button" data-t2="all:${!T2F.all}">${T2F.all ? 'Pokaż tylko najbliższe' : 'Pokaż wszystkie rynki'}</button></div></div>
@@ -2381,7 +2580,7 @@ let LQ = {}, lqTs = 0;        // ostatnie ceny na żywo wszystkich spółek, tak
 function mergeLive(d, lv, into = true){          // into = false: po pełnym skanie wyniki mają już ceny zamknięcia, uzupełniamy tylko listę cen
   if(!d || !lv || !lv.q || !lv.ts){ lqTs = lqTs || 1; return false; }
   const fresh = into && lv.ts > (d.live_ts || 0), first = lv.ts > lqTs;
-  if(first){ LQ = lv.q; SEC = lv.sec || SEC; lqTs = lv.ts; }          // także wtedy, gdy wyniki mają już te same ceny (np. po zamknięciu giełdy)
+  if(first){ LQ = lv.q; SEC = lv.sec || SEC; lqTs = lv.ts; const m = Object.values(LQ).reduce((a, q) => Math.max(a, (q && q.ts) || 0), 0), hide = XQ && m > lqMax; lqMax = m; if(hide) ahAll(true); }          // także wtedy, gdy wyniki mają już te same ceny (np. po zamknięciu giełdy)
   if(fresh){ d.results.forEach(r => { const q = lv.q[r.ticker]; if(q){ r.live = q; r.mf_live = q.mf; } }); d.live_ts = lv.ts; }
   return fresh || first;
 }
@@ -2462,10 +2661,10 @@ if(REMOTE){
   remotePoll(true); setInterval(() => remotePoll(false), 15000);
   document.addEventListener('visibilitychange', () => { if(!document.hidden){ remotePoll(false); pmPoll(false); syncNow(); } });
 }
-if(DB && !LIVE){ pmPoll(true); setInterval(() => pmPoll(false), 30000); bzPoll(); setInterval(bzPoll, 60000); sgPoll(); setInterval(sgPoll, 60000); const s2T = () => { if(tab === 'sim2') s2Poll(); if(tab === 'tt2') t2Poll(); if(tab === 'pd') pdPoll(); }; s2T(); setInterval(s2T, 60000); syncNow(); setInterval(syncNow, 60000); }
+if(DB && !LIVE){ pmPoll(true); setInterval(() => pmPoll(false), 30000); bzPoll(); setInterval(bzPoll, 60000); sgPoll(); setInterval(sgPoll, 60000); const s2T = () => { if(tab === 'sim2') s2Poll(); if(tab === 'tt2') t2Poll(); if(tab === 'pd') pdPoll(); if(tab === 'top' || tab === 'bear') topPoll(); }; s2T(); setInterval(s2T, 60000); syncNow(); setInterval(syncNow, 60000); }
 if('serviceWorker' in navigator && location.protocol.startsWith('http') && !LIVE){ navigator.serviceWorker.register('sw.js').catch(() => {}); }
 
-{ const h = location.hash.slice(1); if(['mf', 'bz', 'pd', 'sg', 'sim', 'sim2', 'pm', 'bt', 'j', 'tt', 'tt2', 'rules'].includes(h)) tab = h; }
+{ const h = location.hash.slice(1); if(['mf', 'top', 'bear', 'bz', 'pd', 'sg', 'sim', 'sim2', 'pm', 'bt', 'j', 'tt', 'tt2', 'rules'].includes(h)) tab = h; }
 init();
 setTab(tab);
 if(SYNC) setSync('', '');

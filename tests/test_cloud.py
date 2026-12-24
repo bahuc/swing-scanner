@@ -6,10 +6,11 @@ import argparse
 import json
 import re
 
+import numpy as np
 import pandas as pd
 import pytest
 
-from conftest import ROOT, bars, newest_scanner
+from conftest import ROOT, bars, daily, newest_scanner
 
 REC = {"ticker": "AAA", "score": 75.0, "vol_ratio_3d": 2.0, "vol_ratio_1d": 1.0, "ret_5d": 0.1, "ret_1d": 0.01,
        "price": 20.0, "flags": [], "signals": ["sygnał"]}
@@ -853,6 +854,20 @@ def test_pump_poza_sesja_i_glosne(sc, db, clock, pump, monkeypatch):
     assert (rows["2026-12-24_FLAT"]["k"], rows["2026-12-24_FLAT"]["m"], rows["2026-12-24_FLAT"]["mp"]) == ("early", 14, 1)
 
 
+def test_pump_dlaczego_dodana(sc, db, clock, pump):
+    clock.set(2026, 12, 23, 16, 30)                                         # po sesji: cena złapania jest już wyższa od zamknięcia
+    for t in list(pump):
+        pump[t] = {**pump[t], "regularMarketTime": clock.t - 1800, "postMarketPrice": pump[t]["regularMarketPrice"] * 1.2, "postMarketTime": clock.t - 60}
+    sc.BUZZ.update(rows=[{"ticker": "FLAT", "k": "early", "small": True, "m": 30, "prev": 4, "ret_1d": .01, "vr": 1}], ts=clock.t)
+    sc.pump_safe("full")
+    rows = db.get("swing/pump/rows")
+    assert rows["2026-12-23_QUIET"]["gx"] == 0.2 and (rows["2026-12-23_FLAT"]["m0"], rows["2026-12-23_FLAT"]["mp0"]) == (30, 4) and "m0" not in rows["2026-12-23_QUIET"]
+    del sc.PUMP["rows"]["2026-12-23_QUIET"]["gx"]                           # starszy wpis bez tej liczby: uzupełniony z ceny zamknięcia
+    sc.PUMP["rows"]["2026-12-23_QUIET"]["c0"] = 2.0
+    sc.pump_update("live")
+    assert db.get("swing/pump/rows/2026-12-23_QUIET/gx") == 0.2
+
+
 def test_pump_wynik_po_sesjach_i_split(sc):
     e = {"t": "AAA", "d": "2026-12-01", "p": 1.0, "hi": 1.5, "lo": 0.9, "h0": 1.5, "l0": 0.9, "lp": 1.2}
     d = pd.bdate_range("2026-11-20", periods=18)
@@ -866,3 +881,81 @@ def test_pump_wynik_po_sesjach_i_split(sc):
     now = {"t": "AAA", "d": "2026-12-22", "ts": 1.0, "p": 1.0, "hi": 1.0, "lo": 1.0, "rc": 1.0, "rd": "2026-12-22", "lts": 10.0}
     sc.pump_track(now, quote("AAA", 11.0, 0.1, 1e6, 1798040000.0))          # split rano: poprzednie zamknięcie Yahoo ma już ×10
     assert (now["p"], now["lp"], now["hi"]) == (10.0, 11.0, 11.0)
+
+
+# ---------------------------------------------------------------- Top typy i Bessa
+def _walk(kind, n=252, end="2026-12-23"):
+    """dip: silny rok i nagła korekta; mom: równy, spokojny wzrost; weak: słaba spółka po nagłym odbiciu; flat: nic."""
+    day = {"dip": .004, "mom": .0035, "weak": -.004, "flat": 0}[kind]
+    steps = np.full(n, day) + np.where(np.arange(n) % 2, .006, -.006)
+    if kind == "dip":
+        steps[-3:] = -.02
+    if kind == "weak":
+        steps[-3:] = .02
+    c = 100 * np.exp(np.cumsum(steps)) if kind != "weak" else 900 * np.exp(np.cumsum(steps))
+    return daily(c, 5e6, spread=c.mean() * .01, end=end)
+
+
+def _spy(up=True, last=0.0, n=260, end="2026-12-23"):
+    s = np.where(np.arange(n) % 2, .004, -.004) + (.001 if up else -.001)
+    if last:
+        s[-3:] = last
+    return daily(500 * np.exp(np.cumsum(s)), 5e7, end=end)
+
+
+@pytest.fixture
+def market(sc, db, clock, monkeypatch):
+    clock.set(2026, 12, 23, 16, 20)
+    names = [f"{p}{chr(65 + i)}" for p in ("DIP", "MOM", "WEAK", "FLAT") for i in range(12)]
+    sc.EXCH.update({t: "NASDAQ" for t in names})
+    monkeypatch.setattr(sc, "yahoo_quotes", lambda ts: [{"symbol": t, "longName": f"{t} Inc", "marketCap": 5e9} for t in ts])
+    monkeypatch.setattr(sc, "fetch_sectors", lambda ts, cache, limit=60: cache.update({t: "Technology" for t in ts}) or 1)
+    monkeypatch.setattr(sc, "fetch_earnings", lambda ts, cache, **k: cache.update({t: {"d": "2026-12-28", "c": "2026-12-23"} for t in ts}) or 1)
+    monkeypatch.setattr(sc, "download_prices", lambda ts, **k: {})
+    monkeypatch.setattr(sc, "tg_send", lambda *a, **k: pytest.fail("Top typy nie wysyłają wiadomości"))
+    db.put("swing/meta", {"x": 1})
+    return {t: _walk(t[:-1].lower()) for t in names}
+
+
+def test_typy_w_hossie(sc, db, market):
+    out = sc.sys_update(market, _spy(), [{"ticker": "DIPA", "name": "Dip A", "score": 71}])
+    top = db.get("swing/top")
+    assert top["d"] == "2026-12-23" and top["mkt"]["up"] == 1 and top["univ"] == 48
+    assert out["dip"] and all(x["t"].startswith("DIP") and x["rsi2"] < 10 and x["s200"] > 0 for x in out["dip"])
+    assert 1 <= len(out["mom"]) <= sc.SYS_TOP and {x["t"][:3] for x in out["mom"]} <= {"MOM", "DIP"} and not out["bl"] and not out["bs"]          # Bessa śpi
+    e = top["log"][f"dip_2026-12-23_{out['dip'][0]['t']}"]
+    assert e["i"] == 0 and "end" not in e and out["dip"][0]["sec"] == "Technology" and out["dip"][0]["earn"] == "2026-12-28"
+    assert sc.sys_live() == {x["t"] for k in out for x in out[k]}
+    n = len(top["log"])
+    sc.sys_update(market, _spy(), [])                                        # ten sam dzień drugi raz: nic się nie dubluje
+    assert len(db.get("swing/top/log")) == n
+
+
+def test_typy_w_bessie(sc, db, market):
+    out = sc.sys_update(market, _spy(up=False, last=-.02), [])
+    assert out["bl"] and all(x["t"].startswith("DIP") for x in out["bl"]) and not out["mom"] and not out["bs"] and db.get("swing/top/mkt/up") == 0
+    sc.SYSD["log"] = None
+    out = sc.sys_update(market, _spy(up=False, last=.012), [])
+    assert out["bs"] and all(x["t"].startswith("WEAK") for x in out["bs"]) and not out["bl"]
+
+
+def test_typy_wynik_i_split(sc):
+    df = daily([100.0] * 10 + [102, 104, 90, 108, 110, 112], end="2026-12-23")
+    d, spy = df.index[9].date().isoformat(), daily([500.0] * 10 + [505] * 6, end="2026-12-23")
+    e = {"s": "bl", "t": "AAA", "d": d, "p": 100.0, "n": 5.0}
+    sc.sys_eval(e, df, spy)
+    assert (e["i"], e["e"], e["st"], e["lp"], e["hit"]) == (6, 102.0, 92.0, 112.0, 1) and e["r"] == round(112 / 102 - 1, 4) and e["rs"] == round(90 / 102 - 1, 4) and "end" not in e
+    half = df[["Open", "High", "Low", "Close"]] / 2
+    sc.sys_eval(e, half.assign(Volume=1), spy)                              # split 2:1 niczego nie psuje
+    assert (e["p"], e["e"], e["st"], e["n"]) == (50.0, 51.0, 46.0, 2.5) and e["r"] == round(112 / 102 - 1, 4)
+    s = {"s": "bs", "t": "AAA", "d": d, "p": 100.0, "n": 5.0}
+    sc.sys_eval(s, df, spy)                                                 # krótka pozycja zarabia na spadku, kończy po 5 sesjach
+    assert s["i"] == 5 and s["end"] == 1 and s["r"] == round(-(110 / 102 - 1), 4) and s["st"] == 112.0 and s["sp"] == 0
+    w = {"s": "dip", "t": "AAA", "d": "2026-12-23", "p": 112.0, "n": 5.0}
+    sc.sys_eval(w, df, spy)
+    assert w["i"] == 0 and "r" not in w
+
+
+def test_typy_awaria_bazy_niczego_nie_kasuje(sc, db, market, monkeypatch):
+    monkeypatch.setattr(sc, "fb_get", lambda path: None)
+    assert sc.sys_update(market, _spy(), []) is None and "/swing/top" not in db.puts and sc.SYSD["log"] is None and sc.sys_live() == set()

@@ -102,6 +102,9 @@ def scanned(sc, db, clock, monkeypatch, tmp_path):
     return db
 
 
+sc_sys = ("dip", "mom", "bl", "bs")
+
+
 def test_od_skanu_do_strony(scanned, tmp_path):
     meta, bt = scanned.get("swing/meta"), scanned.get("swing/backtest")
     assert meta["last_bar"] == "2026-12-23" and meta["scan_mode"] == "quick" and meta["live_ts"]
@@ -118,6 +121,8 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     sg, ch = scanned.get("swing/signals"), scanned.get("swing/chart")
     pd_ = scanned.get("swing/pump/rows")
     assert {e["t"] for e in pd_.values()} >= {"ABB"} and all(e["p"] > 0 and e["ts"] for e in pd_.values()) and "ABB" in ch
+    top = scanned.get("swing/top")
+    assert top and top["d"] == "2026-12-23" and top["mkt"]["m200"] and len(top["log"]) >= 1 and {e["s"] for e in top["log"].values()} <= set(sc_sys)
     assert {e["k"] for e in sg.values()} >= {"ok", "buzz"} and any(e.get("day") for e in sg.values())
     s2 = scanned.get("swing/sim2")
     assert {p["id"] for p in s2["a"]["pos"]} <= set(sg) and s2["a"]["pos"] and all(1 <= len(p["u"]) <= 4 for p in s2["a"]["pos"])
@@ -159,7 +164,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
                          "near": ["EEE|▲ LONG|110.00|109.00|0.50 N|55 dni|106.00|tak"], "all": 2, "xss": True, "s2": "-20.0%", "fut": "Złoto", "rules": True, "leg": 3}
     assert out["leg"] == {"sg": True, "sim": True, "scan": True, "keep": True}
     assert out["cols"] == {"n": True, "hid": "none", "td": "none", "w": 40, "after": ["none", 40], "save": '{"off":["secday"],"w":{"pillars":40},"ord":[]}'}
-    assert out["pump"] == {"has": True, "xss": True, "det": True, "chart": True, "kind": True, "off": True, "live": "+100.0%", "tab": True, "stat": 3}
+    assert out["pump"] == {"has": True, "xss": True, "det": True, "why": True, "whys": [True] * 7, "chart": True, "kind": True, "off": True, "live": "+100.0%", "tab": True, "stat": 3}
     assert out["tap"] == ["rs", "rs"]                       # dotknięcie nazwy sortuje, dotknięcie krawędzi nie
     mv = out["colMove"]
     assert mv.pop("near")[1] == "score" and mv == {"tag": "Cena", "again": True, "sort": True, "w": 40, "hid": "none", "cells": True, "price": True, "ord": True, "panel": True, "tags": 0}
@@ -171,6 +176,10 @@ def test_od_skanu_do_strony(scanned, tmp_path):
                            "c100": ["+1.00 $", "302 $", "100.20 $", 3, 0], "l1": [3, 0, "−6.00 $", '{"c":100,"v":"l"}'], "own": 250, "bad": 250, "back": [True, 1000, "k"], "open": True, "real": True}
     assert out["sig"] == {"rows": True, "det": True, "chart": True, "live": "+10.0%", "stop": "spadła do stopu", "filter": True}
     assert out["les"] == {"card": True, "box": True, "empty": True, "n": "80", "win": "50%", "verdict": {"duży": "na razie pomaga", "mały": "za mało danych (3 z 30)"}, "names": True}
+    assert out["top"] == {"rules": True, "two": 2, "cards": ["100.00 $", "110.00 $"], "warn": True, "xss": True, "live": "+10.0%", "done": "Zakończone: 2Średnio: +4.0%S&P 500 w tym czasie: +2.0%Na plusie: 50%Średnio ze stopem 2N: -5.0%",
+                          "det": True, "known": True, "sw": "ZZY", "sleep": True, "bear": True, "short": "-0.10"}
+    assert out["ah"] == {"badge": "AH 110.00 (+10.0%)", "one": 1, "same": 1, "line": True, "old": True, "gone": True, "srcs": 10, "sg": True, "det": True, "none": True, "watch": True, "back": True}
+    assert out["view"] == []
     assert out["fit"] == {"over": [], "label": True, "head": True, "hidden": True, "sort": True, "back": True}
     assert out["pick"] == {"moments": True, "flags": True, "kinds": True, "both": True, "off": True, "card": True, "cardOff": True, "none": True, "seen": True}
     assert out["moment"] == {"only": True, "good": True, "live": ["dip", "", "late"], "text": True, "study": True, "best": ["best", "ok", "ok", "", "", "earn"], "list": 6,

@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v21.1"
+VERSION = "v22"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -1744,8 +1744,8 @@ def live_refresh(args):
     have = {r["ticker"] for r in recs}
     extra = [r for r in BUZZ["rows"] if r["ticker"] not in have]
     seen_t = have | {r["ticker"] for r in extra}
-    extra += [{"ticker": t} for t in sorted((signals_active() | pump_live()) - seen_t)]           # wysłane sygnały i najnowsze z Pump & dump: ceny co minutę
-    only_px = history_tickers() - seen_t - signals_active() - pump_live()      # tylko cena, bez wykresów
+    extra += [{"ticker": t} for t in sorted(live_extra() - seen_t)]           # wysłane sygnały, najnowsze z Pump & dump i trwające typy: ceny co minutę
+    only_px = history_tickers() - seen_t - live_extra()      # tylko cena, bez wykresów
     extra += [{"ticker": t} for t in sorted(only_px)]
     seen_t |= only_px
     sect = {"SPY", *SECTOR_ETFS}
@@ -1773,7 +1773,7 @@ def live_refresh(args):
     small = {r["ticker"]: dict(r["live"], mf=r.get("mf_live")) for r in recs + extra if r.get("live")}
     if LIVE.get("q") is None:
         LIVE["q"] = fb_get("swing/live/q") or {}
-    old = {t: q for t, q in LIVE["q"].items() if t in seen_t | signals_active() | pump_live() and ts - (q.get("ts") or 0) < 4 * 86400}
+    old = {t: q for t, q in LIVE["q"].items() if t in seen_t | live_extra() and ts - (q.get("ts") or 0) < 4 * 86400}
     small = LIVE["q"] = {**old, **small}              # chwilowy brak odpowiedzi Yahoo nie usuwa spółki z listy cen
     saved = fb_put("swing/live", {"ts": ts, "q": small, "sec": LIVE["sec"]}, critical=False)
     if ts - LIVE["full_ts"] >= LIVE_FULL_EVERY - 10:
@@ -1893,6 +1893,20 @@ def ext_quotes(tickers, chunk=200):
     return out
 
 
+EXT_ALL_DV = 3e6                                   # przy ilu $ średniego obrotu spółka dostaje cenę poza sesją także spoza naszych list
+
+
+def ext_all(quotes, listed):
+    """Ceny poza sesją dla wszystkich zakładek: {ticker: {p: cena, r: zamknięcie, t: czas, a/n/e: zmiana po sesji, w nocy, przed otwarciem}}.
+    Zapisujemy cały płynny rynek i nasze listy, więc z publicznej bazy nie widać, które spółki są obserwowane (★)."""
+    if FB["url"]:
+        pump_load()
+        sys_load()
+    mine = set(listed) | live_extra() | {e["t"] for e in signals().values()} | {e["t"] for e in (PUMP["rows"] or {}).values()} | {r["ticker"] for r in BUZZ["rows"]}
+    return {t: {"p": r2(q["p"], 4), "r": r2(q["ref"], 4), "t": int(q["ts"]), **{k: r2(q["ses"][s]["p"] / q["ref"] - 1, 4) for k, s in (("a", "after"), ("n", "night"), ("e", "pre")) if s in q["ses"]}}
+            for t, q in quotes.items() if re.fullmatch(r"[A-Z]{1,5}", t) and (t in mine or q["dollar"] >= EXT_ALL_DV)}
+
+
 def ext_merge(m, q):
     """Uzupełnia ruch ze świec (m, może być None) o świeższe notowanie; zamknięcie z notowania jest oficjalne (po aukcji)."""
     et = lambda ts: pd.Timestamp(ts, unit="s", tz="UTC").tz_convert("America/New_York")
@@ -1941,6 +1955,10 @@ def run_premarket(args, out_dir, today):
         quotes = ext_quotes(sorted(set(EXCH) | set(names)))
         liquid = {t: q for t, q in quotes.items() if q["ref"] >= args.min_price and q["dollar"] >= args.min_dollar_vol}
         checked = len(liquid)
+        try:
+            EXTRA["extq"] = ext_all(quotes, prev_res)
+        except Exception as e:
+            print(f"  ! ceny poza sesją dla zakładek pominięte: {e.__class__.__name__}: {e}")
         for t in sorted((t for t in liquid if abs(liquid[t]["chg"]) >= EXT_MOVE and t not in names), key=lambda t: -abs(liquid[t]["chg"]))[:EXT_WIDE]:
             wide.add(t)
             names[t] = liquid[t]["name"]
@@ -3312,7 +3330,7 @@ def pump_update(mode):
     for t, r in buzz.items():
         k = {"flew": "jump", "pump": "jump"}.get(r.get("k"), r.get("k"))
         if k and r.get("small") and t in q and not r.get("word") and PUMP_RANK[k] > PUMP_RANK.get((hits.get(t) or {}).get("k"), -1):
-            hits[t] = {"k": k, "chg": buzz_moves(r)[0], "rv": (r.get("live") or {}).get("rvol") or r.get("vr")}
+            hits[t] = {"k": k, "chg": buzz_moves(r)[0], "rv": (r.get("live") or {}).get("rvol") or r.get("vr"), "m": r.get("m"), "mp": r.get("prev") or 0}
     new = []
     for t, h in sorted(hits.items(), key=lambda z: -z[1]["chg"]):
         e, x = act.get(t), q[t]
@@ -3326,8 +3344,15 @@ def pump_update(mode):
         e = rows[f"{today}_{t}"] = act[t] = {
             "t": t, "name": sv(x.get("longName") or x.get("shortName"))[:40], "d": today, "ts": t0, "p": r2(p, 4), "k": h["k"], "k0": h["k"], "chg": r2(h["chg"], 4),
             "rv": r2(h["rv"], 1), "ses": h.get("ext"), "pre": 1 if now.time() < dt.time(9, 30) else None, "mc": x.get("marketCap"), "hi": r2(p, 4), "lo": r2(p, 4)}
+        if h.get("m"):                                   # Reddit w chwili złapania: strona pokazuje, dlaczego spółka tu trafiła
+            e.update(m0=h["m"], mp0=h["mp"])
+        if not h.get("ext") and not session_in_progress() and x.get("regularMarketPrice"):
+            e["gx"] = r2(p / x["regularMarketPrice"] - 1, 4)          # złapana już po sesji: o ile zdążyła odjechać od zamknięcia
         new.append(e)
     for e in act.values():
+        if "gx" not in e and e.get("c0") and not e.get("ses") and not e.get("pre"):
+            w = dt.datetime.fromtimestamp(e["ts"], now.tzinfo)
+            e["gx"] = r2(e["p"] / e["c0"] - 1, 4) if w.time() >= session_close(w.date()) else 0
         if e["t"] in q:
             pump_track(e, q[e["t"]])
         b, a = buzz.get(e["t"]), (EXTRA.get("ape") or {}).get(e["t"])
@@ -3424,6 +3449,125 @@ def sys_pick(D, spy):
     return {k: D[m].assign(k=s[m]).sort_values(["d", "k"], ascending=[True, False]).groupby("d").head(SYS_TOP) for k, (m, s) in rules.items()}
 
 
+SYSD = {"log": None}                               # dziennik typów: {"system_dzień_ticker": wpis}
+SYS_KEEP, SYS_MAX, SYS_LIVE = 400, 2000, 60        # ile dni i wpisów trzymamy, dla ilu trwających pozycji cena co minutę
+
+
+def sys_load():
+    """Dziennik typów albo None, gdy baza nie odpowiada (wtedy niczego nie nadpisujemy)."""
+    if SYSD["log"] is None:
+        d = fb_get("swing/top/log")
+        if d is None and fb_get("swing/meta") is None:
+            return None
+        SYSD["log"] = {k: e for k, e in (d or {}).items() if isinstance(e, dict) and e.get("t") and e.get("s") in SYS_H}
+    return SYSD["log"]
+
+
+def sys_live():
+    """Trwające typy: cena co minutę i wykresy."""
+    a = sorted((e for e in (SYSD["log"] or {}).values() if not e.get("end")), key=lambda e: e["d"], reverse=True)[:SYS_LIVE]
+    return {e["t"] for e in a}
+
+
+def live_extra():
+    """Spółki spoza listy skanera, które dostają cenę co minutę i wykresy: wysłane sygnały, najnowsze z Pump & dump i trwające typy."""
+    return signals_active() | pump_live() | sys_live()
+
+
+def naive(df):
+    return df.set_axis(df.index.tz_localize(None)) if getattr(df.index, "tz", None) is not None else df
+
+
+def sys_eval(e, df, spy):
+    """Wynik typu jak w badaniu: wejście na otwarciu następnej sesji, wyjście po SYS_H sesjach. Obok wynik ze stopem 2N i S&P 500 w tym samym czasie.
+    Wszystko liczymy od nowa z notowań, więc split niczego nie psuje."""
+    df = naive(df).dropna(subset=["Open", "High", "Low", "Close"])
+    d0, side, h = pd.Timestamp(e["d"]), -1 if e["s"] == "bs" else 1, SYS_H[e["s"]]
+    if d0 not in df.index:
+        return
+    c0 = float(df["Close"][d0])
+    k = c0 / e["p"] if e.get("p") else 1               # przeliczenie N i ceny po splicie
+    e.update(p=r2(c0, 4), n=r2(e["n"] * k, 4))
+    w = df[df.index > d0].head(h)
+    e["i"] = len(w)
+    if not len(w):
+        return
+    o = float(w["Open"].iloc[0])
+    stop, x = o - side * 2 * e["n"], None
+    for op, hi, lo in zip(w["Open"], w["High"], w["Low"]):
+        if (lo <= stop) if side > 0 else (hi >= stop):
+            x = min(op, stop) if side > 0 else max(op, stop)
+            break
+    last = float(w["Close"].iloc[-1])
+    e.update(e=r2(o, 4), st=r2(stop, 4), lp=r2(last, 4), r=r2(side * (last / o - 1), 4), rs=r2(side * ((x or last) / o - 1), 4), hit=1 if x else None,
+             pk=r2(side * (float(w["High"].max() if side > 0 else w["Low"].min()) / o - 1), 4), ld=w.index[-1].date().isoformat())
+    s = spy[(spy.index >= w.index[0]) & (spy.index <= w.index[-1])]
+    if len(s):
+        e["sp"] = r2(float(s["Close"].iloc[-1]) / float(s["Open"].iloc[0]) - 1, 4)
+    if len(w) >= h:
+        e["end"] = 1
+
+
+def sys_update(prices, spy_df, recs):
+    """Po wieczornym pełnym skanie: nowe typy, wyniki trwających i zapis do swing/top."""
+    log = sys_load()
+    if log is None or spy_df is None or len(spy_df) < 200:
+        return None
+    t0, spy = time.time(), naive(spy_df).dropna(subset=["Close"])
+    day, F = spy.index[-1], []
+    for t, df in prices.items():
+        if len(df) < 245 or not re.fullmatch(r"[A-Z]{1,5}", t) or (EXCH and t not in EXCH) or not float(df["Close"].iloc[-1]) > SYS_PRICE:
+            continue
+        if float((df["Close"] * df["Volume"]).tail(20).mean()) <= SYS_DV:
+            continue
+        f = sys_table(naive(df))
+        if f is not None and f.index[-1] == day:
+            F.append(f.iloc[[-1]].assign(t=t, d=day))
+    if len(F) < 20:
+        print(f"Top typy: za mało spółek z pełnymi danymi ({len(F)}), pomijam.")
+        return None
+    P, d = sys_pick(pd.concat(F, ignore_index=True), spy["Close"].astype(float)), day.date().isoformat()
+    picks = sorted({t for q in P.values() for t in q.t})
+    base, quotes, sec, earn = {r["ticker"]: r for r in recs}, {}, fb_get("swing/sectors") or {}, dict(EXTRA.get("earnings") or fb_get("swing/earnings") or {})
+    try:
+        quotes = {x["symbol"]: x for i in range(0, len(picks), 200) for x in yahoo_quotes(picks[i:i + 200])}
+    except Exception as e:
+        print(f"  ! Top typy: nazwy spółek: {e.__class__.__name__}: {str(e)[:120]}")
+    if fetch_sectors(picks, sec, limit=40):
+        fb_put("swing/sectors", {t: sec[t] for t in picks if t in sec}, critical=False, merge=True)
+    if fetch_earnings(picks, earn, budget_s=40):
+        fb_put("swing/earnings", {t: earn[t] for t in picks if t in earn}, critical=False, merge=True)
+    active, out = {(e["s"], e["t"]) for e in log.values() if not e.get("end")}, {}
+    for key, q in P.items():
+        out[key] = []
+        for i, x in enumerate(q.itertuples(), 1):
+            b, y, er = base.get(x.t) or {}, quotes.get(x.t) or {}, (earn.get(x.t) or {}).get("d")
+            name = sv(b.get("name") or y.get("longName") or y.get("shortName"))[:40]
+            out[key].append({"t": x.t, "name": name, "sec": sec.get(x.t) if sec.get(x.t) != "-" else None, "p": r2(x.c, 4), "n": r2(x.n, 4), "mom": r2(x.mom, 4), "rsi2": r2(x.rsi2, 1), "s200": r2(x.s200, 4),
+                             "h252": r2(x.h252, 4), "clen": r2(x.clen, 2), "atrp": r2(x.atrp, 4), "dv": r2(x.dv, 0), "mc": y.get("marketCap"), "earn": er if er and er != "-" else None, "sc": b.get("score")})
+            if (key, x.t) not in active:
+                log[f"{key}_{d}_{x.t}"] = {"s": key, "t": x.t, "name": name, "d": d, "p": r2(x.c, 4), "n": r2(x.n, 4), "k": i}
+    todo = [e for e in log.values() if not e.get("end")]
+    miss = sorted({e["t"] for e in todo} - set(prices))
+    if miss:
+        prices.update(download_prices(miss, period="1y", track=False))
+    for e in todo:
+        if prices.get(e["t"]) is not None and len(prices[e["t"]]):
+            sys_eval(e, prices[e["t"]], spy)
+        if not e.get("end") and (now_eastern().date() - dt.date.fromisoformat(e["d"])).days > SYS_H[e["s"]] * 2 + 15:
+            e["end"] = 1                                 # spółka zniknęła z giełdy: zostaje ostatnia znana cena
+    cut = (now_eastern().date() - dt.timedelta(days=SYS_KEEP)).isoformat()
+    SYSD["log"] = dict(sorted(((k, e) for k, e in log.items() if e["d"] >= cut), key=lambda z: z[1]["d"], reverse=True)[:SYS_MAX])
+    c = spy["Close"].astype(float)
+    m200, m50 = c.rolling(200).mean(), c.rolling(50).mean()
+    under = c < m200
+    mkt = {"up": 0 if under.iloc[-1] else 1, "p": r2(c.iloc[-1]), "m200": r2(m200.iloc[-1]), "m50": r2(m50.iloc[-1]), "rsi2": r2(rsi2_of(c).iloc[-1], 1), "hi": r2(c.iloc[-1] / c.tail(252).max() - 1, 4),
+           "days": int((under[::-1] == under.iloc[-1]).cumprod().sum()), "br": ((EXTRA.get("market") or {}).get("breadth") or {}).get("pct_above_sma50")}
+    fb_put("swing/top", {"ts": time.time(), "d": d, "univ": len(F), "mkt": mkt, "sys": out, "log": SYSD["log"]}, critical=False)
+    print(f"Top typy: sprawdzono {len(F)} spółek, " + ", ".join(f"{k} {len(v)}" for k, v in out.items()) + f", w dzienniku {len(SYSD['log'])} ({time.time() - t0:.0f} s).")
+    return out
+
+
 def after_scan(mode, recs):
     """Sygnały i wykresy po skanie. To dodatki: awaria nie może zepsuć głównych wyników."""
     prices, full = EXTRA.get("prices") or {}, mode == "full"
@@ -3443,8 +3587,14 @@ def after_scan(mode, recs):
     except Exception as e:
         print(f"  ! Żółw 2 pominięty: {e.__class__.__name__}: {e}")
     try:
+        if full:
+            sys_update(prices, MKT_PX.get("SPY"), recs)
+    except Exception as e:
+        print(f"  ! Top typy pominięte: {e.__class__.__name__}: {e}")
+    try:
         pump_load()
-        tick = {r["ticker"] for r in recs} | signals_active() | pump_live()
+        sys_load()
+        tick = {r["ticker"] for r in recs} | live_extra()
         n = charts_daily_save(prices, sorted(tick | set(EXTRA.get("tracker") or {})), full)
         if full or not INTRA:
             live_quotes(sorted(tick))                      # po sesji: komplet świec z całego dnia
@@ -4527,6 +4677,8 @@ def fb_upload_extras():
 
 def fb_upload_premarket(payload):
     fb_put("swing/premarket", payload)
+    if EXTRA.get("extq"):                              # przed pm_meta: strona czyta to, gdy zobaczy nowy znacznik
+        fb_put("swing/extq", {"ts": time.time(), "q": EXTRA.pop("extq")}, critical=False)
     fb_put("swing/pm_meta", {"generated_ts": payload.get("generated_ts"), "generated": payload.get("generated"),
                              "et_time": payload.get("et_time"), "date": payload.get("date"),
                              "count": payload.get("count"), "session": payload.get("session"), "version": VERSION})
