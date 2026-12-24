@@ -380,6 +380,72 @@ def test_przyblizone_ceny_zamienione_na_ceny_z_wiadomosci(sc, db):
     assert sc.signals()["2026-12-23_CDNA_ok"]["p"] == 40.44
 
 
+def s2_pos(n=2.0, p=100.0):
+    return {"id": "x", "t": "AAA", "d": "2026-12-01", "n": n, "win": 10, "u": [["2026-12-01", p]], "stop": p - 2 * n, "st": "open", "sec": "S"}
+
+
+@pytest.mark.parametrize("path, floor, units, stop, st, x", [
+    ([100, 100.5, 99, 100], 90, [100], 96, "open", None),                       # za mały ruch
+    ([100, 102.5, 101, 102], 90, [100, 101, 102], 98, "open", None),            # dokupienie co 0,5N, stop 2N pod ostatnim zakupem
+    ([100, 110, 109, 110], 90, [100, 101, 102, 103], 99, "open", None),         # najwyżej 4 porcje
+    ([105, 105.2, 104, 105], 90, [100, 105], 101, "open", None),                # luka w górę: zakup po cenie otwarcia
+    ([100, 101, 96, 96.5], 90, [100, 101], 97, "stop", 97),                     # dokupienie, potem spadek do podniesionego stopu
+    ([94, 95, 93, 95], 90, [100], 96, "stop", 94),                              # luka pod stop: sprzedaż po otwarciu
+    ([100, 100.4, 97, 98], 98.5, [100], 96, "low", 98.5),                       # minimum z 10 sesji wyżej niż stop
+])
+def test_symulator2_droga_ceny(sc, path, floor, units, stop, st, x):
+    p = sc.s2_walk(s2_pos(), path, floor, "2026-12-02", lambda p: True)
+    assert ([u for _, u in p["u"]], p["stop"], p["st"], p.get("x")) == (units, stop, st, x)
+
+
+def test_symulator2_ksiazka(sc, db):
+    et = lambda d, h: pd.Timestamp(f"{d} {h}", tz="America/New_York").timestamp()
+    base = [100.0] * 60
+    df = path_df(base + [100, 101.2, 103.2, 95], start="2026-09-22", spread=0.0)                 # ostatnie 4 sesje: 15, 16, 17, 18 grudnia
+    df.loc[df.index[-3:-1], ["Open", "Low"]] = [[100.0, 100.0], [101.2, 101.2]]                    # wzrost w trakcie sesji, bez luk
+    days = [x.date().isoformat() for x in df.index]
+    assert days[-4:] == ["2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"]
+    sig = lambda t, k="ok", d="2026-12-15", h="11:00", lk="brk", **o: dict({"id": f"{d}_{t}_{k}", "t": t, "k": k, "d": d, "ts": et(d, h), "p": 100.0, "n": 2.0, "lk": lk}, **o)
+    T = ["AAA", "BBB", "CCC", "DDD"]
+    pos, _, h = sc.s2_book([sig(t) for t in T] + [sig("AAA", "best", d="2026-12-16")], {t: df for t in T}, {})
+    assert len(pos) == 4 and all([u for _, u in p["u"]] == [100, 101, 102, 103] for p in pos)      # druga wiadomość o AAA nie jest drugim zakupem
+    assert (pos[0]["st"], pos[0]["x"], pos[0]["xd"], pos[0]["q"]) == ("low", 95, "2026-12-18", 10)  # luka: po otwarciu
+    assert h["eq"][-1][1] == pytest.approx(1000 + 4 * 10 * (4 * 95 - 406))
+    cut = {t: df.iloc[:-1] for t in T}
+    p = sc.s2_book([sig("AAA")], cut, {})[0][0]
+    assert (p["st"], p["stop"], p["nx"], p["lv"], p["ld"]) == ("open", 99, None, 100, "2026-12-17")
+    p = sc.s2_book([sig("AAA", h="17:00")], {"AAA": df.iloc[:-3]}, {})[0][0]                       # po sesji: zamknięcie sprzed wiadomości się nie liczy
+    assert len(p["u"]) == 1 and p["nx"] == 101
+    # konto ze wszystkimi limitami: tylko wybicia, porcja = 1% z 1000 $ na 1N, w sektorze 6 porcji, razem 12
+    S = [sig("AAA"), sig("BBB"), sig("CCC"), sig("DDD"), sig("EEE", lk="mf")]
+    px = {t: df.iloc[:-1] for t in T + ["EEE"]}
+    pos, skip, h = sc.s2_book(S, px, {"AAA": "Energy", "BBB": "Energy", "CCC": "Healthcare", "DDD": "Technology"}, strict=True)
+    n = {p["t"]: len(p["u"]) for p in pos}
+    assert n["AAA"] + n["BBB"] == 6 and sum(n.values()) == 12 and max(n.values()) == 4 and pos[0]["q"] == 5
+    assert skip == [["2026-12-15_EEE_ok", "to nie było wybicie"]]
+    # po splicie 2:1 dawna cena jest przeliczona, a Symulator 1 zostaje nietknięty
+    half = df.iloc[:-1].copy()
+    half[["Open", "High", "Low", "Close"]] /= 2
+    e = sig("AAA", c0=100.0, c0d="2026-12-15")
+    p = sc.s2_book([e], {"AAA": half}, {})[0][0]
+    assert p["u"][0][1] == 50 and p["q"] == 20 and e["p"] == 100
+    # zapis do bazy
+    db.put("swing/signals", {x["id"]: {k: v for k, v in x.items() if k != "id"} for x in S})
+    db.put("swing/sectors", {t: "Energy" for t in px})
+    sc.SIGS["rows"] = None
+    sc.sim2_update(px)
+    d = db.get("swing/sim2")
+    assert len(d["a"]["pos"]) == 5 and d["b"]["skip"] and d["a"]["pos"][0]["u"][1] == ["2026-12-16", 101]
+
+
+def test_symulator2_mniejsze_porcje_po_stracie(sc):
+    et = lambda d: pd.Timestamp(f"{d} 11:00", tz="America/New_York").timestamp()
+    df = path_df([100.0] * 60 + [100, 60, 60, 60], start="2026-09-22")
+    e = lambda t, d, p: {"id": t, "t": t, "k": "ok", "d": d, "ts": et(d), "p": p, "n": 2.0, "lk": "brk"}
+    pos, _, h = sc.s2_book([e("AAA", "2026-12-15", 100.0), e("BBB", "2026-12-17", 60.0)], {"AAA": df, "BBB": df}, {}, strict=True)
+    assert h["eq"][-1][1] == 800 and h["base"] == 640 and pos[1]["q"] == pytest.approx(3.2)          # strata 20% = dwa stopnie po 0,8
+
+
 def test_bez_etfow_i_funduszy(sc, monkeypatch):
     txt = {"nasdaqlisted": "Symbol|Security Name|Test Issue|ETF\nQQQ|Invesco QQQ Trust, Series 1|N|Y\nAAPL|Apple Inc. - Common Stock|N|N\nCMPS|COMPASS Pathways Plc - American Depositary Shares|N|N\n",
            "otherlisted": "ACT Symbol|Security Name|Exchange|Test Issue|ETF\nSOXL|Direxion Semiconductor Bull 3X|P|N|Y\nBTZ|BlackRock Credit Allocation Income Trust|N|N|N\n"

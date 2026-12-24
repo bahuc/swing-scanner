@@ -195,6 +195,19 @@ srv.listen(0, '127.0.0.1', async () => {
     await page.evaluate(() => $('#sgDet').scrollIntoView());
     await page.screenshot({path: path.join(shots, 'sg_det.png')});
     // symulator: kupno za 1000 $, sprzedaż według Żółwi, cena na żywo
+    await page.evaluate(() => { setTab('sim2'); }); await page.waitForFunction(() => S2 && S2.a.pos.length, null, {timeout: 10000}).catch(() => {});
+    out.sim2 = await page.evaluate(() => {
+      const was = [SG, LQ, S2], now = Date.now() / 1000, D = n => etDay(now + n * 86400), r = {}, A = $('#sim2Area'); r.real = A.querySelectorAll('[data-s2]').length > 0 && !!$('#s2Acc');
+      const pos = (id, o) => ({id, t: id, d: D(-3), n: 20, win: 10, q: 10, u: [[D(-3), 100]], stop: 60, st: 'open', lv: 95, nx: 110, p: 104, ld: D(-1), brk: 1, ...o});
+      const f = (o, q) => { LQ = q ? {A: {ts: now, ...q}} : {}; const x = s2Now(pos('A', o)); return [x.st, x.u.length, x.p, +x.r.toFixed(3)]; };
+      r.now = [f({}), f({}, {p: 111, hi: 125, lo: 103, open: 104}), f({}, {p: 97, hi: 104, lo: 94, open: 103}), f({}, {p: 97, hi: 97, lo: 90, open: 92}), f({n: 2, lv: 96, nx: 101}, {p: 96.5, hi: 103, lo: 96.2, open: 100}), f({st: 'stop', x: 97, u: [[D(-3), 100], [D(-2), 110]]}, {p: 200})];
+      const sg = (id, o) => ({id, t: id, k: 'ok', d: D(-3), ts: now - 3 * 86400, p: 100, n: 20, stop: 60, day: 2, c: [], sim: {st: 'open', lv: 95, p: 104, n: 2, ld: D(-1)}, ...o});
+      SG = [sg('A'), sg('B', {sim: {st: 'stop', x: 90, xd: D(-1), n: 1}}), sg('C', {ts: now, d: D(0), day: 0, sim: null})]; LQ = {};
+      S2 = {ts: now - 3600, a: {pos: [pos('A', {u: [[D(-3), 100], [D(-2), 102]]}), pos('B', {st: 'stop', x: 95, xd: D(-1)})]}, b: {cap: 1000, pos: [pos('A', {q: .5})], skip: [['x_B_ok', '<b>limit</b>']]}}; renderSim2();
+      r.rows = [...A.querySelectorAll('[data-s2]')].map(x => x.dataset.s2).sort().join(); r.big = A.querySelector('.simtop .big').textContent; r.cmp = [...$('#s2Cmp').querySelectorAll('tbody tr')].slice(0, 5).map(t => [...t.cells].slice(1).map(c => c.textContent).join(' | '));
+      r.win = $('#s2Cmp').querySelectorAll('.s2win').length; r.verdict = $('#s2Cmp').querySelector('p').textContent; r.rest = $('#s2Rest').textContent; r.acc = [...$('#s2Acc').querySelectorAll('.card .v')].map(x => x.textContent); r.xss = $('#s2Acc').textContent.includes('<b>limit</b>: B');
+      [SG, LQ, S2] = was; renderSim2(); A.querySelector('[data-s2]').click(); r.open = $('#detail').classList.contains('open'); closeDetail(); return r; });
+    await page.evaluate(() => window.scrollTo(0, 0)); await page.screenshot({path: path.join(shots, 'sim2.png')});
     out.sim = await page.evaluate(() => {
       const was = [SG, LQ], now = Date.now() / 1000, D = n => etDay(now + n * 86400), r = {}, mk = (id, o) => ({id, t: id, k: 'ok', d: D(-3), ts: now - 3 * 86400, p: 100, stop: 90, day: 2, c: [], ...o});
       const f = (o, q) => { LQ = q ? {A: q} : {}; const x = simNow(mk('A', o)); return [x.st, x.r == null ? null : +x.r.toFixed(3), x.lv, x.n]; }, sim = {st: 'open', lv: 95, p: 104, n: 2, ld: D(-1)};

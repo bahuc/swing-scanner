@@ -103,6 +103,9 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert [r["ticker"] for r in scanned.get("swing/buzz/rows")] == ["AAA", "AAB", "ACC"] and scanned.get("swing/buzz/stats")
     sg, ch = scanned.get("swing/signals"), scanned.get("swing/chart")
     assert {e["k"] for e in sg.values()} >= {"ok", "buzz"} and any(e.get("day") for e in sg.values())
+    s2 = scanned.get("swing/sim2")
+    assert {p["id"] for p in s2["a"]["pos"]} <= set(sg) and s2["a"]["pos"] and all(1 <= len(p["u"]) <= 4 for p in s2["a"]["pos"])
+    assert sum(len(p["u"]) for p in s2["b"].get("pos", []) if p["st"] == "open") <= 12
     assert set(recs) <= set(ch) and {e["t"] for e in sg.values()} <= set(ch) and len(ch["AAA"]["t"]) > 200
     assert set(recs) <= set(scanned.get("swing/chart5")) and len(scanned.get("swing/chart5/AAA/h1/t")) > 20
     assert set(recs) <= set(scanned.get("swing/chart1")) and set(recs) <= set(scanned.get("swing/chartl")) and len(scanned.get("swing/chartl/AAA/w5/t")) > 40
@@ -132,6 +135,10 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert out["plan"] == {"calc": [2, 240, 110, 20], "frac": 0.2, "cash": 8, "def": [1000, 1000], "risk": True, "base": [1000, 1000, 800, 640, 800, 1000, 1000],
                            "lim": [3, 2, 0, 1], "box": "4.0 / 4,6.0 / 6,10.0 / 10,10.0 / 12", "loss": True, "tt": True, "merge": 7, "amt": True, "journal": "120,110", "line": True, "none": True}
     assert out["chart"] == {"daily": True, "ranges": [True] * 10, "labels": "1 min,5 min,1 godz.,1 dzień,1 tydz.,1 mies.,3 mies.,6 mies.,1 rok,5 lat", "pc": True, "hours": True, "line": True, "candles": True, "vol": True, "stop": True, "read": True, "back": True, "none": True, "saved": "5y"}
+    assert out["sim2"] == {"now": [["open", 1, 104, .04], ["open", 3, 111, .009], ["cut", 1, 95, -.05], ["cut", 1, 92, -.08], ["cut", 4, 99, -.025], ["stop", 2, 97, -.076]],
+                           "rows": "A,B,C", "big": "+10 $", "cmp": ["−60 $ | +10 $", "-3.0% | +0.3%", "2,000 $ | 3,020 $", "1 / 1 | 1 / 1", "2 / 1 | 2 / 1"], "win": 2,
+                           "verdict": "Na razie więcej dolarów zarabia Symulator 2, o 70 $. Ma też lepszy wynik na każde włożone 100 $.",
+                           "rest": "czekają na sesję: 1 · razem spółek: 3 · porcji: 4", "acc": ["1,002 $", "+2 $", "1 z 12", "50 $"], "xss": True, "open": True, "real": True}
     assert out["sig"] == {"rows": True, "det": True, "chart": True, "live": "+10.0%", "stop": "spadła do stopu", "filter": True}
     assert out["les"] == {"card": True, "box": True, "empty": True, "n": "80", "win": "50%", "verdict": {"duży": "na razie pomaga", "mały": "za mało danych (3 z 30)"}, "names": True}
     assert out["moment"] == {"only": True, "good": True, "live": ["dip", "", "late"], "text": True, "study": True, "best": ["best", "ok", "ok", "", "", "earn"], "list": 6,

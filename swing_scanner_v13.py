@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v18.6"
+VERSION = "v19"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -2697,6 +2697,153 @@ def signals_update(prices, spy_df=None):
         fb_put("swing/signals", SIGS["rows"], critical=False)
 
 
+# ===================== Symulator 2: te same spółki, prowadzone do końca według Żółwi =====================
+S2_START, S2_CAP, S2_STEP = 1000, 1000, 0.5                                   # pierwsza porcja jak w Symulatorze 1, kapitał konta Żółwi, dokupienie co 0,5N
+S2_LIM = {"t": 4, "s": 6, "g": 10, "d": 12}                                    # porcje: jedna spółka, ten sam sektor, pokrewne sektory, razem
+SECTOR_GROUP = {"Technology": 1, "Communication Services": 1, "Consumer Cyclical": 1, "Industrials": 2, "Basic Materials": 2, "Energy": 2,
+                "Financial Services": 3, "Financial": 3, "Real Estate": 3, "Healthcare": 4, "Utilities": 4, "Consumer Defensive": 4}
+
+
+def s2_walk(pos, path, floor, day, allow):
+    """Prowadzi pozycję po drodze ceny jednej sesji. path = kolejne punkty (otwarcie, szczyt i dołek w prawdopodobnej kolejności, zamknięcie).
+    W górę: dokupienie co 0,5N od ostatniego zakupu (najwyżej 4 porcje), a stop całości idzie na 2N pod ostatni zakup.
+    W dół: sprzedaż wszystkiego na stopie albo pod minimum z 10/20 sesji (floor). Luka: transakcja po cenie otwarcia."""
+    n = pos["n"]
+    prev = None
+    for v in path:
+        lv = max(pos["stop"], floor or 0)
+        if v <= pos["stop"] or (floor and v < floor):
+            x = v if prev is None else lv                                      # prev None = otwarcie z luką
+            pos.update(st="stop" if lv <= pos["stop"] else "low", x=x, xd=day)
+            return pos
+        while len(pos["u"]) < S2_LIM["t"]:
+            nx = pos["u"][-1][1] + S2_STEP * n
+            if v < nx or not allow(pos):
+                break
+            px = v if prev is None else nx
+            pos["u"].append([day, px])
+            pos["stop"] = px - 2 * n
+        prev = v
+    return pos
+
+
+def s2_bar(o, h, lo, c):
+    """Kolejność szczytu i dołka w sesji nie jest znana z dziennej świecy: przyjmujemy, że pierwszy był ten bliżej otwarcia."""
+    return [o, h, lo, c] if h - o <= o - lo else [o, lo, h, c]
+
+
+def s2_book(sigs, prices, sectors, strict=False, cap=S2_CAP):
+    """Odtwarza Symulator 2 od pierwszego sygnału. strict=False: każda spółka z Symulatora 1, pierwsza porcja za 1000 $, bez limitów.
+    strict=True: jedno konto Żółwi: tylko prawdziwe wybicia, porcja = 1% kapitału na ruch o 1N, limity 4/6/10/12 porcji,
+    a po stracie 10% kwota do obliczeń mniejsza o 20%. Zwraca (pozycje, pominięte, historia konta)."""
+    data, sess = {}, set()
+    for e in sigs:
+        df = prices.get(e["t"])
+        df = df.dropna(subset=["Open", "High", "Low", "Close"]) if df is not None else None
+        if df is None or df.empty or not e.get("n") or e["p"] <= 2 * e["n"]:
+            continue
+        e = dict(e)                                                            # kopia: przeliczenie po splicie nie zmienia Symulatora 1
+        dates, after, pre = signal_sessions(e, df)
+        A = {k: df[k].astype(float).to_numpy() for k in ("Open", "High", "Low", "Close")}
+        data[e["id"]] = (e, dates, A, after[0] if after else len(dates))
+        sess |= {d for d in dates if d >= e["d"]}
+    book, skip, hist = {}, [], []
+    cash = base = acc = float(cap)
+    need, year, top = cap * 0.1, None, 0.0
+    held = lambda: [p for p in book.values() if p["st"] == "open"]
+    units = lambda f: sum(len(p["u"]) for p in held() if f(p))
+    grp = lambda p: SECTOR_GROUP.get(p["sec"]) or p["sec"]
+
+    def room(sec):
+        if units(lambda p: True) >= S2_LIM["d"]:
+            return "limit 12 porcji razem"
+        if units(lambda p: p["sec"] == sec) >= S2_LIM["s"]:
+            return "limit 6 porcji w jednym sektorze"
+        if units(lambda p: grp(p) == (SECTOR_GROUP.get(sec) or sec)) >= S2_LIM["g"]:
+            return "limit 10 porcji w pokrewnych sektorach"
+        return None
+    allow = (lambda p: room(p["sec"]) is None) if strict else (lambda p: True)
+    for day in sorted(sess):
+        for p in held():                                                       # najpierw to, co już trzymamy
+            e, dates, A, _ = data[p["id"]]
+            if day not in dates or day <= p["d"]:
+                continue
+            i = dates.index(day)
+            s2_walk(p, s2_bar(*(A[k][i] for k in ("Open", "High", "Low", "Close"))), A["Low"][max(0, i - p["win"]):i].min(), day, allow)
+        for e, dates, A, first in sorted((x for x in data.values() if x[0]["d"] == day or (x[0]["d"] not in x[1] and x[3] < len(x[1]) and x[1][x[3]] == day)), key=lambda x: x[0]["ts"]):
+            if any(p["t"] == e["t"] and (p["st"] == "open" or p["xd"] >= e["d"]) for p in book.values()):
+                continue                                                       # jedna pozycja na spółkę, jak w Symulatorze 1
+            sec = sectors.get(e["t"]) or "-"
+            why = None if not strict else "to nie było wybicie" if e.get("lk") != "brk" else room(sec if sec != "-" else "?" + e["t"])
+            if why:
+                skip.append([e["id"], why])
+                continue
+            win = (e.get("sim") or {}).get("win") or 10
+            p = {"id": e["id"], "t": e["t"], "d": e["d"], "n": e["n"], "win": win, "u": [[e["d"], e["p"]]], "stop": e["p"] - 2 * e["n"], "st": "open",
+                 "sec": sec if sec != "-" else "?" + e["t"], "q": base * RISK_1N / 100 / e["n"] if strict else S2_START / e["p"]}
+            book[e["id"]] = p
+            sent = dt.datetime.fromtimestamp(e["ts"], dt.timezone.utc).astimezone(now_eastern().tzinfo)
+            if day in dates:
+                i = dates.index(day)
+                if e["d"] != day or sent.time() < dt.time(9, 30):              # wysłany przed sesją: liczy się cały dzień
+                    s2_walk(p, s2_bar(*(A[k][i] for k in ("Open", "High", "Low", "Close"))), A["Low"][max(0, i - win):i].min() if i else 0, day, allow)
+                elif sent.time() < session_close(sent.date()):                 # w trakcie sesji: pewna jest tylko droga od ceny z wiadomości do zamknięcia
+                    prev = p["u"][0][1]
+                    c = A["Close"][i]
+                    if c > prev:
+                        s2_walk(p, [prev, c], 0, day, allow)
+                    elif c <= p["stop"]:
+                        p.update(st="stop", x=p["stop"], xd=day)
+        px = lambda p: p["x"] if p["st"] != "open" else next((data[p["id"]][2]["Close"][j] for j in reversed(range(len(data[p["id"]][1]))) if data[p["id"]][1][j] <= day), p["u"][0][1])
+        eq = cap + sum(p["q"] * sum(px(p) - u for _, u in p["u"]) for p in book.values())
+        used = sum(p["q"] * sum(u for _, u in p["u"]) for p in held())
+        top = max(top, used)
+        if strict:                                                             # nowy rok: nowy kapitał wyjściowy; strata 10% → kwota do obliczeń × 0,8
+            if year and day[:4] != year:
+                acc = base = eq
+                need = acc * 0.1
+            year = day[:4]
+            if eq >= acc:
+                base, need = acc, acc * 0.1
+            while acc - eq >= need - 1e-9 and base > acc * 0.05:
+                base *= 0.8
+                need += base * 0.1
+        hist.append([day, r2(eq, 2), r2(used, 0)])
+    for p in book.values():
+        e, dates, A, _ = data[p["id"]]
+        if p["st"] == "open":
+            j = len(dates)
+            floor = float(A["Low"][max(0, j - p["win"]):j].min())
+            p.update(p=r2(A["Close"][-1], 4), ld=dates[-1], lv=r2(max(floor, p["stop"]), 4), nx=r2(p["u"][-1][1] + S2_STEP * p["n"], 4) if len(p["u"]) < S2_LIM["t"] else None)
+        else:
+            p["x"] = r2(p["x"], 4)
+        p.update(q=r2(p["q"], 5), stop=r2(p["stop"], 4), n=r2(p["n"], 4), u=[[d, r2(u, 4)] for d, u in p["u"]], brk=1 if e.get("lk") == "brk" else 0)
+
+    return list(book.values()), skip, {"eq": hist, "base": r2(base, 2), "top": r2(top, 0), "cap": cap}
+
+
+def sim2_update(prices):
+    """Wieczorem, po Symulatorze 1: odtwarza Symulator 2 od pierwszego sygnału i zapisuje swing/sim2 (a = te same spółki, b = konto ze wszystkimi limitami)."""
+    sigs = [dict(e, id=k) for k, e in signals().items()]
+    if not sigs:
+        return
+    tick = sorted({e["t"] for e in sigs})
+    miss = [t for t in tick if t not in prices]
+    if miss:
+        prices.update(download_prices(miss, period="1y", track=False))
+    sec = EXTRA.get("sectors") or fb_get("swing/sectors") or {}
+    if any(t not in sec for t in tick) and fetch_sectors(tick, sec, limit=30):
+        fb_put("swing/sectors", sec, critical=False)
+    pos, _, ha = s2_book(sigs, prices, sec)
+    known = {p["id"] for p in pos}
+    old = ((fb_get("swing/sim2") or {}).get("a") or {}).get("pos") or []
+    pos += [p for p in old if p and p["id"] not in known and p["t"] not in prices]          # spółka zniknęła z Yahoo: zostaje ostatni stan
+    bpos, skip, hb = s2_book(sigs, prices, sec, strict=True)
+    fb_put("swing/sim2", {"v": 1, "ts": time.time(), "a": dict(ha, pos=pos), "b": dict(hb, pos=bpos, skip=skip)}, critical=False)
+    print(f"Symulator 2: {len(pos)} spółek, porcji {sum(len(p['u']) for p in pos)}; konto Żółwi: {len(bpos)} spółek, {hb['eq'][-1][1] if hb['eq'] else S2_CAP} $")
+
+
+
 def after_scan(mode, recs):
     """Sygnały i wykresy po skanie. To dodatki: awaria nie może zepsuć głównych wyników."""
     prices, full = EXTRA.get("prices") or {}, mode == "full"
@@ -2705,6 +2852,11 @@ def after_scan(mode, recs):
             signals_update(prices, MKT_PX.get("SPY"))
     except Exception as e:
         print(f"  ! sygnały pominięte: {e.__class__.__name__}: {e}")
+    try:
+        if full:
+            sim2_update(prices)
+    except Exception as e:
+        print(f"  ! Symulator 2 pominięty: {e.__class__.__name__}: {e}")
     try:
         tick = {r["ticker"] for r in recs} | signals_active()
         n = charts_daily_save(prices, sorted(tick | set(EXTRA.get("tracker") or {})), full)
