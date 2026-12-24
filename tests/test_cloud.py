@@ -145,6 +145,47 @@ def test_telegram_tylko_spolki_od_100_mln(sc, db, clock, monkeypatch):
     assert sc.too_small([("pmnew:after:ZZZ", ""), ("new:ZZY", "")], set(), set())[0] == {"ZZZ"} and "ZZZ" not in sc.CAPS
 
 
+def test_float_i_short_z_yahoo(sc, clock, monkeypatch):
+    clock.set(2026, 12, 24, 16, 20)
+    asked = []
+
+    class T:
+        def __init__(self, t):
+            asked.append(t)
+            self.info = {"marketCap": 4e6, "floatShares": 1e6, "shortPercentOfFloat": 0.215} if t == "AAA" else {} if t == "BBB" else 1 / 0
+    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(Ticker=T))
+    cache = {"OLD": {"c": "2026-12-10", "f": 5}, "NEW": {"c": "2026-12-23", "f": 7}}
+    new = sc.fetch_facts(["AAA", "BBB", "CCC", "NEW", "OLD"], cache, 60)
+    assert asked == ["AAA", "BBB", "CCC", "OLD"] and set(new) == {"AAA", "BBB"} and cache["OLD"]["f"] == 5      # po błędzie zostaje dawny wpis
+    assert sc.facts_fv(cache["AAA"]) == {"mcap": 4e6, "float": 1e6, "short_float": 21.5} and sc.facts_fv(cache["BBB"]) == sc.facts_fv(None) == {}
+    assert sc.SOURCE_STATUS["float_short"] == "ok (3 z 5 spółek)"
+
+
+def test_yahoo_trending_dwie_drogi(sc, monkeypatch):
+    ok, asked = {"finance": {"result": [{"quotes": [{"symbol": "MRNA"}, {"symbol": "GPRO"}]}]}}, []
+    data = types.ModuleType("yfinance.data")
+    data.YfData = lambda: types.SimpleNamespace(get=lambda url, params=None: types.SimpleNamespace(json=lambda: ok))
+    monkeypatch.setitem(sys.modules, "yfinance.data", data)
+    monkeypatch.setattr(sc, "get_json", lambda url, **k: asked.append(url) or ok)
+    assert sc.fetch_yahoo_trending() == {"MRNA": 1, "GPRO": 2} and asked == []
+    data.YfData = lambda: 1 / 0                                              # blokada pierwszej drogi: zapasowa
+    assert sc.fetch_yahoo_trending() == {"MRNA": 1, "GPRO": 2} and len(asked) == 1
+
+
+def test_glosno_bez_ostatniej_sesji_nie_ma_etykiety(sc, db, clock, monkeypatch):          # GPRO 24.12: „kurs stoi” na cenie sprzed skoku
+    clock.set(2026, 12, 23, 22, 19)
+    sc.EXCH.update(OLDD="NASDAQ", GDDD="NASDAQ")
+    ape = {t: {"mentions": 14, "mentions_24h": 1, "upvotes": 60, "name": t} for t in ("OLDD", "GDDD")}
+    frame = lambda end: pd.DataFrame({k: 4.0 for k in ("Open", "High", "Low", "Close")} | {"Volume": 1e7}, index=pd.bdate_range("2026-09-01", end))
+    monkeypatch.setattr(sc, "fetch_apewisdom", lambda pages=6, sub="all-stocks": {})
+    monkeypatch.setattr(sc, "download_prices", lambda ts, **k: {t: frame("2026-12-22" if t == "OLDD" else "2026-12-23") for t in ts})
+    monkeypatch.setattr(sc, "yahoo_news", lambda t: None)
+    monkeypatch.setattr(sc, "buzz_info", lambda *a, **k: {})
+    rows = {r["ticker"]: r for r in sc.run_buzz(ape)["rows"]}
+    assert (rows["GDDD"]["k"], rows["OLDD"]["k"]) == ("early", None)
+    assert [k for k, _ in sc.buzz_alerts([dict(r, small=1) for r in rows.values()])] == ["buzz:GDDD"]
+
+
 def test_usuniety_sygnal_znika_wszedzie(sc, db):
     e = {"k": "pm", "d": "2026-12-24", "ts": 1798141939.0, "p": 3.76, "n": 0.5}
     db.put("swing/signals", {"2026-12-24_EHGO_pm": dict(e, t="EHGO"), "2026-12-24_AAA_pm": dict(e, t="AAA")})
@@ -264,13 +305,13 @@ def test_glosno_co_bylo_potem(sc):
     assert st["early"]["h5"]["med"] == 0.1 and st["early"]["h10"]["exc"] == pytest.approx(0.1) and st["pump"] == {"n": 0}
 
 
-GOOD = dict(REC, score=55.0, atr=1.0, moment="ok", moment_why="wybicie", sma50_dist=0.1, mf=0, spark_close=[18, 18.5, 19, 19, 19.5, 20],
+GDDD = dict(REC, score=55.0, atr=1.0, moment="ok", moment_why="wybicie", sma50_dist=0.1, mf=0, spark_close=[18, 18.5, 19, 19, 19.5, 20],
             turtle={"st": "s1", "s1_last": "loss", "hi20": 20.1, "hi55": 25, "prior20": 19.8, "n": 1.0})
 
 
 def test_alert_dobry_czas_ze_stopem(sc, clock):
     clock.set(2026, 12, 23, 11, 0)
-    f = lambda **ch: sc.moment_alerts([dict(GOOD, **ch)], set())
+    f = lambda **ch: sc.moment_alerts([dict(GDDD, **ch)], set())
     key, text = f()[0]
     assert key == "moment:ok:AAA" and "🟢 Wejście: 20.00 $\n   🔴 Jak się nie uda, wyjdź po: 18.00 $ (−10.0%)\n   Masz 1000 $: kup 10 szt. za 200 $, strata na stopie ok. 20 $\n   Przy kupnie za całe 1000 $: strata ok. 100 $\n" in text
     assert f(moment="dip") == [] and f(score=49.0) == [] and f(moment="far") == []
@@ -281,7 +322,7 @@ def test_alert_dobry_czas_ze_stopem(sc, clock):
     risky = dict(moment_why="wybicie, a cena jest blisko", lf=["hivol"])
     assert f(**risky) == [] and "✔ historia na plus: duży obrót" in f(**dict(risky, lf=["hivol", "big"]))[0][1]
     assert "brak sensownego" in sc.plan_text(1.0, 0.6) and "kup 0.2 szt. za 400 $, strata na stopie ok. 20 $ (ułamek akcji)" in sc.plan_text(2000, 50)
-    assert [k for k, _ in sc.moment_alerts([dict(GOOD, score=10.0)], {"AAA"})] == ["moment:ok:AAA"]
+    assert [k for k, _ in sc.moment_alerts([dict(GDDD, score=10.0)], {"AAA"})] == ["moment:ok:AAA"]
 
 
 def test_alerty_glosno(sc):
@@ -298,7 +339,7 @@ def test_alerty_nie_powtarzaja_sie_i_maja_limit(sc, db, clock, monkeypatch):
     db.put("private/tg_chat", "77")
     sent = []
     monkeypatch.setattr(sc, "tg_send", lambda text, silent=False: sent.append(text) or True)
-    recs = {"results": [dict(GOOD, ticker=t) for t in ("AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG")]}
+    recs = {"results": [dict(GDDD, ticker=t) for t in ("AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG")]}
     sc.run_alerts("live", recs)
     assert sent[0].count("dobry czas") == 5 and "jeszcze 2 na stronie" in sent[0]
     sg = db.get("swing/signals")
@@ -327,15 +368,15 @@ def test_telegram_laczy_sie_sam(sc, db, monkeypatch):
 
 def test_sygnaly_bez_prywatnych_i_sprzed_zakladki(sc, db, clock, monkeypatch):
     clock.set(2026, 12, 23, 11, 0)
-    low = dict(GOOD, score=10.0)
-    assert sc.signal_kind("moment:ok:AAA", low, 70) is None and sc.signal_kind("moment:ok:AAA", GOOD, 70) == "ok"      # niski score = alert tylko z powodu ★
+    low = dict(GDDD, score=10.0)
+    assert sc.signal_kind("moment:ok:AAA", low, 70) is None and sc.signal_kind("moment:ok:AAA", GDDD, 70) == "ok"      # niski score = alert tylko z powodu ★
     assert [sc.signal_kind(k, {"base_score": 30}, 70) for k in ("stop:AAA", "tgt:AAA", "lmove:AAA", "wjump:AAA", "pm:pre:AAA", "pmnew:pre:AAA")] == [None] * 5 + ["pm"]
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")
     monkeypatch.setattr(sc, "tg_send", lambda text, silent=False: True)
     db.put("private/tg_chat", "77")
     db.put("private/alert_state", {"date": "2026-12-23", "keys": ["x"], "seen": {"moment:ok:AAA": "2026-12-22", "buzz:NUAI": "2026-12-22"}})
     db.put("swing/buzz/rows", [{"ticker": "NUAI", "price": 5.0, "n": 0.4, "m": 6}])
-    sc.run_alerts("live", {"results": [GOOD]})
+    sc.run_alerts("live", {"results": [GDDD]})
     sg = db.get("swing/signals")
     assert sorted(sg) == ["2026-12-22_AAA_ok", "2026-12-22_NUAI_buzz"] and all(e["a"] == 1 for e in sg.values())
     assert sg["2026-12-22_NUAI_buzz"]["stop"] == 4.2 and sc.signals_active() == {"AAA", "NUAI"}
@@ -351,7 +392,7 @@ def test_dawne_sygnaly_dopisane_mimo_pierwszego_skanu_glosno(sc, db, clock, monk
     seen = {f"moment:ok:{t}": "2026-12-22" for t in ("AAA", "LOW", "STAR")}
     db.put("private/alert_state", {"date": "2026-12-23", "keys": ["new:NEW"], "seen": dict(seen, **{"buzz:NUAI": "2026-12-23"})})
     db.put("swing/signals", {"2026-12-23_NUAI_buzz": {"t": "NUAI", "k": "buzz", "d": "2026-12-23", "ts": 1.0, "p": 5.61}})
-    db.put("swing/latest/results", [dict(GOOD), dict(GOOD, ticker="LOW", score=30.0), dict(GOOD, ticker="STAR"), dict(GOOD, ticker="NEW")])
+    db.put("swing/latest/results", [dict(GDDD), dict(GDDD, ticker="LOW", score=30.0), dict(GDDD, ticker="STAR"), dict(GDDD, ticker="NEW")])
     sc.USER_STATE["watch"] = ["STAR"]
     buzz = {"results": [{"ticker": "NUAI", "price": 5.7, "n": 0.4, "m": 6}]}
     sc.run_alerts("buzz", buzz)
@@ -694,14 +735,14 @@ def test_dluga_wiadomosc_idzie_w_czesciach(sc, monkeypatch):
 
 def test_najlepszy_czas_wymaga_wszystkich_warunkow(sc):
     """23.12 bot wysłał AGL, CROX, CALY, PLSE i FOSL (16–22 pkt) jako „najlepszy czas”, choć nie spełniały niczego."""
-    top = dict(GOOD, score=60.0, flags=[], moment="ok", moment_why="wybicie, a cena jest tylko 0,2 ATR nad poziomem 10")
+    top = dict(GDDD, score=60.0, flags=[], moment="ok", moment_why="wybicie, a cena jest tylko 0,2 ATR nad poziomem 10")
     f = lambda watch=(), **ch: sc.moment_alerts([dict(top, **ch)], set(watch))
     (key, text), = f()
     assert key == "moment:best:AAA" and text.startswith("⭐ AAA: NAJLEPSZY CZAS, 60+ pkt i komplet zasad Żółwi\n")
     for ch in (dict(score=59.9), dict(flags=["ryzyko pump"]), dict(mf=1, moment_why="spełnia Mój filtr, jest nad średnią z 50 dni i nie uciekła")):
         assert [k for k, _ in f(**ch)] == ["moment:ok:AAA"], ch                       # brak choć jednego warunku = zwykły „dobry czas”
     assert f(moment="earn") == [] and f({"AAA"}, moment="earn") == []
-    win = dict(GOOD["turtle"], s1_last="win")                                          # na żywo: S1 po zysku i cena ponad 0,5N nad poziomem odpadają
+    win = dict(GDDD["turtle"], s1_last="win")                                          # na żywo: S1 po zysku i cena ponad 0,5N nad poziomem odpadają
     live = lambda p: {"p": p, "prev": 20, "hi": p, "ts": time.time()}
     assert [k for k, _ in f(live=live(20.4))] == ["moment:best:AAA"] and f(live=live(20.4), turtle=win) == [] and f(live=live(20.9)) == []
     assert f(score=16.0) == [] and f({"AAA"}, moment="dip", score=95.0) == []          # korekta nie wysyła już niczego

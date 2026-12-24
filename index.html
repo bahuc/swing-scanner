@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v20.1</title>
+<title>Swing Scanner v20.2</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -94,7 +94,10 @@
   .simc{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--line);border-radius:12px;padding:12px 14px;cursor:pointer;color:var(--text)} .simc.up{border-left-color:#4cc2a0} .simc.dn{border-left-color:#ef6f6c}
   .simc .h{display:flex;justify-content:space-between;gap:10px} .simc .h>div:last-child{text-align:right;white-space:nowrap} .simc .tk{font-size:18px} .simc .pc{font-size:22px;font-weight:700;line-height:1.2} .simc .nm3{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:170px}
   .simctl{display:flex;flex-wrap:wrap;gap:10px 22px;margin:4px 0 10px} .simctl .dbtns{display:flex;align-items:center;gap:6px;margin-top:4px} .simctl input{width:88px;font-size:16px;padding:7px 8px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px}
-  .rz{position:absolute;right:0;top:0;bottom:0;width:14px;cursor:col-resize;touch-action:none;border-right:2px solid var(--line)} .rz.on,.rz:hover{border-right-color:var(--accent)}
+  .rz{position:absolute;right:0;top:0;bottom:0;width:min(14px,30%);cursor:col-resize;touch-action:none;border-right:2px solid var(--line)} .rz.on,.rz:hover{border-right-color:var(--accent)}
+  #tableArea th[data-tbl=scan]{touch-action:pan-y;-webkit-touch-callout:none;-webkit-user-select:none} th.cdrag{opacity:.45} th.cl{box-shadow:inset 3px 0 var(--accent)} th.cr{box-shadow:inset -3px 0 var(--accent)}
+  .ctag{position:fixed;z-index:99;transform:translate(-50%,-140%);pointer-events:none;background:var(--accent);color:#08111f;font-weight:600;font-size:13px;padding:5px 10px;border-radius:8px}
+  .card.clk{cursor:pointer} .card.clk.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
   .colg{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px 20px} .colg label{display:block;font-size:13px} .colg input[type=range]{width:100%;accent-color:var(--accent)}
   .leg summary{cursor:pointer;font-weight:600;font-size:15px} .leg h4{margin:14px 0 6px;font-size:13px;color:var(--muted)} .leg dl{display:grid;grid-template-columns:auto 1fr;gap:8px 12px;margin:0;font-size:13px;align-items:start} .leg dt .flag{margin:0} .leg dd{margin:0}
   .flag.long{background:#12291f;color:var(--good,#4cc2a0);border-color:#245a45;font-weight:700} .flag.short{background:#2c1718;color:var(--bad);border-color:#5e2b2c;font-weight:700}
@@ -201,7 +204,7 @@
 <body>
 <header>
   <div>
-    <h1>Swing Scanner<small>v20.1</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v20.2</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -583,31 +586,78 @@ const COLS = [
 ];
 
 // Widok tabeli Skanera: które kolumny widać i jak są szerokie. Pamięta to przeglądarka.
-const colName = c => c.m || c.t || (c.k === 'star' ? '★ obserwowane' : c.k), COLV = (() => { try{ const o = JSON.parse(localStorage.getItem('swing_cols') || '{}'); return {off: Array.isArray(o.off) ? o.off : [], w: o.w && typeof o.w === 'object' ? o.w : {}}; }catch(e){ return {off: [], w: {}}; } })();
+const colName = c => c.m || c.t || (c.k === 'star' ? '★ obserwowane' : c.k), COLV = (() => { try{ const o = JSON.parse(localStorage.getItem('swing_cols') || '{}'); return {off: Array.isArray(o.off) ? o.off : [], w: o.w && typeof o.w === 'object' ? o.w : {}, ord: Array.isArray(o.ord) ? o.ord : []}; }catch(e){ return {off: [], w: {}, ord: []}; } })();
 const COLMIN = 34, COLMAX = 320, colSave = () => { try{ localStorage.setItem('swing_cols', JSON.stringify(COLV)); }catch(e){} };
-let rzDrag = null;
+let rzDrag = null, colDrag = null, colDragT = 0;
+// Kolejność kolumn: zapisana przez użytkownika; kolumna, której tam nie ma (np. dodana później), trafia za swoją zwykłą sąsiadkę.
+function colOrd(){
+  const all = COLS.map(c => c.k), o = COLV.ord.filter((k, i) => all.includes(k) && COLV.ord.indexOf(k) === i);
+  if(!o.length) return all;
+  all.forEach((k, i) => { if(!o.includes(k)) o.splice(i ? o.indexOf(all[i - 1]) + 1 : 0, 0, k); });
+  return o;
+}
+function colPlace(){          // tabela rysuje się w zwykłej kolejności, a tu przestawiamy komórki
+  if(!COLV.ord.length) return;
+  const idx = colOrd().map(k => COLS.findIndex(c => c.k === k));
+  document.querySelectorAll('#tableArea .tw-cards tr').forEach(tr => { const td = [...tr.children]; if(td.length === COLS.length) tr.append(...idx.map(i => td[i])); });
+}
+function colMove(k, to, after){
+  if(k === to) return;
+  const o = colOrd().filter(x => x !== k); o.splice(o.indexOf(to) + (after ? 1 : 0), 0, k);
+  COLV.ord = o.join() === COLS.map(c => c.k).join() ? [] : o; colSave(); colCss(); render(); if(!$('#colPanel').hidden) colPanel();
+}
 function colCss(){
   let st = $('#colCss'); if(!st){ st = document.createElement('style'); st.id = 'colCss'; document.head.appendChild(st); }
-  const T = '#tableArea .tw-cards ', any = COLV.off.length || Object.keys(COLV.w).length;
-  st.textContent = (any ? `${T}table{min-width:0;width:auto} ` : '') + COLS.map((c, i) => { const n = `:nth-child(${i + 1})`, w = +COLV.w[c.k];
+  const T = '#tableArea .tw-cards ', any = COLV.off.length || Object.keys(COLV.w).length, O = colOrd();
+  st.textContent = (any ? `${T}table{min-width:0;width:auto} ` : '') + COLS.map(c => { const n = `:nth-child(${O.indexOf(c.k) + 1})`, w = +COLV.w[c.k];
     return COLV.off.includes(c.k) ? `${T}th${n},${T}tr.rw td${n}{display:none}` : w > 0 ? `${T}th${n},${T}tr.rw td${n}{box-sizing:border-box;width:${w}px;min-width:${w}px;max-width:${w}px;overflow:hidden;text-overflow:ellipsis;padding-left:6px;padding-right:6px} ${T}tr.rw td${n} .nm{max-width:100%}${c.k === 'score' && w < 125 ? ` ${T}tr.rw td${n} .scorebar{display:none}` : ''}` : ''; }).join(' ');
 }
 const colWidth = k => { const t = document.querySelector(`#tableArea th[data-k="${k}"]`); return Math.round(COLV.w[k] || (t && t.offsetWidth) || 90); };
 function colPanel(){
   const el = $('#colPanel');
-  el.innerHTML = `<h3>Kolumny tabeli</h3><p>Odznacz kolumnę, żeby ją ukryć. Suwakiem zwężasz ją lub poszerzasz. To samo zrobisz w tabeli: złap prawą krawędź nagłówka i przeciągnij.</p>
-    <div class="colg">${COLS.map(c => { const on = !COLV.off.includes(c.k); return `<div><label><input type="checkbox" data-col="${c.k}"${on ? ' checked' : ''}${c.k === 'ticker' ? ' disabled' : ''}> ${esc(colName(c))}</label><input type="range" data-colw="${c.k}" min="${COLMIN}" max="${COLMAX}" value="${on ? colWidth(c.k) : 90}"${on ? '' : ' disabled'} aria-label="Szerokość: ${esc(colName(c))}"></div>`; }).join('')}</div>
+  el.innerHTML = `<h3>Kolumny tabeli</h3><p>Odznacz kolumnę, żeby ją ukryć. Suwakiem zwężasz ją lub poszerzasz. To samo zrobisz w tabeli: złap prawą krawędź nagłówka i przeciągnij. Żeby przenieść kolumnę w inne miejsce, złap jej nazwę w nagłówku i przeciągnij w lewo albo w prawo.</p>
+    <div class="colg">${colOrd().map(k => COLS.find(c => c.k === k)).map(c => { const on = !COLV.off.includes(c.k); return `<div><label><input type="checkbox" data-col="${c.k}"${on ? ' checked' : ''}${c.k === 'ticker' ? ' disabled' : ''}> ${esc(colName(c))}</label><input type="range" data-colw="${c.k}" min="${COLMIN}" max="${COLMAX}" value="${on ? colWidth(c.k) : 90}"${on ? '' : ' disabled'} aria-label="Szerokość: ${esc(colName(c))}"></div>`; }).join('')}</div>
     <div class="dbtns" style="margin-top:12px"><button type="button" id="colReset">Przywróć wszystko</button> <button type="button" id="colClose" class="pri">Gotowe</button></div>`;
   el.querySelectorAll('[data-col]').forEach(x => x.onchange = () => { COLV.off = COLV.off.filter(k => k !== x.dataset.col); if(!x.checked) COLV.off.push(x.dataset.col); colSave(); colCss(); colPanel(); });
   el.querySelectorAll('[data-colw]').forEach(x => x.oninput = () => { COLV.w[x.dataset.colw] = +x.value; colSave(); colCss(); });
-  $('#colReset').onclick = () => { COLV.off = []; COLV.w = {}; colSave(); colCss(); colPanel(); };
+  $('#colReset').onclick = () => { COLV.off = []; COLV.w = {}; COLV.ord = []; colSave(); colCss(); render(); colPanel(); };
   $('#colClose').onclick = () => { el.hidden = true; };
 }
 colCss();
 $('#btnCols').onclick = () => { const el = $('#colPanel'); el.hidden = !el.hidden; if(!el.hidden) colPanel(); };
-document.addEventListener('pointerdown', e => { const h = e.target.closest && e.target.closest('.rz'); if(!h) return; e.preventDefault(); const k = h.dataset.rz; rzDrag = {k, x: e.clientX, w: h.parentElement.offsetWidth, id: e.pointerId}; h.classList.add('on'); try{ h.setPointerCapture(e.pointerId); }catch(_){} });
+// Telefon przy wąskiej kolumnie sam wybiera uchwyt zamiast nazwy, dlatego liczy się miejsce dotknięcia.
+const rzHit = e => { const th = e.target.closest && e.target.closest('#tableArea th[data-tbl=scan]'); if(!th) return null; const r = th.getBoundingClientRect(); return r.right - e.clientX <= Math.min(14, r.width * .3) + 1 ? th.querySelector('.rz') : null; };
+document.addEventListener('pointerdown', e => { const h = rzHit(e); if(!h) return; e.preventDefault(); const k = h.dataset.rz; rzDrag = {k, x: e.clientX, w: h.parentElement.offsetWidth, id: e.pointerId}; h.classList.add('on'); try{ h.setPointerCapture(e.pointerId); }catch(_){} });
 document.addEventListener('pointermove', e => { if(!rzDrag || e.pointerId !== rzDrag.id) return; COLV.w[rzDrag.k] = Math.max(COLMIN, Math.min(COLMAX, Math.round(rzDrag.w + e.clientX - rzDrag.x))); colCss(); });
-['pointerup', 'pointercancel'].forEach(n => document.addEventListener(n, () => { if(!rzDrag) return; rzDrag = null; document.querySelectorAll('.rz.on').forEach(h => h.classList.remove('on')); colSave(); if(!$('#colPanel').hidden) colPanel(); }));
+['pointerup', 'pointercancel'].forEach(n => document.addEventListener(n, () => { if(!rzDrag) return; rzDrag = null; colDragT = Date.now(); document.querySelectorAll('.rz.on').forEach(h => h.classList.remove('on')); colSave(); if(!$('#colPanel').hidden) colPanel(); }));
+
+// Przenoszenie kolumny: złap nagłówek i przeciągnij. Przy krawędzi tabela sama się przewija.
+document.addEventListener('pointerdown', e => {
+  const th = e.button === 0 && e.target.closest && !rzHit(e) && e.target.closest('#tableArea th[data-tbl=scan]'); if(!th) return;
+  colDrag = {k: th.dataset.k, x: e.clientX, y: e.clientY, id: e.pointerId, on: false, wrap: th.closest('.tablewrap')};
+});
+function colOver(){
+  const D = colDrag, ths = [...D.wrap.querySelectorAll('th[data-k]')].filter(t => t.offsetWidth), b = D.wrap.getBoundingClientRect(), x = Math.max(b.left + 1, Math.min(b.right - 1, D.cx));
+  const th = ths.find(t => { const r = t.getBoundingClientRect(); return x >= r.left && x < r.right; }) || ths[ths.length - 1], r = th.getBoundingClientRect();
+  D.to = th.dataset.k; D.after = x > r.left + r.width / 2;
+  ths.forEach(t => { t.classList.toggle('cdrag', t.dataset.k === D.k); t.classList.toggle('cl', t === th && !D.after && D.to !== D.k); t.classList.toggle('cr', t === th && D.after && D.to !== D.k); });
+}
+document.addEventListener('pointermove', e => {
+  const D = colDrag; if(!D || e.pointerId !== D.id) return;
+  if(!D.on){
+    if(Math.abs(e.clientX - D.x) < 8) return;
+    D.on = true; D.tag = document.createElement('div'); D.tag.className = 'ctag'; D.tag.textContent = colName(COLS.find(c => c.k === D.k)); document.body.append(D.tag);
+    D.tm = setInterval(() => { const b = D.wrap.getBoundingClientRect(), v = D.cx > b.right - 45 ? 14 : D.cx < b.left + 45 ? -14 : 0; if(v){ D.wrap.scrollLeft += v; colOver(); } }, 30);
+  }
+  D.cx = e.clientX; D.tag.style.left = e.clientX + 'px'; D.tag.style.top = (e.clientY < 60 ? e.clientY + 85 : e.clientY) + 'px'; colOver();
+});
+['pointerup', 'pointercancel'].forEach(n => document.addEventListener(n, e => {
+  const D = colDrag; if(!D || e.pointerId !== D.id) return;
+  colDrag = null; if(!D.on) return;
+  clearInterval(D.tm); D.tag.remove(); document.querySelectorAll('.cdrag,.cl,.cr').forEach(t => t.classList.remove('cdrag', 'cl', 'cr'));
+  const sl = D.wrap.scrollLeft; colDragT = Date.now();
+  if(n === 'pointerup' && D.to){ colMove(D.k, D.to, D.after); const w = $('#tableArea .tw-cards'); if(w) w.scrollLeft = sl; }
+}));
 
 function spark(vals, w=90, h=24, color){
   if(!vals || vals.length < 2) return '';
@@ -848,6 +898,7 @@ function render(){
   const minS = +$('#minScore').value, low = all.filter(r => lowScore(r, minS, $('#q').value.trim())).length;
   if(low || minS === 0) miss += `<div class="note" style="margin:0 0 10px">${low ? `Ukryte ze względu na score poniżej ${minS}: <b>${low}</b>.` : 'Widać spółki z każdym score.'} <button class="sm" type="button" id="lowBtn">${low ? 'Pokaż wszystkie' : 'Ukryj poniżej 40'}</button></div>`;
   area.innerHTML = miss + `<div class="mcards">${mcards || '<div class="empty">Brak spółek spełniających filtry.</div>'}</div><div class="tablewrap tw-cards"><table><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${COLS.length}" class="empty">Brak spółek spełniających filtry.</td></tr>`}</tbody></table></div>${legend('mom', 'flg', 'kol', 'sl')}`;
+  colPlace();
   const lb = $('#lowBtn'); if(lb) lb.onclick = () => { setMinScore(low ? 0 : 40); render(); };
 }
 
@@ -900,8 +951,8 @@ function openDetail(t){
       <div><span>vs SMA20 / SMA50:</span> ${pct(r.sma20_dist)} / ${pct(r.sma50_dist)}</div><div><span>Do 20d szczytu:</span> ${pct(r.dist_high20)}</div>
       <div><span>Reddit:</span> ${r.reddit_mentions ?? '–'} (rank ${r.reddit_rank ?? '–'}, ×${num(r.reddit_growth,1)})</div><div><span>StockTwits:</span> ${r.st_msgs_day!=null?Math.round(r.st_msgs_day)+'/d':'–'} ${r.st_bull!=null?'· '+Math.round(r.st_bull*100)+'% bycze':''}</div>
       <div><span>Branża:</span> ${esc(r.industry||'–')}</div><div><span>Kapitalizacja:</span> ${r.mcap!=null?money(r.mcap)+' USD':'–'}</div>
-      <div><span>Float / Short float:</span> ${r.float!=null?money(r.float):'–'} / ${r.short_float!=null?num(r.short_float,1)+'%':'–'}</div><div><span>Wyniki kwartalne za:</span> ${earnText(r)}${r.earnings_date?' ('+dmy(r.earnings_date)+')':''}</div>
-      <div><span>Finviz rel. vol:</span> ${r.fv_rel_vol!=null?num(r.fv_rel_vol,1)+'×':'–'}</div><div><span>Google Trends:</span> ${r.trends_ratio!=null?'×'+num(r.trends_ratio,1):'–'}</div>
+      <div><span>Wartość spółki:</span> ${r.mcap ? money(r.mcap) + ' $' : '–'}</div><div><span>Float / Short float:</span> ${r.float!=null?money(r.float):'–'} / ${r.short_float!=null?num(r.short_float,1)+'%':'–'}</div><div><span>Wyniki kwartalne za:</span> ${earnText(r)}${r.earnings_date?' ('+dmy(r.earnings_date)+')':''}</div>
+      <div><span>Finviz rel. vol:</span> ${r.fv_rel_vol!=null?num(r.fv_rel_vol,1)+'×':'–'}</div><div><span>Google Trends:</span> ${r.trends_ratio!=null?'×'+num(r.trends_ratio,1)+' <span class="mut">(3 dni do poprzednich 2 tygodni)</span>':'–'}</div>
       <div><span>X (cashtag):</span> ${r.x_ratio!=null?'×'+num(r.x_ratio,1)+' ('+r.x_count_7d+'/7d)':'–'}</div>
       <div><span>Wybicie 20d / 55d:</span> ${r.brk20?'<b class="pos">tak</b>':'nie'} / ${r.brk55?'<b class="pos">tak</b>':'nie'}</div>
       <div><span>Minimum 10d / 20d:</span> ${num(r.low10)} / ${num(r.low20)}</div>
@@ -1258,7 +1309,7 @@ const LEG = {
   hist: ['Historia sygnałów Żółwia', [['green', 'wejście dziś', 'Cena doszła dziś do poziomu wejścia.'], ['blue', 'otwarta', 'Pozycja trwa.'], ['', 'czeka na wejście', 'Cena jeszcze nie doszła do poziomu wybicia.'], ['', 'cena nie doszła', 'Wybicia nie było, więc nie było też zakupu.'], ['red', 'zamknięta: stop', 'Spadek o 2N.'], ['green', 'zamknięta z zyskiem', 'Wyjście na minimum z 10 albo 20 dni, z zyskiem.'], ['red', 'zamknięta ze stratą', 'To samo wyjście, ale ze stratą.']]],
   t2: ['Żółw 2', [['long', '▲ LONG', 'Zakup. Zarabia, gdy cena rośnie.'], ['short', '▼ SHORT', 'Gra na spadek. Zarabia, gdy cena spada, a traci, gdy rośnie.'], ['blue', '20 dni', 'Wejście po przebiciu szczytu lub dołka z 20 dni.'], ['blue', '55 dni', 'Wejście po przebiciu szczytu lub dołka z 55 dni.'], ['red', 'stop', 'Zamknięta, bo cena poszła o 2N w złą stronę.'], ['', 'koniec trendu', 'Zamknięta, bo cena przebiła dołek (przy shorcie szczyt) z 10 albo 20 dni.']]],
   flg: ['Flagi spółki', [['red', 'ryzyko pump', 'Gwałtowny skok podobny do sztucznego pompowania. Często szybko spada.'], ['red', 'wysoki short', 'Dużo osób gra na spadek tej spółki. Możliwe gwałtowne ruchy.'], ['blue', 'Mój filtr', 'Spełnia Twoje warunki z Finviz.'], ['', 'rozciągnięta', 'Cena za szybko odjechała od średniej.'], ['', 'niska płynność', 'Mały obrót, trudniej kupić i sprzedać po dobrej cenie.'], ['', 'pod SMA50', 'Cena jest pod średnią z 50 dni, czyli trend jest słaby.'], ['', 'wysoka zmienność', 'Cena mocno skacze każdego dnia.'], ['', 'mały float', 'Mało akcji w obrocie, więc cena łatwo skacze.'], ['', 'słabszy od rynku', 'Rośnie wolniej niż reszta giełdy.'], ['', 'słaby sektor', 'Cała branża jest słabsza od rynku.']]],
-  sl: ['Słowniczek', [[null, 'N', 'Średni dzienny ruch ceny z 20 dni. N = 3 $ znaczy, że cena zwykle rusza się o ok. 3 $ dziennie.'], [null, '2N', 'Dwa takie ruchy. Tak daleko od zakupu Żółwie stawiali stop.'], [null, 'Stop', 'Cena, po której wychodzi się ze stratą, żeby nie stracić więcej.'], [null, 'Wybicie', 'Cena przebija najwyższy (albo najniższy) poziom z ostatnich 20 lub 55 dni.'], [null, 'Porcja', 'Jeden zakup. Żółwie dokładali kolejne co 0,5N, najwyżej 4.'], [null, 'Od sygnału', 'O ile procent zmieniła się cena od wysłania wiadomości.'], [null, 'vs S&P', 'Wynik w porównaniu z całym rynkiem. Plus = lepiej niż rynek.']]]};
+  sl: ['Słowniczek', [[null, 'N', 'Średni dzienny ruch ceny z 20 dni. N = 3 $ znaczy, że cena zwykle rusza się o ok. 3 $ dziennie.'], [null, '2N', 'Dwa takie ruchy. Tak daleko od zakupu Żółwie stawiali stop.'], [null, 'Stop', 'Cena, po której wychodzi się ze stratą, żeby nie stracić więcej.'], [null, 'Wybicie', 'Cena przebija najwyższy (albo najniższy) poziom z ostatnich 20 lub 55 dni.'], [null, 'Porcja', 'Jeden zakup. Żółwie dokładali kolejne co 0,5N, najwyżej 4.'], [null, 'Float', 'Ile akcji jest naprawdę w obrocie. Im mniej, tym łatwiej ruszyć ceną.'], [null, 'Short', 'Jaka część tych akcji jest sprzedana na krótko, czyli gra na spadek. Od 20% to dużo.'], [null, 'Od sygnału', 'O ile procent zmieniła się cena od wysłania wiadomości.'], [null, 'vs S&P', 'Wynik w porównaniu z całym rynkiem. Plus = lepiej niż rynek.']]]};
 let legOpen = false;
 const legend = (...k) => `<details class="box leg"${legOpen ? ' open' : ''} ontoggle="legOpen = this.open"><summary>Legenda: co znaczą kolory i napisy</summary>${k.map(g => `<h4>${LEG[g][0]}</h4><dl>${LEG[g][1].map(([c, l, d]) => `<dt>${c == null ? `<b>${esc(l)}</b>` : `<span class="flag ${c}">${esc(l)}</span>`}</dt><dd>${esc(d).replace(/ \$/g, '&nbsp;$')}</dd>`).join('')}</dl>`).join('')}</details>`;
 
@@ -1403,7 +1454,7 @@ function renderSim2(){
 
 // ===================== Głośno: małe spółki z Reddita =====================
 let BZ = null, bzBusy = false, bzSel = null;
-const BF = {size: 'small'};
+const BF = {size: 'small', k: ''};
 try{ BF.size = localStorage.getItem('swing_bz') || 'small'; }catch(e){}
 const BK = {early: ['blue', 'szum rośnie, kurs stoi', 'O spółce piszą wyraźnie więcej niż wczoraj, a kurs jeszcze się nie ruszył.'],
   squeeze: ['blue', 'możliwy squeeze', 'Dużo akcji sprzedano na krótko (co najmniej 20%), a szum rośnie. Tak zaczynał GameStop, ale większość takich sytuacji kończy się niczym.'],
@@ -1445,13 +1496,14 @@ function renderBZ(){
   const area = $('#bzArea');
   if(!BZ){ area.innerHTML = '<div class="empty" style="padding:24px">Lista pojawi się po najbliższym przeliczeniu skanera.</div>'; return; }
   const fit = r => BF.size === 'all' || (BF.size === 'penny' ? curPrice(r) < 5 : r.small);
-  const rows = BZ.rows.map(bzLive).filter(fit), cnt = k => rows.filter(r => r.k === k).length, sel = rows.find(r => r.ticker === bzSel);
+  const all = BZ.rows.map(bzLive).filter(fit), rows = all.filter(r => !BF.k || r.k === BF.k), cnt = k => all.filter(r => r.k === k).length, sel = rows.find(r => r.ticker === bzSel);
   const st = BZ.stats || {};
   area.innerHTML = `<div class="intro" style="padding-left:0"><b>Głośno</b> = spółki, o których na Reddicie piszą więcej niż dobę wcześniej. To lista do obejrzenia, nie sygnał kupna: przy małych spółkach łatwo trafić na pump &amp; dump.</div>
-    <div class="form"><label>Wielkość spółki<select id="bzSize">${[['small', 'małe (do 2 mld $) i penny'], ['penny', 'tylko penny (poniżej 5 $)'], ['all', 'wszystkie']].map(([v, l]) => `<option value="${v}"${BF.size === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
-    <div class="cards" style="padding:4px 0 8px">${Object.keys(BK).map(k => `<div class="card"><div class="k">${BK[k][1]}</div><div class="v">${cnt(k)}</div></div>`).join('')}</div>
+    <div class="form"><label>Wielkość spółki<select id="bzSize">${[['small', 'małe (do 2 mld $) i penny'], ['penny', 'tylko penny (poniżej 5 $)'], ['all', 'wszystkie']].map(([v, l]) => `<option value="${v}"${BF.size === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label>Sytuacja<select id="bzKind"><option value="">wszystkie (${all.length})</option>${Object.keys(BK).map(k => `<option value="${k}"${BF.k === k ? ' selected' : ''}>${BK[k][1].replace('&', '&amp;')} (${cnt(k)})</option>`).join('')}</select></label></div>
+    <div class="cards" style="padding:4px 0 8px">${Object.keys(BK).map(k => `<div class="card clk${BF.k === k ? ' on' : ''}" data-bk="${k}" role="button" tabindex="0" aria-pressed="${BF.k === k}"><div class="k">${BK[k][1]}</div><div class="v">${cnt(k)}</div></div>`).join('')}</div>
     <div id="bzDetWrap">${sel ? bzDetail(sel) : ''}</div>
-    <div class="box"><h3>Spółek: ${rows.length} <span class="mut" style="font-weight:400">· stan z ${ago(BZ.generated_ts)}</span></h3>
+    <div class="box"><h3>${BF.k ? BK[BF.k][1].replace('&', '&amp;') + ': ' : 'Spółek: '}${rows.length} <span class="mut" style="font-weight:400">· stan z ${ago(BZ.generated_ts)}</span></h3>
     ${rows.length ? `<div class="tablewrap"><table class="narrow" data-s="bz" style="min-width:1240px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Wpisy 24 h</th><th class="ns">Dobę wcześniej</th><th class="ns">Plusy</th><th class="ns">Newsy 3 dni</th><th class="ns">Cena</th><th class="ns">Dziś</th><th class="ns">5 dni</th><th class="l ns">Sytuacja</th><th class="ns">Pump &amp; dump</th><th class="l ns">Ważne newsy</th><th class="ns">Kapitalizacja</th><th class="ns">Na krótko</th><th class="ns">Szum 0–100</th><th class="ns">Wpisy, 10 dni</th></tr></thead><tbody>
       ${rows.map(r => `<tr data-bz="${esc(r.ticker)}" class="${bzSel === r.ticker ? 'sel' : ''}" style="cursor:pointer"><td class="l"><span class="tk">${esc(r.ticker)}</span>${isW(r.ticker) ? ' ★' : ''}${r.word ? ' <span class="mut" title="zwykłe słowo">(słowo?)</span>' : ''}<div class="mut" style="font-size:11px">${esc((r.name || '').slice(0, 24))}</div></td>
         <td data-v="${r.m}"><b class="${r.m > r.prev ? 'pos' : ''}">${r.m}</b></td><td>${r.prev}</td><td data-v="${r.up ?? ''}">${r.up ?? '–'}</td><td data-v="${r.news ?? ''}">${r.news ?? '–'}${r.news_prev != null && r.news > r.news_prev ? ' <span class="pos">↑</span>' : ''}</td>
@@ -1463,6 +1515,9 @@ function renderBZ(){
       ${Object.keys(BK).map(k => { const g = st[k] || {}, c = h => h && h.n >= 10 ? `<td data-v="${h.med}" class="${cls(h.med)}">${spct(h.med, 1)}</td>` : `<td data-v=""><span class="mut">za mało (${h ? h.n : 0} z 10)</span></td>`; return `<tr><td class="l" style="white-space:normal">${BK[k][1]}</td><td>${g.n || 0}</td>${c(g.h5)}${c(g.h10)}</tr>`; }).join('')}
     </tbody></table></div><div class="note">Typowy (środkowy) wynik małych spółek od wieczoru, w którym dostały etykietę. Zbiera się od pierwszego pełnego skanu w v14.</div></div>`;
   $('#bzSize').onchange = e => { BF.size = e.target.value; e.target.blur(); try{ localStorage.setItem('swing_bz', BF.size); }catch(x){} renderBZ(); };
+  const kind = k => { BF.k = k; bzSel = null; renderBZ(); };
+  $('#bzKind').onchange = e => { e.target.blur(); kind(e.target.value); };
+  area.querySelectorAll('[data-bk]').forEach(c => { c.onclick = () => kind(BF.k === c.dataset.bk ? '' : c.dataset.bk); c.onkeydown = e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); c.click(); } }; });
   area.querySelectorAll('tr[data-bz]').forEach(tr => tr.addEventListener('click', () => { bzSel = bzSel === tr.dataset.bz ? null : tr.dataset.bz; renderBZ(); if(bzSel) $('#bzDetWrap').scrollIntoView({behavior: 'smooth', block: 'start'}); }));
 }
 
@@ -2099,7 +2154,7 @@ document.addEventListener('click', e => {
   const hs = e.target.closest('table[data-s] th.srt');
   if(hs){ const tb = hs.closest('table'), k = tb.dataset.s, i = hs.cellIndex;
     HS[k] = HS[k] && HS[k].i === i ? {i, dir: -HS[k].dir} : {i, dir: 0}; sortTable(tb); return; }
-  if(e.target.closest('.rz')) return;          // koniec przeciągania szerokości to nie sortowanie
+  if(Date.now() - colDragT < 400) return;          // koniec przeciągania to nie sortowanie
   const th = e.target.closest('th[data-k]');
   if(th){
     if(th.dataset.tbl === 'pm'){ const c = PMCOLS.find(x => x.k === th.dataset.k); if(c && !c.nosort){ pmSort = {key: c.k, dir: pmSort.key === c.k ? -pmSort.dir : (c.l ? 1 : -1)}; renderPM(); } }
@@ -2179,7 +2234,7 @@ function keepUI(box, allInputs, fn){
 function softRender(){
   const a = document.activeElement, typing = box => !!a && box.contains(a) && a.matches('input:not([type=checkbox]),select,textarea');
   const box = document.querySelector('section.tab:not([hidden]) .pad') || $('#tableArea'), det = $('#detail');
-  renderDue = typing(box) || typing(det) || !!rzDrag;
+  renderDue = typing(box) || typing(det) || !!rzDrag || !!(colDrag && colDrag.on);
   if(renderDue) return;
   keepUI(box, tab === 'j', renderTab);
   if(selected && DATA && DATA.results.find(r => r.ticker === selected)) keepUI(det, false, () => openDetail(selected));

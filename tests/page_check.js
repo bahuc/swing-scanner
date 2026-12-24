@@ -147,7 +147,10 @@ srv.listen(0, '127.0.0.1', async () => {
       const w0 = BZ.rows.find(x => x.ticker === t), k0 = w0.k; w0.k = 'pump'; r.nopump = !bzDetail(w0).includes('class="plan"'); w0.k = k0;
       const was = LQ; LQ = {[t]: {p: 77.77, chg: .1, ts: Date.now() / 1000}}; renderBZ(); r.live = tr()[0].textContent.includes('77.77'); LQ = was;
       $('#bzSize').value = 'penny'; $('#bzSize').onchange({target: $('#bzSize')}); r.size = tr().length;
-      $('#bzSize').value = 'small'; $('#bzSize').onchange({target: $('#bzSize')}); return r;
+      $('#bzSize').value = 'small'; $('#bzSize').onchange({target: $('#bzSize')});
+      const n = tr().length, w1 = BZ.rows.find(x => x.ticker === t), k1 = w1.k; w1.k = 'flew'; renderBZ(); A.querySelector('[data-bk=flew]').click();
+      r.kind = [tr().length === BZ.rows.map(bzLive).filter(x => x.small && x.k === 'flew').length && tr().length > 0, tr().every(x => x.textContent.includes('już wystrzeliła')), $('#bzKind').value, A.querySelector('[data-bk=flew]').classList.contains('on')];
+      A.querySelector('[data-bk=flew]').click(); r.kindOff = tr().length === n; $('#bzKind').value = 'flew'; $('#bzKind').onchange({target: $('#bzKind')}); r.kindSel = BF.k; $('#bzKind').value = ''; $('#bzKind').onchange({target: $('#bzKind')}); w1.k = k1; renderBZ(); r.kindAll = tr().length === n; return r;
     });
     await page.waitForTimeout(500);
     await page.screenshot({path: path.join(shots, 'bz_det.png')});
@@ -211,6 +214,15 @@ srv.listen(0, '127.0.0.1', async () => {
       const w = P.querySelector('[data-colw=pillars]'); w.value = 40; w.oninput(); r.w = th('pillars').offsetWidth; render(); r.after = [getComputedStyle(th('secday')).display, th('pillars').offsetWidth]; r.save = localStorage.getItem('swing_cols'); return r; });
     { const rz = page.locator('#tableArea th[data-k=ticker] .rz'); await rz.evaluate(e => e.scrollIntoView({block: 'center'})); const b = await rz.boundingBox(), was = await page.evaluate(() => [document.querySelector('#tableArea th[data-k=ticker]').offsetWidth, sort.key + sort.dir]); await page.mouse.move(b.x + 7, b.y + 8); await page.mouse.down(); await page.mouse.move(b.x - 33, b.y + 8, {steps: 4}); await page.mouse.up();
       out.drag = await page.evaluate(was => [document.querySelector('#tableArea th[data-k=ticker]').offsetWidth - was[0], sort.key + sort.dir === was[1]], was); }
+    out.tap = await page.evaluate(() => { const th = k => document.querySelector(`#tableArea th[data-k="${k}"]`), was = {...sort}; colDragT = 0;          // telefon wskazuje uchwyt, choć palec jest na nazwie
+      const go = (k, x) => { const t = th(k), r = t.getBoundingClientRect(), o = {bubbles: true, cancelable: true, clientX: r.left + r.width * x, clientY: r.top + 5, pointerId: 7, button: 0}, z = t.querySelector('.rz'); ['pointerdown', 'pointerup'].forEach(n => z.dispatchEvent(new PointerEvent(n, o))); z.dispatchEvent(new MouseEvent('click', o)); return sort.key; };
+      const r = [go('rs', .4), go('rsi', .97)]; sort = was; colDragT = 0; render(); return r; });
+    { const c = async k => { const b = await page.locator(`#tableArea th[data-k=${k}]`).boundingBox(); return [b.x, b.width, b.y + b.height / 2]; };
+      await page.evaluate(() => { $('#tableArea .tw-cards').scrollLeft = 0; }); const was = await page.evaluate(() => sort.key + sort.dir), a = await c('price'), b = await c('score');
+      await page.mouse.move(a[0] + 10, a[2]); await page.mouse.down(); await page.mouse.move(a[0] - 10, a[2], {steps: 3}); const tag = await page.evaluate(() => (document.querySelector('.ctag') || {}).textContent); await page.mouse.move(b[0] + 5, b[2], {steps: 6}); await page.screenshot({path: path.join(shots, 'colmove.png')}); await page.mouse.up();
+      out.colMove = await page.evaluate(([was, tag]) => { const ks = () => [...document.querySelectorAll('#tableArea th[data-k]')].map(t => t.dataset.k), i = ks().indexOf('price'), tr = document.querySelector('#tableArea tr.rw'), P0 = [ks()[i - 1], ks()[i + 1]];
+        const w = document.querySelector('#tableArea th[data-k=pillars]').offsetWidth, hid = getComputedStyle(document.querySelector('#tableArea th[data-k=secday]')).display, r0 = DATA.results.find(x => x.ticker === tr.dataset.t);
+        render(); return {tag, near: P0, again: ks().indexOf('price') === i, sort: sort.key + sort.dir === was, w, hid, cells: tr.children.length === COLS.length, price: !r0 || tr.children[i].textContent.includes(num(curPrice(r0), 2).slice(0, 3)), ord: COLV.ord.indexOf('price') === COLV.ord.indexOf('score') - 1, panel: [...document.querySelectorAll('#colPanel [data-col]')].findIndex(x => x.dataset.col === 'price') === i, tags: document.querySelectorAll('.ctag,.cdrag,.cl,.cr').length}; }, [was, tag]); }
     await page.screenshot({path: path.join(shots, 'cols.png')});
     out.colsBack = await page.evaluate(() => { $('#colReset').click(); $('#colClose').click(); return [localStorage.getItem('swing_cols'), $('#colPanel').hidden, $('#colCss').textContent.trim()]; });
     await page.setViewportSize(vp);

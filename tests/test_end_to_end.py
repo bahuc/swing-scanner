@@ -68,6 +68,7 @@ def scanned(sc, db, clock, monkeypatch, tmp_path):
             news=[{"title": f"{t} signs major contract", "providerPublishTime": clock.t - 3600}], calendar={"Earnings Date": [datetime.date(2026, 12, 28)]} if t[:2] == "AA" else {})))
     monkeypatch.setattr(sc, "load_universe", lambda: (sc.EXCH.update({t: "NYSE" for t in NAMES}), {t: f"Spółka {t}" for t in NAMES})[1])
     monkeypatch.setattr(sc, "fetch_sectors", lambda *a, **k: False)
+    monkeypatch.setattr(sc, "google_trends", lambda ts: {t: 1.9 for t in ts[:3]})
     monkeypatch.setattr(sc, "fetch_apewisdom", lambda *a, **k: {
         t: {"mentions": m, "mentions_24h": 10, "upvotes": 5 * m, "rank": 1, "name": "<b>x</b>"} for t, m in (("AAA", 50), ("AAB", 25), ("ACC", 9))})
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")
@@ -96,6 +97,8 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert scanned.get("swing/pm_meta/session") == "pre"
     recs = {r["ticker"]: r for r in scanned.get("swing/latest/results")}
     assert recs["AAA"]["earnings_date"] == "2026-12-28" and "wyniki za 4 d" in recs["AAA"]["flags"]
+    assert (recs["AAA"]["float"], recs["AAA"]["short_float"], recs["AAA"]["mcap"]) == (9e6, 30, 2e8) and scanned.get("swing/facts/AAA/f") == 9e6
+    assert [r["trends_ratio"] for r in recs.values() if r.get("trends_ratio")] and "23.12" in scanned.get("swing/latest/sources/google_trends")    # szybki skan: z ostatniego pełnego
     assert scanned.get("swing/earnings/AAA/c") == "2026-12-24"              # po 3 dniach data sprawdzona ponownie
     dips = [r for r in recs.values() if r.get("moment") == "dip"]
     assert dips and set(r["ticker"] for r in dips) <= set(scanned.get("swing/strong"))
@@ -131,7 +134,8 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert out["badSort"] == []
     assert out["earn"] == {"cell": "⚠ 4 d", "hidden": True, "first": True}
     assert out["low"] == {"def": 40, "ok": True, "search": True, "all": True, "saved": "0", "back": True, "why": True, "card": True}
-    assert out["buzz"] == {"rows": 3, "xss": True, "tag": True, "det": True, "live": True, "size": 0, "plan": True, "nopump": True}
+    assert out["buzz"] == {"rows": 3, "xss": True, "tag": True, "det": True, "live": True, "size": 0, "plan": True, "nopump": True,
+                           "kind": [True, True, "flew", True], "kindOff": True, "kindSel": "flew", "kindAll": True}
     assert out["plan"] == {"calc": [2, 240, 110, 20], "frac": 0.2, "cash": 8, "def": [1000, 1000], "risk": True, "base": [1000, 1000, 800, 640, 800, 1000, 1000],
                            "lim": [3, 2, 0, 1], "box": "4.0 / 4,6.0 / 6,10.0 / 10,10.0 / 12", "loss": True, "tt": True, "merge": 7, "amt": True, "journal": "120,110", "line": True, "none": True}
     assert out["chart"] == {"daily": True, "ranges": [True] * 10, "labels": "1 min,5 min,1 godz.,1 dzień,1 tydz.,1 mies.,3 mies.,6 mies.,1 rok,5 lat", "pc": True, "hours": True, "line": True, "candles": True, "vol": True, "stop": True, "read": True, "back": True, "none": True, "saved": "5y"}
@@ -141,8 +145,11 @@ def test_od_skanu_do_strony(scanned, tmp_path):
                                  "Zakupy: 01.12 po 100.00Stop: 96.00 · koniec trendu poniżej 90.00Bliżej jest stop. Porcja przy 101.00 przepadła, bo limit był pełny"],
                          "near": ["EEE|▲ LONG|110.00|109.00|0.50 N|55 dni|106.00|tak"], "all": 2, "xss": True, "s2": "-20.0%", "fut": "Złoto", "rules": True, "leg": 3}
     assert out["leg"] == {"sg": True, "sim": True, "scan": True, "keep": True}
-    assert out["cols"] == {"n": True, "hid": "none", "td": "none", "w": 40, "after": ["none", 40], "save": '{"off":["secday"],"w":{"pillars":40}}'}
-    assert out["drag"] == [-40, True] and out["colsBack"] == ['{"off":[],"w":{}}', True, ""]
+    assert out["cols"] == {"n": True, "hid": "none", "td": "none", "w": 40, "after": ["none", 40], "save": '{"off":["secday"],"w":{"pillars":40},"ord":[]}'}
+    assert out["tap"] == ["rs", "rs"]                       # dotknięcie nazwy sortuje, dotknięcie krawędzi nie
+    mv = out["colMove"]
+    assert mv.pop("near")[1] == "score" and mv == {"tag": "Cena", "again": True, "sort": True, "w": 40, "hid": "none", "cells": True, "price": True, "ord": True, "panel": True, "tags": 0}
+    assert out["drag"] == [-40, True] and out["colsBack"] == ['{"off":[],"w":{},"ord":[]}', True, ""]
     assert out["sim2"] == {"now": [["open", 1, 104, .04], ["open", 3, 111, .009], ["cut", 1, 95, -.05], ["cut", 1, 92, -.08], ["cut", 4, 99, -.025], ["stop", 2, 97, -.076]],
                            "rows": "A,B,C", "big": "+10 $", "cmp": ["−60 $ | +10 $", "-3.0% | +0.3%", "2,000 $ | 3,020 $", "1 / 1 | 1 / 1", "2 / 1 | 2 / 1"], "win": 2,
                            "verdict": "Na razie więcej dolarów zarabia Symulator 2, o 70 $. Ma też lepszy wynik na każde włożone 100 $.",

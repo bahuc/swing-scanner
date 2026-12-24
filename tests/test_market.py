@@ -233,12 +233,13 @@ def test_dobry_czas(sc):
     assert (k(tt=flat), k(True, tt=flat), k(True, tt=flat, sma50_dist=-0.01), k(tt={"st": "near"})) == (None, "ok", None, "wait")
 
 
+@pytest.mark.parametrize("lost", [{"AAA", "BBB"}, {"AAA"}])          # {"AAA"}: brak tylko u jednej spółki (fałszywy sygnał GPRO z 24.12)
 @pytest.mark.parametrize("when, gap, last", [
     ((2026, 12, 23, 10, 0), "2026-12-22", "2026-12-22"),       # prawdziwy przypadek: w sesji 23.12 brakowało 22.12
     ((2026, 12, 23, 16, 30), "2026-12-23", "2026-12-23"),      # po sesji brakuje dzisiejszej
     ((2026, 12, 23, 10, 0), None, "2026-12-22"),
 ])
-def test_yahoo_zgubilo_sesje(sc, clock, monkeypatch, when, gap, last):
+def test_yahoo_zgubilo_sesje(sc, clock, monkeypatch, when, gap, last, lost):
     clock.set(*when)
     idx = pd.bdate_range("2026-09-01", "2026-12-23")
     n = len(idx)
@@ -247,7 +248,7 @@ def test_yahoo_zgubilo_sesje(sc, clock, monkeypatch, when, gap, last):
 
     def download(part, interval="1d", **kw):
         if interval == "1d":
-            return pd.concat({t: day.drop(pd.Timestamp(gap)) if gap else day for t in part}, axis=1)
+            return pd.concat({t: day.drop(pd.Timestamp(gap)) if gap and t in lost else day for t in part}, axis=1)
         asked.append(sorted(part))
         out = []
         for d, r in day.tail(5).iterrows():
@@ -257,11 +258,12 @@ def test_yahoo_zgubilo_sesje(sc, clock, monkeypatch, when, gap, last):
         return pd.concat({t: pd.concat(out).tz_convert("UTC") for t in part}, axis=1)
 
     monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(download=download))
-    px = sc.download_prices(["AAA", "BBB"])["AAA"]
+    px = sc.download_prices(["AAA", "BBB", "CCC"] if len(lost) == 1 else ["AAA", "BBB"])["AAA"]
     assert sc.LAST_BAR["date"] == last and px.index.is_monotonic_increasing and px.index.is_unique
     if not gap:
         assert asked == [["SPY"]] and sc.SOURCE_STATUS["yfinance_ceny"] == "ok"
         return
+    assert asked[1:] == [sorted(lost)]
     r = px.loc[gap]
     assert (r.Close, r.High, r.Low, r.Volume) == (day.loc[gap].Close, r.Close + 1, r.Close - 2, 2e6)       # wolumen przeskalowany
     assert "odtworzono sesję" in sc.SOURCE_STATUS["yfinance_ceny"]

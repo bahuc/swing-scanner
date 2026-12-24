@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v20.1"
+VERSION = "v20.2"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -569,7 +569,7 @@ def fill_missing_sessions(out, drop_today=False, chunk=300, min_dollar=1.5e6):
         return []
     closed = [d for d in ref.index if d < today or (d == today and not drop_today and not session_in_progress()
                                                     and now_eastern().hour >= 16)]
-    gaps = [d for d in closed if sum(d not in s for s in days.values()) > len(days) / 2]
+    gaps = [d for d in closed if any(d not in s for s in days.values())]          # wystarczy jedna spółka: 24.12 brak dnia u mniej niż połowy dał fałszywy sygnał GPRO
     if not gaps:
         return []
     need = []
@@ -714,9 +714,17 @@ def fetch_stocktwits_symbol(sym):
     }
 
 
+def yahoo_json(path, params, source):
+    """Dane z Yahoo tym samym połączeniem co ceny (udaje przeglądarkę), bo zwykłe zapytania z serwerów GitHuba Yahoo często blokuje. Zapas: zwykłe zapytanie."""
+    try:
+        from yfinance.data import YfData
+        return YfData().get("https://query2.finance.yahoo.com" + path, params=params).json()
+    except Exception:
+        return get_json("https://query1.finance.yahoo.com" + path, params=params, source=source)
+
+
 def fetch_yahoo_trending():
-    j = get_json("https://query1.finance.yahoo.com/v1/finance/trending/US", params={"count": 50},
-                 source="yahoo_trending")
+    j = yahoo_json("/v1/finance/trending/US", {"count": 50}, "yahoo_trending")
     try:
         quotes = j["finance"]["result"][0]["quotes"]
         return {q["symbol"]: i + 1 for i, q in enumerate(quotes)}
@@ -757,7 +765,11 @@ def google_trends(symbols, sleep=2.0):
     except ImportError:
         SOURCE_STATUS["google_trends"] = "pominięte (brak pytrends)"
         return {}
-    py = TrendReq(hl="en-US", tz=0)
+    try:
+        py = TrendReq(hl="en-US", tz=0)          # już tutaj łączy się z Google
+    except Exception:
+        SOURCE_STATUS["google_trends"] = "zablokowane"
+        return {}
     out, fails = {}, 0
     for s in symbols:
         try:
@@ -767,7 +779,8 @@ def google_trends(symbols, sleep=2.0):
                 continue
             ser = d.iloc[:, 0].astype(float)
             base = ser.iloc[-17:-3].mean()
-            out[s] = float(ser.tail(3).mean() / base) if base > 0 else None
+            if base > 0:
+                out[s] = r2(float(ser.tail(3).mean() / base))
         except Exception:
             fails += 1
             if fails >= 3:
@@ -954,8 +967,7 @@ def build_record(sym, name, m, social, hist, today, fv=None, ctx=None):
     news = social.get("news") or {}
     s_news = scale(news.get("count"), 0, 6) if news else None
     s_yt = 1.0 if social.get("yahoo_rank") else (0.0 if social.get("yahoo_checked") else None)
-    s_gt = scale(social.get("trends"), 1.0, 3.0) if social.get("trends") is not None else None
-    s_media = mean_available([(s_news, 1.0), (s_yt, 0.7), (s_gt, 1.0)])
+    s_media = mean_available([(s_news, 1.0), (s_yt, 0.7)])          # bez Google Trends: znamy je tylko dla 20 spółek, więc zaniżałyby im wynik wobec reszty
 
     w = WEIGHTS
     score = 100 * (w["vol"] * s_vol + w["trend"] * s_trend
@@ -1300,6 +1312,38 @@ def fetch_sectors(tickers, cache, limit=60):
     if added:
         SOURCE_STATUS.setdefault("sektory", "ok")
     return added
+
+
+FACTS_DAYS = 7                                     # float i short zmieniają się rzadko (short giełda podaje 2 razy w miesiącu)
+
+
+def fetch_facts(tickers, cache, budget_s):
+    """Wartość spółki, float i % sprzedanych na krótko z Yahoo. cache: {ticker: {c: dzień, m, f, s}}. Zwraca nowe wpisy."""
+    import yfinance as yf
+    today = now_eastern().date()
+    old, t0, new, fails = (today - dt.timedelta(days=FACTS_DAYS)).isoformat(), time.time(), {}, 0
+    for t in tickers:
+        if (cache.get(t) or {}).get("c", "") > old:
+            continue
+        if fails >= 6 or time.time() - t0 > budget_s:
+            break
+        try:
+            i = yf.Ticker(t).info or {}
+            new[t] = {"c": today.isoformat(), "m": i.get("marketCap"), "f": i.get("floatShares"), "s": r2(i.get("shortPercentOfFloat"), 4)}
+            fails = 0
+        except Exception:
+            fails += 1
+        time.sleep(0.05)
+    cache.update(new)
+    n = sum(1 for t in tickers if (cache.get(t) or {}).get("f"))
+    SOURCE_STATUS["float_short"] = f"ok ({n} z {len(tickers)} spółek)" if n else "brak"
+    return new
+
+
+def facts_fv(e):
+    """Wpis z cache w układzie danych Finviz (short w procentach)."""
+    e = e or {}
+    return {k: v for k, v in (("mcap", e.get("m")), ("float", e.get("f")), ("short_float", e["s"] * 100 if e.get("s") is not None else None)) if v is not None}
 
 
 # --------------------------------------------------------------------------- #
@@ -1750,9 +1794,8 @@ def live_refresh(args):
 
 def fetch_yahoo_screener(kind, count=40):
     """Opcjonalnie: listy 'day_gainers' / 'most_actives' z Yahoo (może być zablokowane – wtedy pomijamy)."""
-    d = get_json("https://query1.finance.yahoo.com/v1/finance/screener/predefined/saved",
-                 params={"formatted": "false", "lang": "en-US", "region": "US", "scrIds": kind, "count": count},
-                 source="yahoo_screener")
+    d = yahoo_json("/v1/finance/screener/predefined/saved",
+                   {"formatted": "false", "lang": "en-US", "region": "US", "scrIds": kind, "count": count}, "yahoo_screener")
     try:
         quotes = d["finance"]["result"][0]["quotes"]
         return {q["symbol"]: sv(q.get("shortName") or q.get("longName")) for q in quotes
@@ -2450,7 +2493,7 @@ def run_buzz(ape, full=False):
     past = {d: h for d, h in sorted(hist.items()) if d < today and isinstance(h, dict)}
     info = buzz_info(pick, fb_get("swing/buzz_info") or {})
     prices = download_prices(pick + ["SPY"], period="1y", track=False)
-    rows = []
+    rows, last = [], max((df.dropna(subset=["Close"]).index[-1].date() for df in prices.values() if df is not None and not df.dropna(subset=["Close"]).empty), default=None)
     for t in pick:
         df = prices.get(t)
         df = df.dropna(subset=["Close", "Volume"]) if df is not None else None
@@ -2468,7 +2511,7 @@ def run_buzz(ape, full=False):
                      "ret_5d": r2(price / float(c.iloc[-6]) - 1, 4), "ret_20d": r2(price / float(c.iloc[-21]) - 1, 4),
                      "vr": r2(float(v.iloc[-1]) / avg) if avg else None, "avg_vol": r2(avg, 0), "avg_dollar_vol": r2(float((c * v).tail(20).mean()), 0),
                      "n": r2(float(N.iloc[-1]), 4), "base5": r2(float(c.iloc[-5]), 4), "mcap": mcap, "float": i.get("float"), "short": r2(i.get("short"), 4),
-                     "small": 1 if price < 5 or (mcap or 1e12) < 2e9 else 0, "word": 1 if t in WORDS else 0})
+                     "small": 1 if price < 5 or (mcap or 1e12) < 2e9 else 0, "word": 1 if t in WORDS else 0, "stale": 1 if df.index[-1].date() < last else 0})
     if not rows:
         return None
     # newsy: najpierw małe spółki z największym wzrostem liczby wpisów
@@ -2486,7 +2529,7 @@ def run_buzz(ape, full=False):
     for r in rows:
         g = buzz_growth(r["m"], r["prev"])
         r["risk"], r["risk_why"] = pump_risk(r)
-        r["k"] = buzz_kind(r)
+        r["k"] = None if r["stale"] else buzz_kind(r)          # bez ostatniej sesji nie wiadomo, czy kurs stoi
         r["heat"] = r2(50 * scale(math.log2(g), 0, 3) + 20 * scale(math.log10(r["m"]), 0.4, 2)
                        + 15 * scale((r.get("up") or 0) / r["m"], 1, 10) + 15 * nz(scale(r.get("news"), 0, 8)), 0)
     rows.sort(key=lambda r: -r["heat"])
@@ -3867,15 +3910,27 @@ def run_live(args, out_dir, today):
             if not FB["url"]:
                 ep.write_text(json.dumps(EXTRA["earnings"]), encoding="utf-8")
 
+    facts = {}
+    if not getattr(args, "no_sectors", False):
+        facts = (fb_get("swing/facts") if FB["url"] else None) or {}
+        new = fetch_facts([t for t in cand if t not in fvdata], facts, 120 if scan_mode == "full" else 20)
+        if new and FB["url"]:
+            fb_put("swing/facts", new, critical=False, merge=True)
+
     token = os.environ.get("X_BEARER_TOKEN")
-    SOURCE_STATUS["x_api"] = "ok" if token else "pominięte (brak X_BEARER_TOKEN)"
+    SOURCE_STATUS["x_api"] = "ok" if token else "pominięte (dostęp jest płatny)"
     trends = {}
-    if args.trends and not args.no_social:
+    if (args.trends or (FB["url"] and scan_mode == "full")) and not args.no_social:
         top_gt = sorted(cand, key=lambda t: -(0.55 * vol_score(metrics[t]) + 0.45 * trend_score(metrics[t])))[:args.trends_top]
         print(f"      Google Trends dla {len(top_gt)} spółek (wolne – ok. 2 s/spółkę)...")
         trends = google_trends(top_gt)
-    else:
-        SOURCE_STATUS["google_trends"] = "pominięte (użyj --trends)"
+        if trends and FB["url"]:
+            fb_put("swing/trends", {"d": now_eastern().date().isoformat(), "v": trends}, critical=False)
+    if not trends and FB["url"] and not args.no_social:          # szybkie skany biorą wynik z ostatniego pełnego
+        c = fb_get("swing/trends") or {}
+        if c.get("v") and c.get("d", "") >= (now_eastern().date() - dt.timedelta(days=4)).isoformat():
+            trends, SOURCE_STATUS["google_trends"] = c["v"], f"ok ({len(c['v'])} spółek, z {c['d'][8:]}.{c['d'][5:7]})"
+    SOURCE_STATUS.setdefault("google_trends", "pominięte")
 
     hist_path = out_dir / "history.json"
     if FB["url"]:
@@ -3914,7 +3969,7 @@ def run_live(args, out_dir, today):
     recs = []
     for t in cand:
         try:
-            recs.append(build_record(t, names.get(t, ""), metrics[t], social_all[t], hist, today, fvdata.get(t), ctx))
+            recs.append(build_record(t, names.get(t, ""), metrics[t], social_all[t], hist, today, {**facts_fv(facts.get(t)), **(fvdata.get(t) or {})}, ctx))
             recs[-1]["lf"] = lesson_flags(metrics[t], market, mom_low)
         except Exception as e:          # jedna wadliwa spółka nie może wywrócić całego skanu
             print(f"  ! pominięto {t}: {e.__class__.__name__}: {e}")
