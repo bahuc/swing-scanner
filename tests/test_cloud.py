@@ -183,12 +183,13 @@ def test_glosno_bez_ostatniej_sesji_nie_ma_etykiety(sc, db, clock, monkeypatch):
     monkeypatch.setattr(sc, "buzz_info", lambda *a, **k: {})
     rows = {r["ticker"]: r for r in sc.run_buzz(ape)["rows"]}
     assert (rows["GDDD"]["k"], rows["OLDD"]["k"]) == ("early", None)
-    assert [k for k, _ in sc.buzz_alerts([dict(r, small=1) for r in rows.values()])] == ["buzz:GDDD"]
+    base = {t: {"score": 60, "flags": [], "moment": "ok", "mf": 1, "rs_rank": 80, "price": 4.0} for t in rows}
+    assert [k for k, _ in sc.buzz_alerts([dict(r, small=1) for r in rows.values()], base)] == ["buzz:GDDD"]
 
 
 def test_usuniety_sygnal_znika_wszedzie(sc, db):
     e = {"k": "pm", "d": "2026-12-24", "ts": 1798141939.0, "p": 3.76, "n": 0.5}
-    db.put("swing/signals", {"2026-12-24_EHGO_pm": dict(e, t="EHGO"), "2026-12-24_AAA_pm": dict(e, t="AAA")})
+    db.put("swing/signals", {"2026-12-24_EHGO_pm": dict(e, t="EHGO"), "2026-12-24_AAA_pm": dict(e, t="AAA"), "2026-12-23_GPRO_buzz": dict(e, t="GPRO", k="buzz", d="2026-12-23")})
     sc.SIGS["rows"] = None
     assert set(sc.signals()) == {"2026-12-24_AAA_pm"} == set(db.get("swing/signals"))
     db.put("swing/sectors", {"AAA": "Energy"})
@@ -305,13 +306,13 @@ def test_glosno_co_bylo_potem(sc):
     assert st["early"]["h5"]["med"] == 0.1 and st["early"]["h10"]["exc"] == pytest.approx(0.1) and st["pump"] == {"n": 0}
 
 
-GDDD = dict(REC, score=55.0, atr=1.0, moment="ok", moment_why="wybicie", sma50_dist=0.1, mf=0, spark_close=[18, 18.5, 19, 19, 19.5, 20],
+GOOD = dict(REC, score=55.0, atr=1.0, moment="ok", moment_why="wybicie", sma50_dist=0.1, mf=0, spark_close=[18, 18.5, 19, 19, 19.5, 20],
             turtle={"st": "s1", "s1_last": "loss", "hi20": 20.1, "hi55": 25, "prior20": 19.8, "n": 1.0})
 
 
 def test_alert_dobry_czas_ze_stopem(sc, clock):
     clock.set(2026, 12, 23, 11, 0)
-    f = lambda **ch: sc.moment_alerts([dict(GDDD, **ch)], set())
+    f = lambda **ch: sc.moment_alerts([dict(GOOD, **ch)], set())
     key, text = f()[0]
     assert key == "moment:ok:AAA" and "🟢 Wejście: 20.00 $\n   🔴 Jak się nie uda, wyjdź po: 18.00 $ (−10.0%)\n   Masz 1000 $: kup 10 szt. za 200 $, strata na stopie ok. 20 $\n   Przy kupnie za całe 1000 $: strata ok. 100 $\n" in text
     assert f(moment="dip") == [] and f(score=49.0) == [] and f(moment="far") == []
@@ -322,28 +323,31 @@ def test_alert_dobry_czas_ze_stopem(sc, clock):
     risky = dict(moment_why="wybicie, a cena jest blisko", lf=["hivol"])
     assert f(**risky) == [] and "✔ historia na plus: duży obrót" in f(**dict(risky, lf=["hivol", "big"]))[0][1]
     assert "brak sensownego" in sc.plan_text(1.0, 0.6) and "kup 0.2 szt. za 400 $, strata na stopie ok. 20 $ (ułamek akcji)" in sc.plan_text(2000, 50)
-    assert [k for k, _ in sc.moment_alerts([dict(GDDD, score=10.0)], {"AAA"})] == ["moment:ok:AAA"]
+    assert [k for k, _ in sc.moment_alerts([dict(GOOD, score=10.0)], {"AAA"})] == ["moment:ok:AAA"]
 
 
 def test_alerty_glosno(sc):
     b = {"ticker": "NUAI", "m": 6, "prev": 1, "small": 1, "k": "squeeze", "risk": 0, "short": 0.29, "price": 5.11, "live": {"p": 5.7, "chg": 0.118}, "tags": [["kontrakt / umowa", 0]]}
-    key, text = sc.buzz_alerts([b])[0]
+    base = {"NUAI": {"score": 60, "flags": [], "moment": "ok", "mf": 1, "rs_rank": 80, "price": 5.0, "turtle": {}}}
+    assert sc.buzz_alerts([b]) == [] and sc.buzz_alerts([b], {"NUAI": dict(base["NUAI"], score=49)}) == []          # bez naszych warunków: tylko zakładka Pump & dump
+    key, text = sc.buzz_alerts([b], base)[0]
+    assert "Spełnia 5 z 7 warunków, brakuje: cena nad średnią z 50 dni, wybicie szczytu z 20 dni" in text
     assert key == "buzz:NUAI" and "możliwy squeeze · cena 5.7 (dziś +11.8%)" in text and "na krótko 29%" in text and "kontrakt" in text
     for ch in ({"k": "pump"}, {"small": 0}, {"word": 1}, {"risk": 2}, {"k": None}):
-        assert sc.buzz_alerts([dict(b, **ch)]) == []
+        assert sc.buzz_alerts([dict(b, **ch)], base) == []
 
 
-def test_alerty_nie_powtarzaja_sie_i_maja_limit(sc, db, clock, monkeypatch):
+def test_alerty_nie_powtarzaja_sie_i_nie_gina(sc, db, clock, monkeypatch):
     clock.set(2026, 12, 21, 11, 0)
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")
     db.put("private/tg_chat", "77")
     sent = []
     monkeypatch.setattr(sc, "tg_send", lambda text, silent=False: sent.append(text) or True)
-    recs = {"results": [dict(GDDD, ticker=t) for t in ("AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG")]}
+    recs = {"results": [dict(GOOD, ticker=t) for t in ("AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG")]}
     sc.run_alerts("live", recs)
-    assert sent[0].count("dobry czas") == 5 and "jeszcze 2 na stronie" in sent[0]
+    assert sent[0].count("dobry czas") == 7                                                       # nic nie przepada: dawniej ponad 5 było oznaczane jako wysłane
     sg = db.get("swing/signals")
-    assert sorted(sg) == [f"2026-12-21_{t}_ok" for t in ("AAA", "BBB", "CCC", "DDD", "EEE")]     # tylko to, co naprawdę wysłano
+    assert sorted(sg) == [f"2026-12-21_{t}_ok" for t in ("AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG")]
     assert (sg["2026-12-21_AAA_ok"]["p"], sg["2026-12-21_AAA_ok"]["stop"]) == (20.0, 18.0)
     clock.advance(24 * 3600)
     sc.run_alerts("live", recs)
@@ -368,15 +372,15 @@ def test_telegram_laczy_sie_sam(sc, db, monkeypatch):
 
 def test_sygnaly_bez_prywatnych_i_sprzed_zakladki(sc, db, clock, monkeypatch):
     clock.set(2026, 12, 23, 11, 0)
-    low = dict(GDDD, score=10.0)
-    assert sc.signal_kind("moment:ok:AAA", low, 70) is None and sc.signal_kind("moment:ok:AAA", GDDD, 70) == "ok"      # niski score = alert tylko z powodu ★
+    low = dict(GOOD, score=10.0)
+    assert sc.signal_kind("moment:ok:AAA", low, 70) is None and sc.signal_kind("moment:ok:AAA", GOOD, 70) == "ok"      # niski score = alert tylko z powodu ★
     assert [sc.signal_kind(k, {"base_score": 30}, 70) for k in ("stop:AAA", "tgt:AAA", "lmove:AAA", "wjump:AAA", "pm:pre:AAA", "pmnew:pre:AAA")] == [None] * 5 + ["pm"]
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")
     monkeypatch.setattr(sc, "tg_send", lambda text, silent=False: True)
     db.put("private/tg_chat", "77")
     db.put("private/alert_state", {"date": "2026-12-23", "keys": ["x"], "seen": {"moment:ok:AAA": "2026-12-22", "buzz:NUAI": "2026-12-22"}})
     db.put("swing/buzz/rows", [{"ticker": "NUAI", "price": 5.0, "n": 0.4, "m": 6}])
-    sc.run_alerts("live", {"results": [GDDD]})
+    sc.run_alerts("live", {"results": [GOOD]})
     sg = db.get("swing/signals")
     assert sorted(sg) == ["2026-12-22_AAA_ok", "2026-12-22_NUAI_buzz"] and all(e["a"] == 1 for e in sg.values())
     assert sg["2026-12-22_NUAI_buzz"]["stop"] == 4.2 and sc.signals_active() == {"AAA", "NUAI"}
@@ -392,7 +396,7 @@ def test_dawne_sygnaly_dopisane_mimo_pierwszego_skanu_glosno(sc, db, clock, monk
     seen = {f"moment:ok:{t}": "2026-12-22" for t in ("AAA", "LOW", "STAR")}
     db.put("private/alert_state", {"date": "2026-12-23", "keys": ["new:NEW"], "seen": dict(seen, **{"buzz:NUAI": "2026-12-23"})})
     db.put("swing/signals", {"2026-12-23_NUAI_buzz": {"t": "NUAI", "k": "buzz", "d": "2026-12-23", "ts": 1.0, "p": 5.61}})
-    db.put("swing/latest/results", [dict(GDDD), dict(GDDD, ticker="LOW", score=30.0), dict(GDDD, ticker="STAR"), dict(GDDD, ticker="NEW")])
+    db.put("swing/latest/results", [dict(GOOD), dict(GOOD, ticker="LOW", score=30.0), dict(GOOD, ticker="STAR"), dict(GOOD, ticker="NEW")])
     sc.USER_STATE["watch"] = ["STAR"]
     buzz = {"results": [{"ticker": "NUAI", "price": 5.7, "n": 0.4, "m": 6}]}
     sc.run_alerts("buzz", buzz)
@@ -735,14 +739,14 @@ def test_dluga_wiadomosc_idzie_w_czesciach(sc, monkeypatch):
 
 def test_najlepszy_czas_wymaga_wszystkich_warunkow(sc):
     """23.12 bot wysłał AGL, CROX, CALY, PLSE i FOSL (16–22 pkt) jako „najlepszy czas”, choć nie spełniały niczego."""
-    top = dict(GDDD, score=60.0, flags=[], moment="ok", moment_why="wybicie, a cena jest tylko 0,2 ATR nad poziomem 10")
+    top = dict(GOOD, score=60.0, flags=[], moment="ok", moment_why="wybicie, a cena jest tylko 0,2 ATR nad poziomem 10")
     f = lambda watch=(), **ch: sc.moment_alerts([dict(top, **ch)], set(watch))
     (key, text), = f()
     assert key == "moment:best:AAA" and text.startswith("⭐ AAA: NAJLEPSZY CZAS, 60+ pkt i komplet zasad Żółwi\n")
     for ch in (dict(score=59.9), dict(flags=["ryzyko pump"]), dict(mf=1, moment_why="spełnia Mój filtr, jest nad średnią z 50 dni i nie uciekła")):
         assert [k for k, _ in f(**ch)] == ["moment:ok:AAA"], ch                       # brak choć jednego warunku = zwykły „dobry czas”
     assert f(moment="earn") == [] and f({"AAA"}, moment="earn") == []
-    win = dict(GDDD["turtle"], s1_last="win")                                          # na żywo: S1 po zysku i cena ponad 0,5N nad poziomem odpadają
+    win = dict(GOOD["turtle"], s1_last="win")                                          # na żywo: S1 po zysku i cena ponad 0,5N nad poziomem odpadają
     live = lambda p: {"p": p, "prev": 20, "hi": p, "ts": time.time()}
     assert [k for k, _ in f(live=live(20.4))] == ["moment:best:AAA"] and f(live=live(20.4), turtle=win) == [] and f(live=live(20.9)) == []
     assert f(score=16.0) == [] and f({"AAA"}, moment="dip", score=95.0) == []          # korekta nie wysyła już niczego
@@ -778,3 +782,87 @@ def test_chwilowy_brak_ceny_nie_usuwa_spolki_z_sygnalow(sc, db, clock, monkeypat
     clock.advance(60)
     sc.live_refresh(args)
     assert db.get("swing/live/q")["SIG"]["p"] == 22 and db.get("swing/live/sec")["XLK"] == sec["XLK"]
+
+
+def quote(t, p, chg, vol, ts, avg=1e6, mcap=5e7, **k):
+    return dict({"symbol": t, "longName": f"{t} Inc", "regularMarketPrice": p, "regularMarketChangePercent": chg * 100, "regularMarketVolume": vol, "averageDailyVolume3Month": avg,
+                 "marketCap": mcap, "regularMarketTime": ts, "regularMarketPreviousClose": p / (1 + chg)}, **k)
+
+
+@pytest.fixture
+def pump(sc, db, clock, monkeypatch):
+    clock.set(2026, 12, 23, 12, 45)                                         # połowa sesji: normalny wolumen to ok. połowa dnia
+    sc.EXCH.update({t: "NASDAQ" for t in ("JUMP", "MOVE", "QUIET", "CHEAP", "BIGG", "THIN", "FLAT", "OLDP")})
+    q = {}
+    monkeypatch.setattr(sc, "yahoo_quotes", lambda ts: [q[t] for t in ts if t in q])
+    monkeypatch.setattr(sc, "yahoo_news", lambda t: {"count": 1, "headlines": [], "titles": [f"{t} Inc signs major contract"]})
+    monkeypatch.setattr(sc, "fetch_facts", lambda ts, cache, b: cache.update({t: {"f": 1e6, "s": 0.21} for t in ts}) or {})
+    monkeypatch.setattr(sc, "download_prices", lambda ts, **k: {})
+    monkeypatch.setattr(sc, "tg_send", lambda *a, **k: pytest.fail("Pump & dump nie wysyła wiadomości"))
+    db.put("swing/meta", {"x": 1})
+    q.update({x["symbol"]: x for x in (quote("JUMP", 0.73, 0.56, 9e7, clock.t, 1e7), quote("MOVE", 3.0, 0.12, 4e6, clock.t), quote("QUIET", 2.0, 0.02, 6e6, clock.t),
+                                       quote("CHEAP", 0.0316, 0.58, 1e8, clock.t, mcap=4e4), quote("BIGG", 90.0, 0.2, 9e7, clock.t, mcap=5e10), quote("THIN", 1.0, 0.4, 1e5, clock.t, 1e4),
+                                       quote("FLAT", 2.0, 0.01, 1e6, clock.t), quote("OLDP", 2.0, 0.02, 6e6, clock.t, fiftyDayAverage=1.0))})
+    return q
+
+
+def test_pump_lapie_ryzykowne_bez_progow_ceny(sc, db, clock, pump):
+    sc.pump_safe("live")
+    rows = db.get("swing/pump/rows")
+    assert {e["t"]: e["k"] for e in rows.values()} == {"JUMP": "jump", "MOVE": "move", "QUIET": "vol", "CHEAP": "jump"}          # BIGG za duża, THIN bez handlu, FLAT spokojna, OLDP po dawnym skoku
+    j = rows["2026-12-23_JUMP"]
+    assert (j["p"], j["lp"], j["chg"], j["fl"], j["sh"], j["heads"]) == (0.73, 0.73, 0.56, 1e6, 0.21, ["JUMP Inc signs major contract"]) and j["risk"] == 1 and j["why"]
+    assert db.get("swing/signals") is None and db.get("private/alert_state") is None
+    db.puts.clear()
+    clock.advance(300)
+    sc.pump_safe("live")
+    assert db.puts == []                                                    # w sesji co 10 minut
+    clock.advance(400)
+    pump["JUMP"] = quote("JUMP", 1.46, 2.1, 2e8, clock.t, 1e7)
+    pump["QUIET"] = quote("QUIET", 2.8, 0.43, 9e6, clock.t)
+    sc.pump_safe("live")
+    rows = db.get("swing/pump/rows")
+    j, w = rows["2026-12-23_JUMP"], rows["2026-12-23_QUIET"]
+    assert len(rows) == 4 and (j["p"], j["lp"], j["hi"], j["lo"]) == (0.73, 1.46, 1.46, 0.73)                                      # cena złapania się nie zmienia
+    assert (w["k0"], w["k"], w["p"], w["lp"]) == ("vol", "jump", 2.0, 2.8)
+    assert sc.pump_live() == {"JUMP", "MOVE", "QUIET", "CHEAP"}
+
+
+def test_pump_awaria_bazy_niczego_nie_kasuje(sc, db, clock, pump, monkeypatch):
+    monkeypatch.setattr(sc, "fb_get", lambda path: None)
+    sc.pump_safe("live")
+    assert "/swing/pump" not in db.puts and sc.PUMP["rows"] is None
+    monkeypatch.undo()
+
+
+def test_pump_poza_sesja_i_glosne(sc, db, clock, pump, monkeypatch):
+    clock.set(2026, 12, 24, 7, 0)
+    night = clock.t - 15 * 3600                                             # zamknięcie z wczoraj: wczorajsze skoki nie są dzisiejsze
+    for t in list(pump):
+        pump[t]["regularMarketTime"] = night
+    pump["MOVE"].update(preMarketPrice=3.9, preMarketTime=clock.t - 60)
+    q = sc.ext_quotes(sorted(pump))
+    assert sc.pump_ext(q) == ["MOVE"]
+    sc.PUMP["ext"] = {"MOVE": {"chg": 0.3, "rv": 0.2, "p": 3.9}}
+    row = {"ticker": "FLAT", "k": "early", "small": 1, "m": 14, "prev": 1, "ret_1d": 0.01, "vr": 1.2}
+    sc.BUZZ.update(rows=[row, dict(row, ticker="QUIET", word=1), dict(row, ticker="BIGG", small=0)], ts=clock.t)
+    sc.pump_safe("ext")
+    rows = db.get("swing/pump/rows")
+    assert set(rows) == {"2026-12-24_MOVE", "2026-12-24_FLAT"}
+    assert (rows["2026-12-24_MOVE"]["p"], rows["2026-12-24_MOVE"]["ses"], rows["2026-12-24_MOVE"]["pre"]) == (3.9, "pre", 1)
+    assert (rows["2026-12-24_FLAT"]["k"], rows["2026-12-24_FLAT"]["m"], rows["2026-12-24_FLAT"]["mp"]) == ("early", 14, 1)
+
+
+def test_pump_wynik_po_sesjach_i_split(sc):
+    e = {"t": "AAA", "d": "2026-12-01", "p": 1.0, "hi": 1.5, "lo": 0.9, "h0": 1.5, "l0": 0.9, "lp": 1.2}
+    d = pd.bdate_range("2026-11-20", periods=18)
+    i = list(d.strftime("%Y-%m-%d")).index("2026-12-01")
+    c = pd.Series([1.2] * (i + 1) + [1.1, 1.0, 0.9, 0.8, 0.7, 0.7, 0.7, 0.7, 0.7, 0.6], index=d)
+    f = lambda c: pd.DataFrame({"Open": c, "High": c * 1.1, "Low": c * 0.9, "Close": c, "Volume": 1e6})
+    sc.pump_eval(e, f(c.iloc[: i + 6]))
+    assert (e["h1"], e["h5"], e.get("h10"), e["hi"], e["lo"], e["n"]) == (0.1, -0.3, None, 1.5, 0.63, 5)
+    sc.pump_eval(e, f(c * 10))                                              # scalenie akcji 1:10: ceny ×10, wynik bez zmian
+    assert (e["p"], e["h1"], e["h5"], e["h10"], e["hi"], e["end"]) == (10.0, 0.1, -0.3, -0.4, 15.0, 1)
+    now = {"t": "AAA", "d": "2026-12-22", "ts": 1.0, "p": 1.0, "hi": 1.0, "lo": 1.0, "rc": 1.0, "rd": "2026-12-22", "lts": 10.0}
+    sc.pump_track(now, quote("AAA", 11.0, 0.1, 1e6, 1798040000.0))          # split rano: poprzednie zamknięcie Yahoo ma już ×10
+    assert (now["p"], now["lp"], now["hi"]) == (10.0, 11.0, 11.0)

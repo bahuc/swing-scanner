@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v20.2"
+VERSION = "v21"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -1744,8 +1744,8 @@ def live_refresh(args):
     have = {r["ticker"] for r in recs}
     extra = [r for r in BUZZ["rows"] if r["ticker"] not in have]
     seen_t = have | {r["ticker"] for r in extra}
-    extra += [{"ticker": t} for t in sorted(signals_active() - seen_t)]           # wysłane sygnały: ceny co minutę
-    only_px = history_tickers() - seen_t - signals_active()      # tylko cena, bez wykresów
+    extra += [{"ticker": t} for t in sorted((signals_active() | pump_live()) - seen_t)]           # wysłane sygnały i najnowsze z Pump & dump: ceny co minutę
+    only_px = history_tickers() - seen_t - signals_active() - pump_live()      # tylko cena, bez wykresów
     extra += [{"ticker": t} for t in sorted(only_px)]
     seen_t |= only_px
     sect = {"SPY", *SECTOR_ETFS}
@@ -1773,7 +1773,7 @@ def live_refresh(args):
     small = {r["ticker"]: dict(r["live"], mf=r.get("mf_live")) for r in recs + extra if r.get("live")}
     if LIVE.get("q") is None:
         LIVE["q"] = fb_get("swing/live/q") or {}
-    old = {t: q for t, q in LIVE["q"].items() if t in seen_t | signals_active() and ts - (q.get("ts") or 0) < 4 * 86400}
+    old = {t: q for t, q in LIVE["q"].items() if t in seen_t | signals_active() | pump_live() and ts - (q.get("ts") or 0) < 4 * 86400}
     small = LIVE["q"] = {**old, **small}              # chwilowy brak odpowiedzi Yahoo nie usuwa spółki z listy cen
     saved = fb_put("swing/live", {"ts": ts, "q": small, "sec": LIVE["sec"]}, critical=False)
     if ts - LIVE["full_ts"] >= LIVE_FULL_EVERY - 10:
@@ -1845,12 +1845,35 @@ def market_caps(tickers):
     return {t: CAPS[t] for t in tickers if t in CAPS}
 
 
+RAWQ = {"ts": 0.0, "q": {}}                         # ostatnie notowania całego rynku
+
+
+def market_quotes(max_age=240):
+    """{ticker: notowanie} wszystkich spółek z giełd USA, bez progów ceny i wielkości (ok. 5 tys., kilka sekund). Po awarii {}."""
+    if time.time() - RAWQ["ts"] > max_age:
+        if not EXCH:
+            load_universe()
+        q, bad, t = {}, 0, sorted(EXCH)
+        for i in range(0, len(t), 200):
+            try:
+                q.update({x["symbol"]: x for x in yahoo_quotes(t[i:i + 200])})
+            except Exception as e:
+                bad += 1
+                print(f"  ! notowania całego rynku: {e.__class__.__name__}: {str(e)[:120]}")
+                if bad >= 3:
+                    break
+        if q:
+            RAWQ.update(ts=time.time(), q=q)
+    return RAWQ["q"] if time.time() - RAWQ["ts"] <= max_age + 60 else {}
+
+
 def ext_quotes(tickers, chunk=200):
     """Cały rynek poza sesją w kilka sekund: {ticker: {p, ts, ref, ref_ts, chg, dollar, name, ses}}. Bez wolumenu (Yahoo go tu nie podaje)."""
-    out, bad = {}, 0
+    out, bad, raw = {}, 0, {}
     for i in range(0, len(tickers), chunk):
         try:
             res = yahoo_quotes(tickers[i:i + chunk])
+            raw.update({x["symbol"]: x for x in res})
         except Exception as e:
             bad += 1
             print(f"  ! notowania całego rynku: {e.__class__.__name__}: {str(e)[:120]}")
@@ -1864,6 +1887,8 @@ def ext_quotes(tickers, chunk=200):
                 last = max(ses.values(), key=lambda v: v["ts"])
                 out[x["symbol"]] = {"p": last["p"], "ts": last["ts"], "ref": float(ref), "ref_ts": float(rts), "chg": last["p"] / ref - 1, "ses": ses,
                                     "dollar": ref * (x.get("averageDailyVolume3Month") or 0), "name": sv(x.get("longName") or x.get("shortName"))}
+    if raw:
+        RAWQ.update(ts=time.time(), q=raw)
     SOURCE_STATUS["yahoo_caly_rynek"] = f"ok ({len(out)} spółek z ceną poza sesją)" if out else "brak"
     return out
 
@@ -1911,6 +1936,7 @@ def run_premarket(args, out_dir, today):
         names.setdefault(t, "")
     names = drop_funds(names, watch)
     quotes, wide, checked = {}, set(), 0
+    PUMP["ext"] = {}
     if not args.tickers and us_session() != "regular":           # cały rynek: kto naprawdę się rusza
         quotes = ext_quotes(sorted(set(EXCH) | set(names)))
         liquid = {t: q for t, q in quotes.items() if q["ref"] >= args.min_price and q["dollar"] >= args.min_dollar_vol}
@@ -1918,6 +1944,8 @@ def run_premarket(args, out_dir, today):
         for t in sorted((t for t in liquid if abs(liquid[t]["chg"]) >= EXT_MOVE and t not in names), key=lambda t: -abs(liquid[t]["chg"]))[:EXT_WIDE]:
             wide.add(t)
             names[t] = liquid[t]["name"]
+        for t in pump_ext(quotes):                                # ryzykowne spółki z dużym ruchem: sprawdzamy wolumen dla zakładki Pump & dump
+            names.setdefault(t, quotes[t]["name"])
         print(f"      cały rynek: {checked} spółek z ceną poza sesją, dochodzi {len(wide)} z ruchem ≥ {EXT_MOVE * 100:.1f}%")
     tick = sorted(t for t in names if re.fullmatch(r"[A-Z]{1,5}", t))
     if args.tickers:
@@ -1947,6 +1975,8 @@ def run_premarket(args, out_dir, today):
             continue
         prev_close = p.get("ref_close") or float(df["Close"].iloc[-1])
         avg_vol = float(df["Volume"].astype(float).tail(20).mean())
+        if prev_close > 0 and avg_vol > 0 and p["pm_price"] / prev_close - 1 >= PUMP_MOVE and p["pm_vol"] * p["pm_price"] >= PUMP_EXT_DOLLAR:
+            PUMP["ext"][t] = {"chg": p["pm_price"] / prev_close - 1, "rv": p["pm_vol"] / avg_vol, "p": p["pm_price"]}
         if prev_close <= 0 or avg_vol <= 0 or prev_close < args.min_price:
             continue
         if float(df["Close"].tail(20).mean()) * avg_vol < args.min_dollar_vol and t not in watch:
@@ -2582,7 +2612,8 @@ def fix_msg_prices(rows):
     return out
 
 
-SIG_BAD = {"2026-12-24_EHGO_pm"}                    # malutka spółka po skoku o 122%, wysłana, zanim powstał próg wartości spółki
+SIG_BAD = {"2026-12-24_EHGO_pm",                    # malutka spółka po skoku o 122%, wysłana, zanim powstał próg wartości spółki
+           "2026-12-23_GPRO_buzz"}                  # wiadomość z ceną z poprzedniego dnia (0,468 $), gdy kurs był już na 0,73 $
 
 
 def signals():
@@ -3160,6 +3191,190 @@ def turtle2_update():
     fb_put("swing/turtle2", res, critical=False)
 
 
+# ===================== Pump & dump: ryzykowne spółki, u których nagle coś się dzieje =====================
+# Bez progów ceny i wartości spółki. Tylko na stronie: nic stąd nie idzie na Telegram, do Sygnałów ani do symulatorów.
+PUMP = {"rows": None, "ts": 0.0, "ext": {}}
+PUMP_EVERY, PUMP_SES, PUMP_KEEP, PUMP_MAX = 10 * 60, 10, 30, 700        # co ile s, ile sesji śledzimy, ile dni trzymamy, ile wpisów najwyżej
+PUMP_MOVE, PUMP_JUMP, PUMP_VOL, PUMP_VOL_STILL = 0.10, 0.30, 3, 5       # wzrost, mocny skok, wolumen przy wzroście i przy stojącym kursie (× normy)
+PUMP_DOLLAR, PUMP_DOLLAR_STILL, PUMP_EXT_DOLLAR = 5e5, 1e6, 1e5         # prawdziwy handel: obrót w $ w sesji i poza nią
+PUMP_LIVE, PUMP_NEWS = 40, 25                                           # ceny co minutę dla najnowszych; newsy dla tylu nowych na przebieg
+PUMP_RANK = {"vol": 0, "early": 0, "squeeze": 1, "move": 2, "jump": 3}
+
+
+def pump_small(p, mcap):
+    return p < 5 or 0 < (mcap or 0) < 2e9
+
+
+def quote_now(x):
+    """(cena, czas) z najświeższego handlu: z sesji głównej albo spoza niej."""
+    best = (x.get("regularMarketPrice"), x.get("regularMarketTime") or 0)
+    for _, p, t in EXT_FIELDS:
+        if x.get(p) and (x.get(t) or 0) > best[1]:
+            best = (x[p], x[t])
+    return best
+
+
+def pump_ext(quotes, limit=60):
+    """Małe spółki z ruchem co najmniej +10% poza sesją. Notowanie nie ma wolumenu, więc prawdziwy handel sprawdzają dopiero świece."""
+    t = [t for t, q in quotes.items() if q["chg"] >= PUMP_MOVE and pump_small(q["ref"], (RAWQ["q"].get(t) or {}).get("marketCap"))]
+    return sorted(t, key=lambda t: -quotes[t]["chg"])[:limit]
+
+
+def pump_hits(quotes):
+    """{ticker: {k, chg, rv}} z dzisiejszej sesji: rusza (+10%), wystrzeliła (+30%) albo wolumen rośnie, a kurs stoi."""
+    now, live, out = now_eastern(), session_in_progress(), {}
+    mins = (now - now.replace(hour=9, minute=30, second=0, microsecond=0)).total_seconds() / 60
+    frac = vol_frac(mins * 6.5 / (session_close(now.date()).hour - 9.5)) if live else 1.0
+    for t, x in quotes.items():
+        p, ts, v, a, chg = (x.get(k) or 0 for k in ("regularMarketPrice", "regularMarketTime", "regularMarketVolume", "averageDailyVolume3Month", "regularMarketChangePercent"))
+        if not p or not a or t not in EXCH or not pump_small(p, x.get("marketCap")) or (live and time.time() - ts > 1800):
+            continue
+        if dt.datetime.fromtimestamp(ts, now.tzinfo).date() != now.date():
+            continue
+        chg, rv, usd = chg / 100, v / a / frac, p * v
+        if chg >= PUMP_MOVE and rv >= PUMP_VOL and usd >= PUMP_DOLLAR:
+            out[t] = {"k": "jump" if chg >= PUMP_JUMP else "move", "chg": chg, "rv": rv}
+        elif -0.03 <= chg < PUMP_MOVE and rv >= PUMP_VOL_STILL and usd >= PUMP_DOLLAR_STILL and p <= 1.3 * (x.get("fiftyDayAverage") or p):          # po dawnym skoku kurs już nie „stoi”
+            out[t] = {"k": "vol", "chg": chg, "rv": rv}
+    return out
+
+
+def pump_split(e, f):
+    """Split albo scalenie akcji: przelicza zapamiętane ceny, żeby wynik nie był sztuczny."""
+    for k in ("p", "hi", "lo", "h0", "l0", "lp", "c0", "rc"):
+        if e.get(k):
+            e[k] = r2(e[k] * f, 4)
+
+
+def pump_track(e, x):
+    """Bieżąca cena oraz szczyt i dołek od złapania."""
+    p, ts = quote_now(x)
+    if not p or ts < e["ts"] - 3600 or ts <= (e.get("lts") or 0):
+        return
+    prev, day = x.get("regularMarketPreviousClose"), dt.datetime.fromtimestamp(ts, now_eastern().tzinfo).date().isoformat()
+    if e.get("rc") and e.get("rd", day) < day and prev and abs(prev / e["rc"] - 1) > 0.4 and x.get("regularMarketTime", 0) > e["lts"]:
+        pump_split(e, prev / e["rc"])
+    e.update(lp=r2(p, 4), lts=ts, hi=r2(max(e.get("hi") or p, p), 4), lo=r2(min(e.get("lo") or p, p), 4))
+    if day == e["d"]:                                            # szczyt i dołek z dnia złapania (dzienna świeca obejmuje też godziny przed złapaniem)
+        e.update(h0=e["hi"], l0=e["lo"])
+    if x.get("regularMarketPrice") and x.get("regularMarketTime"):
+        e.update(rc=r2(x["regularMarketPrice"], 4), rd=dt.datetime.fromtimestamp(x["regularMarketTime"], now_eastern().tzinfo).date().isoformat())
+
+
+def pump_eval(e, df):
+    """Po wieczornym skanie: wynik po 1, 5 i 10 sesjach oraz szczyt i dołek z całych sesji po złapaniu."""
+    df = df.dropna(subset=["Close"])
+    day = [x.date().isoformat() for x in df.index]
+    if e["d"] in day:
+        c = float(df["Close"].iloc[day.index(e["d"])])
+        if e.get("c0") and abs(c / e["c0"] - 1) > 0.03:
+            pump_split(e, c / e["c0"])
+        e["c0"] = r2(c, 4)
+    after = df[[d >= e["d"] if e.get("pre") else d > e["d"] for d in day]].head(PUMP_SES)          # pre: złapana przed otwarciem, więc liczy się też sesja z tego dnia
+    e["n"] = len(after)
+    for h in (1, 5, 10):
+        if len(after) >= h:
+            e[f"h{h}"] = r2(float(after["Close"].iloc[h - 1]) / e["p"] - 1, 4)
+    if len(after):
+        e.update(hi=r2(max(e.get("h0") or e["p"], float(after["High"].max())), 4), lo=r2(min(e.get("l0") or e["p"], float(after["Low"].min())), 4))
+    if len(after) >= PUMP_SES:
+        e.update(end=1, lp=r2(float(after["Close"].iloc[-1]), 4))
+
+
+def pump_live():
+    """Najnowsze spółki z zakładki: dostają cenę co minutę i wykresy."""
+    a = sorted((e for e in (PUMP["rows"] or {}).values() if not e.get("end")), key=lambda e: -e["ts"])[:PUMP_LIVE]
+    return {e["t"] for e in a}
+
+
+def pump_load():
+    """Zapisane wpisy albo None, gdy baza nie odpowiada (wtedy niczego nie nadpisujemy)."""
+    if PUMP["rows"] is None:
+        d = fb_get("swing/pump/rows")
+        if d is None and fb_get("swing/meta") is None:
+            return None
+        PUMP["rows"] = {k: e for k, e in (d or {}).items() if isinstance(e, dict) and e.get("t") and e.get("p")}
+    return PUMP["rows"]
+
+
+def pump_update(mode):
+    rows, q = pump_load(), market_quotes()
+    if rows is None or not q:
+        return None
+    now, sess, t0 = now_eastern(), us_session(), time.time()
+    today, act = now.date().isoformat(), {e["t"]: e for e in rows.values() if not e.get("end")}
+    hits = pump_hits(q)
+    for t, h in PUMP["ext"].items():
+        if t in q and t not in hits:
+            hits[t] = {"k": "jump" if h["chg"] >= PUMP_JUMP else "move", "chg": h["chg"], "rv": h["rv"], "p": h["p"], "ext": sess}
+    PUMP["ext"] = {}
+    buzz = {r["ticker"]: r for r in BUZZ["rows"]} if time.time() - BUZZ["ts"] < 1800 else {}
+    for t, r in buzz.items():
+        k = {"flew": "jump", "pump": "jump"}.get(r.get("k"), r.get("k"))
+        if k and r.get("small") and t in q and not r.get("word") and PUMP_RANK[k] > PUMP_RANK.get((hits.get(t) or {}).get("k"), -1):
+            hits[t] = {"k": k, "chg": buzz_moves(r)[0], "rv": (r.get("live") or {}).get("rvol") or r.get("vr")}
+    new = []
+    for t, h in sorted(hits.items(), key=lambda z: -z[1]["chg"]):
+        e, x = act.get(t), q[t]
+        if e:
+            if PUMP_RANK[h["k"]] > PUMP_RANK.get(e.get("k"), -1):
+                e["k"] = h["k"]
+            continue
+        p = h.get("p") or quote_now(x)[0]
+        if not p or f"{today}_{t}" in rows:
+            continue
+        e = rows[f"{today}_{t}"] = act[t] = {
+            "t": t, "name": sv(x.get("longName") or x.get("shortName"))[:40], "d": today, "ts": t0, "p": r2(p, 4), "k": h["k"], "k0": h["k"], "chg": r2(h["chg"], 4),
+            "rv": r2(h["rv"], 1), "ses": h.get("ext"), "pre": 1 if now.time() < dt.time(9, 30) else None, "mc": x.get("marketCap"), "hi": r2(p, 4), "lo": r2(p, 4)}
+        new.append(e)
+    for e in act.values():
+        if e["t"] in q:
+            pump_track(e, q[e["t"]])
+        b, a = buzz.get(e["t"]), (EXTRA.get("ape") or {}).get(e["t"])
+        if b or a:
+            e.update(m=b["m"] if b else a.get("mentions"), mp=(b.get("prev") if b else a.get("mentions_24h")) or 0)
+    todo = sorted((e for e in act.values() if "nw" not in e), key=lambda e: -abs(e.get("chg") or 0))[:PUMP_NEWS]      # skąd ten ruch: newsy, float i short
+    if todo:
+        cache = fb_get("swing/facts") or {}
+        fresh = fetch_facts([e["t"] for e in todo], cache, 30)
+        if fresh:
+            fb_put("swing/facts", fresh, critical=False, merge=True)
+        for e in todo:
+            f, nw = cache.get(e["t"]) or {}, yahoo_news(e["t"]) or {}
+            mine = [x for x in nw.get("titles") or [] if about_company(x, e["t"], e["name"])]
+            e.update(nw=nw.get("count") or 0, heads=[x[:110] for x in mine[:2]], tags=news_tags(nw.get("titles") or [], e["t"], e["name"]), fl=f.get("f"), sh=f.get("s"), mc=e.get("mc") or f.get("m"))
+            x = q.get(e["t"]) or {}
+            e["risk"], e["why"] = pump_risk({"price": e["p"], "mcap": e.get("mc"), "ret_1d": e.get("chg"), "m": e.get("m") or 0, "prev": e.get("mp"), "news": e["nw"], "tags": e["tags"],
+                                             "avg_dollar_vol": e["p"] * (x.get("averageDailyVolume3Month") or 0)})
+    daily = EXTRA.get("prices") or {} if mode == "full" else {}
+    if mode == "full":
+        miss = sorted(t for t in act if t not in daily)
+        if miss:
+            daily = {**daily, **download_prices(miss, period="6mo", track=False)}
+        for e in act.values():
+            if daily.get(e["t"]) is not None and len(daily[e["t"]]):
+                pump_eval(e, daily[e["t"]])
+    cut = (now.date() - dt.timedelta(days=PUMP_KEEP)).isoformat()
+    PUMP["rows"] = dict(sorted(((k, e) for k, e in rows.items() if e["d"] >= cut), key=lambda z: -z[1]["ts"])[:PUMP_MAX])
+    fb_put("swing/pump", {"ts": time.time(), "rows": PUMP["rows"]}, critical=False)
+    want = sorted({e["t"] for e in new} | (set(act) if mode == "full" else set()))          # wykres dzienny dla nowych, po pełnym skanie dla wszystkich
+    if want:
+        charts_daily_save(daily if mode == "full" else download_prices(want, period="1y", track=False), want)
+    print(f"Pump & dump: nowych {len(new)}, śledzonych {len(act)} ({time.time() - t0:.0f} s).")
+    return new
+
+
+def pump_safe(mode):
+    """mode: full/quick po skanie; live i ext najwyżej co PUMP_EVERY sekund. Awaria nie może zepsuć skanu."""
+    try:
+        if not FB["url"] or (mode == "live" and time.time() - PUMP["ts"] < PUMP_EVERY - 20):
+            return
+        PUMP["ts"] = time.time()
+        pump_update(mode)
+    except Exception as e:
+        print(f"  ! zakładka Pump & dump pominięta: {e.__class__.__name__}: {e}")
+
+
 def after_scan(mode, recs):
     """Sygnały i wykresy po skanie. To dodatki: awaria nie może zepsuć głównych wyników."""
     prices, full = EXTRA.get("prices") or {}, mode == "full"
@@ -3179,7 +3394,8 @@ def after_scan(mode, recs):
     except Exception as e:
         print(f"  ! Żółw 2 pominięty: {e.__class__.__name__}: {e}")
     try:
-        tick = {r["ticker"] for r in recs} | signals_active()
+        pump_load()
+        tick = {r["ticker"] for r in recs} | signals_active() | pump_live()
         n = charts_daily_save(prices, sorted(tick | set(EXTRA.get("tracker") or {})), full)
         if full or not INTRA:
             live_quotes(sorted(tick))                      # po sesji: komplet świec z całego dnia
@@ -3473,7 +3689,7 @@ def _pct(x, d=1):
     return "–" if x is None else f"{x * 100:+.{d}f}%"
 
 
-ALERT_OK_SCORE, ALERT_REPEAT_DAYS, ALERT_TOP = 50, 5, 5
+ALERT_OK_SCORE, ALERT_REPEAT_DAYS = 50, 5
 CAPITAL, RISK_1N = 1000, 1.0           # domyślny kapitał w $ i % kapitału na ruch o 1N (stop 2N = 2%)
 SITE = "https://bahuc.github.io/swing-scanner/"
 
@@ -3557,13 +3773,23 @@ def moment_alerts(res, watch):
     return sorted(out, key=lambda x: not x[0].startswith("moment:best"))
 
 
-def buzz_alerts(rows):
-    """Małe spółki, o których robi się głośno, zanim kurs wystrzeli. Bez tickerów będących zwykłym słowem i bez wysokiego ryzyka pump."""
+def cond_note(c):
+    """Linijka do wiadomości: ile naszych warunków spełnia spółka i czego brakuje. c = {ok, no} z ext_check."""
+    ok, no = c.get("ok") or [], c.get("no") or []
+    return f"\n   Spełnia {len(ok)} z {len(ok) + len(no)} warunków" + (f", brakuje: {', '.join(no)}" if no else "") if ok else ""
+
+
+def buzz_alerts(rows, base=None):
+    """Małe spółki, o których robi się głośno, zanim kurs wystrzeli. Bez tickerów będących zwykłym słowem i bez wysokiego ryzyka pump.
+    base = wyniki ostatniego skanu: na Telegram idą tylko spółki, które spełniają nasze warunki, a reszta trafia do zakładki Pump & dump."""
     out = []
     for r in rows:
         if r.get("k") not in ("early", "squeeze") or not r.get("small") or r.get("word") or r.get("risk") == 2:
             continue
         lv = r.get("live") or {}
+        ok, no, send = ext_check((base or {}).get(r["ticker"]) or {}, lv.get("p") or r["price"])
+        if not send:
+            continue
         info = [f"wpisy {r['m']} (dobę wcześniej {r.get('prev') or 0})"]
         if r.get("short"):
             info.append(f"na krótko {r['short'] * 100:.0f}%")
@@ -3571,7 +3797,7 @@ def buzz_alerts(rows):
         tags = ", ".join(n for n, _ in r.get("tags") or [])
         out.append((f"buzz:{r['ticker']}", f"🔥 {r['ticker']}: {'możliwy squeeze' if r['k'] == 'squeeze' else 'szum rośnie, kurs stoi'} · cena {lv.get('p') or r['price']}"
                                            + (f" (dziś {_pct(lv['chg'])})" if lv.get("chg") is not None else "") + "\n   " + " · ".join(info)
-                                           + (f"\n   newsy: {tags}" if tags else "")
+                                           + (f"\n   newsy: {tags}" if tags else "") + cond_note({"ok": ok, "no": no})
                                            + (f"\n   To nie jest sygnał kupna. Przy kupnie teraz:\n{plan_text(lv.get('p') or r['price'], r['n'])}" if r.get("n") else "")))
     return out
 
@@ -3627,10 +3853,9 @@ def build_alerts(kind, payload, prev_latest, min_score, pm_gap, watch, opens):
             if (r.get("pm_dollar") or 0) < 1e5 or r.get("wide"):          # spółki dobrane z całego rynku są tylko na stronie
                 continue
             cond = r.get("cond") or {}
-            ok, no = cond.get("ok") or [], cond.get("no") or []
             if t not in watch and t not in opens and not cond.get("send"):          # sam ruch ceny to za mało: taka spółka jest tylko na stronie
                 continue
-            note = f"\n   Spełnia {len(ok)} z {len(ok) + len(no)} warunków" + (f", brakuje: {', '.join(no)}" if no else "") if ok else ""
+            note = cond_note(cond)
             known = t in watch or t in opens or (r.get("base_score") or 0) >= min_score
             if known and abs(gap) >= pm_gap:
                 out.append((f"pm:{ses}:{t}", f"{emo} {t} {nm} {_pct(gap)} ({r['prev_close']} → {r['pm_price']}) · wol. {(r['pm_vol_ratio'] or 0) * 100:.0f}% normy"
@@ -3641,7 +3866,7 @@ def build_alerts(kind, payload, prev_latest, min_score, pm_gap, watch, opens):
     if kind in ("full", "quick", "live"):
         out += moment_alerts(res, watch)
     elif kind == "buzz":
-        out += buzz_alerts(res)
+        out += buzz_alerts(res, {r["ticker"]: r for r in (prev_latest or {}).get("results", []) if r.get("ticker")})
     return sorted(out, key=lambda x: not x[0].startswith(("stop:", "tgt:")))         # najpierw Twoje pozycje
 
 
@@ -3649,15 +3874,15 @@ MCAP_MIN = 1e8                                     # na Telegram idą spółki w
 
 
 def too_small(alerts, done, mine):
-    """(tickery, o których nie piszemy, bo spółka jest za mała, znane wartości spółek). Nie dotyczy ★, Twoich pozycji i wiadomości „Głośno” (te mają własną ocenę ryzyka).
+    """(tickery, o których nie piszemy, bo spółka jest za mała, znane wartości spółek). Nie dotyczy ★ i Twoich pozycji.
     Nieznana wartość blokuje tylko wiadomości o spółkach spoza listy skanera."""
-    keys = [k for k, _ in alerts if k.startswith(("pm:", "pmnew:", "new:", "moment:")) and k not in done and k.split(":")[-1] not in mine]
+    keys = [k for k, _ in alerts if k.startswith(("pm:", "pmnew:", "new:", "moment:", "buzz:")) and k not in done and k.split(":")[-1] not in mine]
     caps = market_caps(sorted({k.split(":")[-1] for k in keys})) if keys else {}
     out = set()
     for k in keys:
         t = k.split(":")[-1]
         c = caps.get(t)
-        if (c is None and k.startswith("pmnew:")) or (c is not None and c < MCAP_MIN):
+        if (c is None and k.startswith(("pmnew:", "buzz:"))) or (c is not None and c < MCAP_MIN):
             out.add(t)
     if out:
         print("Alerty: bez wiadomości, spółka za mała albo o nieznanej wartości: " + ", ".join(f"{t} ({caps[t] / 1e6:.0f} mln $)" if caps.get(t) else t for t in sorted(out)))
@@ -3697,26 +3922,23 @@ def run_alerts(kind, payload):
             fb_put("private/alert_state/seeded", True, critical=False)
         except Exception as e:
             print(f"  ! dopisanie dawnych sygnałów pominięte: {e.__class__.__name__}: {e}")
-    lines, more, keys = [], 0, []
+    lines, keys = [], []
     ready = build_alerts(kind, payload, PREV.get("latest"), min_score, pm_gap, watch_tickers(), opens)
     small, caps = too_small(ready, sent | set(seen), watch_tickers() | set(opens))
     for key, text in ready:
-        if key.split(":")[-1] in small and not key.startswith(("stop:", "tgt:", "buzz:")):
+        if key.split(":")[-1] in small and not key.startswith(("stop:", "tgt:")):
             continue
         c = caps.get(key.split(":")[-1])
-        if c and key.startswith("pm"):
+        if c and key.startswith(("pm", "buzz:")):
             text += f"\n   Wartość spółki: {c / 1e9:.1f} mld $" if c >= 1e9 else f"\n   Wartość spółki: {c / 1e6:.0f} mln $"
         slow = key.startswith(("moment:", "buzz:"))
         if key in sent or key in seen or key.replace("moment:ok:", "moment:best:") in seen:      # po „najlepszym” nie piszemy już „dobry”
             continue
         if slow:
             seen[key] = today_et
-            if sum(x[0] for x in lines) >= ALERT_TOP:
-                more += 1
-                continue
         else:
             sent.add(key)
-        lines.append((slow, text))
+        lines.append(text)
         keys.append(key)
     if not lines:
         if kind != "live":
@@ -3725,12 +3947,11 @@ def run_alerts(kind, payload):
     head = {"premarket": "Premarket", "full": "Skan po sesji", "quick": "Skan w trakcie sesji", "live": "W trakcie sesji", "buzz": "Głośno na Reddicie"}.get(kind, kind)
     if kind == "ext":
         head = "Poza sesją: " + payload.get("session_pl", "")
-    ok = tg_send(f"Swing Scanner · {head}\n\n" + "\n\n".join(x[1] for x in lines[:12])
-                 + (f"\n…i jeszcze {more} na stronie" if more else "") + f"\n\n{SITE}" + ("#bz" if kind == "buzz" else ""), silent=quiet_now())
+    ok = tg_send(f"Swing Scanner · {head}\n\n" + "\n\n".join(lines) + f"\n\n{SITE}" + ("#bz" if kind == "buzz" else ""), silent=quiet_now())
     if ok:
         fb_put("private/alert_state", {"date": today_et, "keys": sorted(sent), "seen": seen, "seeded": True}, critical=False)
         try:
-            signals_add(keys[:12], payload.get("results"), min_score)
+            signals_add(keys, payload.get("results"), min_score)
         except Exception as e:
             print(f"  ! zapis sygnałów pominięty: {e.__class__.__name__}: {e}")
         print(f"Alerty wysłane: {len(lines)}")
@@ -4438,6 +4659,7 @@ def run_loop(args, out_dir):
                     elif LIVE["ok"]:
                         if not getattr(a, "no_social", False):
                             buzz_safe("live", alerts=not getattr(a, "no_alerts", False))
+                        pump_safe("live")
                     else:
                         print("  ! Yahoo oddało mniej niż połowę cen – następna próba za 5 minut")
                 if a.mode == "quick":
@@ -4576,6 +4798,7 @@ def run_scan_once(args, out_dir, today):
         (out_dir / "premarket.json").write_text(json.dumps(clean(payload), ensure_ascii=False, default=str), encoding="utf-8")
         fb_upload_premarket(payload)
         buzz_safe("ext", alerts=not args.no_alerts)
+        pump_safe("ext")
         if not args.no_alerts:
             run_alerts("ext", payload)
         print(f"Poza sesją ({payload['session_pl']}) zapisane do Firebase ({payload['count']} spółek, {payload['with_premarket']} z ruchem poza sesją).")
@@ -4601,6 +4824,7 @@ def run_scan_once(args, out_dir, today):
         fb_upload_extras()
         after_scan(LAST_PAYLOAD.get("scan_mode", "full"), recs)
         buzz_safe(LAST_PAYLOAD.get("scan_mode", "full"), alerts=not args.no_alerts)
+        pump_safe(LAST_PAYLOAD.get("scan_mode", "full"))
         print(f"Wyniki zapisane do Firebase ({len(recs)} spółek).")
         if not args.no_alerts:
             run_alerts(LAST_PAYLOAD.get("scan_mode", "full"), LAST_PAYLOAD["obj"])

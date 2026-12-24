@@ -1,6 +1,6 @@
 // Prosty service worker: pozwala zainstalować stronę jak aplikację i otworzyć jej "powłokę" bez internetu.
 // Dane (Firebase) nie są tu cache'owane – strona sama trzyma ostatnie dane w pamięci przeglądarki.
-const CACHE = "swing-shell-v20.2";
+const CACHE = "swing-shell-v21";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => {

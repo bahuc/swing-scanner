@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v20.2</title>
+<title>Swing Scanner v21</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -204,7 +204,7 @@
 <body>
 <header>
   <div>
-    <h1>Swing Scanner<small>v20.2</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v21</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -220,6 +220,7 @@
   <button data-tab="scan" class="on">Skaner</button>
   <button data-tab="mf">Mój filtr</button>
   <button data-tab="bz">🔥 Głośno</button>
+  <button data-tab="pd">💣 Pump &amp; dump</button>
   <button data-tab="sg">📨 Sygnały</button>
   <button data-tab="sim">🎮 Symulator</button>
   <button data-tab="sim2">🐢 Symulator 2</button>
@@ -268,6 +269,7 @@
 
 <section id="tabMF" class="tab" hidden><div class="pad" id="mfArea"></div></section>
 <section id="tabBZ" class="tab" hidden><div class="pad" id="bzArea"></div></section>
+<section id="tabPD" class="tab" hidden><div class="pad" id="pdArea"></div></section>
 <section id="tabSG" class="tab" hidden><div class="pad" id="sgArea"></div></section>
 <section id="tabSim" class="tab" hidden><div class="pad" id="simArea"></div></section>
 <section id="tabSim2" class="tab" hidden><div class="pad" id="sim2Area"></div></section>
@@ -462,18 +464,19 @@ function openModal(){ renderModal(); $('#modal').hidden = false; }
 function setTab(n){
   tab = n;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === n));
-  const ids = {scan:'#tabScan', mf:'#tabMF', bz:'#tabBZ', sg:'#tabSG', sim:'#tabSim', sim2:'#tabSim2', pm:'#tabPM', bt:'#tabBT', j:'#tabJ', tt:'#tabT', tt2:'#tabT2', rules:'#tabR'};
+  const ids = {scan:'#tabScan', mf:'#tabMF', bz:'#tabBZ', pd:'#tabPD', sg:'#tabSG', sim:'#tabSim', sim2:'#tabSim2', pm:'#tabPM', bt:'#tabBT', j:'#tabJ', tt:'#tabT', tt2:'#tabT2', rules:'#tabR'};
   Object.keys(ids).forEach(k => { $(ids[k]).hidden = k !== n; });
   try { history.replaceState(null, '', n === 'scan' ? location.pathname + location.search : '#' + n); } catch(e) {}
   if(n === 'bt' || n === 'tt' || n === 'mf') loadBT(false);
   if(n === 'pm') pmPoll(false);
   if(n === 'bz') bzPoll();
+  if(n === 'pd') pdPoll();
   if(n === 'sg' || n === 'sim' || n === 'sim2') sgPoll();
   if(n === 'sim2') s2Poll();
   if(n === 'tt2') t2Poll();
   renderTab();
 }
-function renderTab(){ if(tab === 'scan') render(); else if(tab === 'pm') renderPM(); else if(tab === 'bt') renderBT(); else if(tab === 'j') renderJournal(); else if(tab === 'tt') renderTurtle(); else if(tab === 'tt2') renderT2(); else if(tab === 'mf') renderMF(); else if(tab === 'sim2') renderSim2(); else if(tab === 'bz') renderBZ(); else if(tab === 'sg') renderSG(); else if(tab === 'sim') renderSim(); else renderRules(); }
+function renderTab(){ if(tab === 'scan') render(); else if(tab === 'pm') renderPM(); else if(tab === 'bt') renderBT(); else if(tab === 'j') renderJournal(); else if(tab === 'tt') renderTurtle(); else if(tab === 'tt2') renderT2(); else if(tab === 'mf') renderMF(); else if(tab === 'sim2') renderSim2(); else if(tab === 'bz') renderBZ(); else if(tab === 'pd') renderPD(); else if(tab === 'sg') renderSG(); else if(tab === 'sim') renderSim(); else renderRules(); }
 function refreshAll(){ renderMarket(); renderTab(); }
 
 // ===================== pasek rynku =====================
@@ -554,7 +557,7 @@ function sortTable(tb){
   rows.forEach((r, k) => { r.hidden = k >= lim; });
   if(h && HSEL[key] && $(HSEL[key])) $(HSEL[key]).selectedIndex = -1;
 }
-['#mfArea', '#bzArea', '#sgArea', '#simArea', '#btArea', '#jArea', '#tArea', '#t2Area'].forEach(a =>
+['#mfArea', '#bzArea', '#pdArea', '#sgArea', '#simArea', '#btArea', '#jArea', '#tArea', '#t2Area'].forEach(a =>
   new MutationObserver(() => document.querySelectorAll(a + ' table[data-s]').forEach(sortTable)).observe($(a), {childList: true}));
 
 const COLS = [
@@ -1282,7 +1285,7 @@ function sgDetail(e){
 }
 const sgWhen = e => e.a ? dmy(e.d) : new Date(e.ts * 1000).toLocaleString('pl-PL', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
 function renderSG(){
-  const area = $('#sgArea'), intro = `<div class="intro" style="padding-left:0"><b>Sygnały</b> = spółki, o których bot napisał na Telegramie. Skaner zapisuje cenę z chwili wysłania i obserwuje każdą przez ${SGD} sesji, czyli 2 tygodnie. „Dobry czas” = co najmniej 50 pkt i Mój filtr albo wybicie Żółwi (o Twoich ★ bot pisze też przy niższym wyniku). „⭐ Najlepszy czas” = co najmniej 60 pkt i komplet zasad Żółwi, lista jest na karcie spółki. Bot pomija spółki warte mniej niż 100 mln $, chyba że masz je na liście ★, w pozycjach albo zrobiło się o nich głośno na Reddicie.</div>`;
+  const area = $('#sgArea'), intro = `<div class="intro" style="padding-left:0"><b>Sygnały</b> = spółki, o których bot napisał na Telegramie. Skaner zapisuje cenę z chwili wysłania i obserwuje każdą przez ${SGD} sesji, czyli 2 tygodnie. „Dobry czas” = co najmniej 50 pkt i Mój filtr albo wybicie Żółwi (o Twoich ★ bot pisze też przy niższym wyniku). „⭐ Najlepszy czas” = co najmniej 60 pkt i komplet zasad Żółwi, lista jest na karcie spółki. Bot pomija spółki warte mniej niż 100 mln $, chyba że masz je na liście ★ albo w pozycjach. Ryzykowne trafiają do zakładki Pump &amp; dump, bez wiadomości.</div>`;
   if(!SG || !SG.length){ area.innerHTML = intro + `<div class="empty" style="padding:24px">${SG ? 'Jeszcze nic nie wysłano. Spółki pojawią się tu razem z następnym alertem.' : 'Ładuję…'}</div>`; return; }
   const all = SG.map(e => ({e, x: sgNow(e)})), rows = all.filter(z => !SF.k || z.e.k === SF.k).sort((a, b) => (a.e.end || 0) - (b.e.end || 0) || b.e.ts - a.e.ts), n = rows.length;
   const val = rows.filter(z => !z.x.none), up = val.filter(z => z.x.r > 0).length, avg = val.length ? val.reduce((a, z) => a + z.x.r, 0) / val.length : null, sel = all.find(z => z.e.id === sgSel);
@@ -1302,7 +1305,7 @@ function renderSG(){
 const LEG = {
   kol: ['Kolory', [['green', 'zielony', 'Dobrze: zysk, wejście albo spełniony warunek.'], ['blue', 'niebieski', 'W toku: jeszcze nic się nie rozstrzygnęło, albo zwykła informacja.'], ['', 'żółty', 'Uwaga albo stan bez wyniku. Przeczytaj, zanim coś zrobisz.'], ['red', 'czerwony', 'Źle: strata, stop albo ryzyko.']]],
   stan: ['Stan sygnału', [['blue', 'obserwuję', 'Od wiadomości nie minęło jeszcze 10 sesji, a cena nie doszła ani do 2N w górę, ani do stopu.'], ['green', 'zysk 2N przed stopem', 'Cena najpierw urosła o 2N od ceny z wiadomości, a dopiero potem mogła spaść do stopu. Sygnał poszedł w dobrą stronę. Nie znaczy to, że zysk nadal jest: cena mogła już zawrócić. Przykład: cena 100 $, N = 3 $. Zielone pojawia się, gdy cena dojdzie do 106 $, zanim spadnie do 94 $.'], ['red', 'spadła do stopu', 'Cena spadła o 2N od ceny z wiadomości. Żółwie sprzedają wtedy bez czekania.'], ['green', 'w górę', 'Koniec obserwacji po 10 sesjach: cena jest ponad 2% wyżej.'], ['red', 'w dół', 'Koniec obserwacji: cena jest ponad 2% niżej.'], ['', 'bez zmian', 'Koniec obserwacji: różnica mniejsza niż 2%.']]],
-  msg: ['Rodzaj wiadomości z Telegrama', [['green', '⭐ najlepszy czas', 'Co najmniej 60 punktów i komplet zasad Żółwi. Najmocniejszy sygnał.'], ['green', 'dobry czas', 'Co najmniej 50 punktów i Mój filtr albo wybicie Żółwi.'], ['blue', '🔔 wysoki score', 'Spółka dostała dużo punktów, ale to nie jest sygnał wejścia.'], ['blue', '🔥 głośno', 'Nagle dużo się o niej pisze na Reddicie. Większe ryzyko.'], ['blue', '🌅 poza sesją', 'Duży ruch ceny przed otwarciem albo po zamknięciu giełdy u spółki, która ma co najmniej 50 punktów i spełnia większość warunków. To informacja, a nie sygnał kupna.']]],
+  msg: ['Rodzaj wiadomości z Telegrama', [['green', '⭐ najlepszy czas', 'Co najmniej 60 punktów i komplet zasad Żółwi. Najmocniejszy sygnał.'], ['green', 'dobry czas', 'Co najmniej 50 punktów i Mój filtr albo wybicie Żółwi.'], ['blue', '🔔 wysoki score', 'Spółka dostała dużo punktów, ale to nie jest sygnał wejścia.'], ['blue', '🔥 głośno', 'Nagle dużo się o niej pisze na Reddicie, a do tego spełnia większość naszych warunków.'], ['blue', '🌅 poza sesją', 'Duży ruch ceny przed otwarciem albo po zamknięciu giełdy u spółki, która ma co najmniej 50 punktów i spełnia większość warunków. To informacja, a nie sygnał kupna.']]],
   mom: ['Moment wejścia', [['green', '⭐ najlepszy czas', 'Świeże wybicie, co najmniej 60 punktów i komplet zasad Żółwi.'], ['green', 'dobry czas', 'Świeże wybicie albo Mój filtr, a cena jeszcze nie uciekła.'], ['blue', 'korekta silnej spółki', 'Mocna spółka cofnęła się na chwilę.'], ['blue', 'czekaj na wybicie', 'Cena jest tuż pod szczytem. Jeszcze nie ma wejścia.'], ['', 'uwaga: wyniki', 'W ciągu 7 dni spółka poda wyniki. Cena może wtedy mocno skoczyć w każdą stronę.'], ['red', 'za późno?', 'Cena już uciekła za daleko od miejsca wejścia.']]],
   sim: ['Symulatory', [['blue', 'trzymam', 'Pozycja jest otwarta.'], ['', 'czeka na sesję', 'Wiadomość przyszła poza sesją, nie ma jeszcze ceny.'], ['red', 'dziś doszło do wyjścia', 'Cena spadła dziś do poziomu sprzedaży. Wieczorny skan to potwierdzi.'], ['red', 'sprzedana na stopie', 'Spadek o 2N, sprzedana ze stopem.'], ['green', 'sprzedana: koniec trendu', 'Cena zeszła pod minimum z 10 albo 20 sesji. Zielony = z zyskiem, żółty = bez zysku.']]],
   sim2: ['Tylko w Symulatorze 2', [['green', 'dziś dokupiono', 'Cena urosła o kolejne 0,5N, więc doszła następna porcja.'], ['blue', 'wybicie Żółwi', 'Wiadomość przyszła przy prawdziwym wybiciu szczytu.'], ['', 'bez wybicia Żółwi', 'Bot wysłał spółkę z innego powodu. Żółwie by jej nie kupili.']]],
@@ -1498,7 +1501,7 @@ function renderBZ(){
   const fit = r => BF.size === 'all' || (BF.size === 'penny' ? curPrice(r) < 5 : r.small);
   const all = BZ.rows.map(bzLive).filter(fit), rows = all.filter(r => !BF.k || r.k === BF.k), cnt = k => all.filter(r => r.k === k).length, sel = rows.find(r => r.ticker === bzSel);
   const st = BZ.stats || {};
-  area.innerHTML = `<div class="intro" style="padding-left:0"><b>Głośno</b> = spółki, o których na Reddicie piszą więcej niż dobę wcześniej. To lista do obejrzenia, nie sygnał kupna: przy małych spółkach łatwo trafić na pump &amp; dump.</div>
+  area.innerHTML = `<div class="intro" style="padding-left:0"><b>Głośno</b> = spółki, o których na Reddicie piszą więcej niż dobę wcześniej. To lista do obejrzenia, nie sygnał kupna: przy małych spółkach łatwo trafić na pump &amp; dump. Na Telegram idą stąd tylko spółki, które spełniają nasze warunki.</div>
     <div class="form"><label>Wielkość spółki<select id="bzSize">${[['small', 'małe (do 2 mld $) i penny'], ['penny', 'tylko penny (poniżej 5 $)'], ['all', 'wszystkie']].map(([v, l]) => `<option value="${v}"${BF.size === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       <label>Sytuacja<select id="bzKind"><option value="">wszystkie (${all.length})</option>${Object.keys(BK).map(k => `<option value="${k}"${BF.k === k ? ' selected' : ''}>${BK[k][1].replace('&', '&amp;')} (${cnt(k)})</option>`).join('')}</select></label></div>
     <div class="cards" style="padding:4px 0 8px">${Object.keys(BK).map(k => `<div class="card clk${BF.k === k ? ' on' : ''}" data-bk="${k}" role="button" tabindex="0" aria-pressed="${BF.k === k}"><div class="k">${BK[k][1]}</div><div class="v">${cnt(k)}</div></div>`).join('')}</div>
@@ -1519,6 +1522,75 @@ function renderBZ(){
   $('#bzKind').onchange = e => { e.target.blur(); kind(e.target.value); };
   area.querySelectorAll('[data-bk]').forEach(c => { c.onclick = () => kind(BF.k === c.dataset.bk ? '' : c.dataset.bk); c.onkeydown = e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); c.click(); } }; });
   area.querySelectorAll('tr[data-bz]').forEach(tr => tr.addEventListener('click', () => { bzSel = bzSel === tr.dataset.bz ? null : tr.dataset.bz; renderBZ(); if(bzSel) $('#bzDetWrap').scrollIntoView({behavior: 'smooth', block: 'start'}); }));
+}
+
+// ===================== Pump & dump: ryzykowne spółki, u których nagle coś się dzieje (tylko na stronie) =====================
+let PD = null, pdBusy = false, pdAt = 0, pdSel = null, pdMax = 40;
+const PF = {k: '', w: '', so: 'ts'};
+const PK = {vol: ['blue', 'wolumen rośnie, kurs stoi', 'Handel co najmniej 5 razy większy niż zwykle, a cena jeszcze prawie się nie ruszyła.'],
+  early: ['blue', 'szum rośnie, kurs stoi', 'Na Reddicie piszą o niej wyraźnie więcej niż wczoraj, a kurs jeszcze się nie ruszył.'],
+  squeeze: ['blue', 'możliwy squeeze', 'Dużo akcji sprzedano na krótko (co najmniej 20%), a szum rośnie.'],
+  move: ['', 'rusza', 'W jeden dzień wzrost o 10–30% na co najmniej 3 razy większym wolumenie.'],
+  jump: ['red', 'wystrzeliła', 'Wzrost o ponad 30% w jeden dzień albo kurs już po dużym skoku. Tu najłatwiej kupić na szczycie.']};
+// Badanie z 24.12.2026: 5040 spółek z giełd USA, rok danych, małe spółki. Liczone od zamknięcia dnia, w którym to się stało.
+const PDSTAT = [['vol', 4428, 0, .47, .17, .13], ['move', 3023, -.044, .37, .21, .19], ['jump', 1213, -.13, .29, .33, .47]];
+const PDSO = {ts: ['najnowsze', e => -e.ts], up: ['największy wzrost od złapania', e => -(pdNow(e).r ?? -9)], dn: ['największy spadek od złapania', e => pdNow(e).r ?? 9], m: ['najgłośniej na Reddicie', e => -(e.m || 0)], rv: ['największy wolumen', e => -(e.rv || 0)]};
+async function pdPoll(){
+  if(!DB || LIVE || pdBusy || (PD && Date.now() - pdAt < 55000)) return;
+  pdBusy = true;
+  try{
+    const ts = await (await fetch(`${DB}/swing/pump/ts.json`, {cache: 'no-store'})).json(); pdAt = Date.now();
+    if(!PD || (ts && ts !== PD.ts)){
+      const d = ts ? await (await fetch(`${DB}/swing/pump/rows.json`, {cache: 'no-store'})).json() : null;
+      PD = {ts: ts || 0, rows: Object.entries(d || {}).filter(x => x[1] && x[1].t && x[1].p > 0).map(([id, e]) => ({...e, id, k: PK[e.k] ? e.k : 'move', heads: arr(e.heads), tags: arr(e.tags).map(arr), why: arr(e.why)}))};
+    }
+    if(tab === 'pd') softRender();
+  }catch(e){}
+  finally{ pdBusy = false; }
+}
+function pdNow(e){          // cena teraz: co minutę z sesji, a poza nią z ostatniego przebiegu skanera
+  const q = LQ[e.t], live = !e.end && q && q.p != null && q.ts > (e.lts || e.ts), p = live ? q.p : e.lp ?? e.p;
+  return {p, r: p / e.p - 1, live: live && Date.now() / 1000 - q.ts < 1200, hi: Math.max(e.hi || e.p, p) / e.p - 1, lo: Math.min(e.lo || e.p, p) / e.p - 1};
+}
+const pdP = x => num(x, x < 1 ? 4 : 2) + ' $';
+const pdSes = {pre: 'przed sesją', after: 'po sesji', night: 'w nocy'};
+function pdDetail(e){
+  const q = encodeURIComponent('$' + e.t + ' OR ' + e.t), L = (h, t) => `<a class="btn" target="_blank" rel="noopener" href="${h}">${t}</a>`, h = (k, l) => `<div><span>${l}:</span> ${e[k] == null ? '<span class="mut">jeszcze trwa</span>' : `<b class="${cls(e[k])}">${spct(e[k])}</b>`}</div>`;
+  return `<div class="box" id="pdDet"><h3>${esc(e.t)} <span class="mut" style="font-weight:400">${esc(e.name || '')}</span></h3>
+    <div style="margin:6px 0"><span class="flag ${PK[e.k][0]}">${PK[e.k][1]}</span> ${PK[e.k][2]}</div>${chartBox(e.t, null, [['złapana', e.p]])}
+    <div class="kv">${h('h1', 'Po 1 sesji')}${h('h5', 'Po 5 sesjach')}${h('h10', 'Po 10 sesjach')}<div><span>Wartość spółki:</span> ${e.mc ? money(e.mc) + ' $' : '–'}</div><div><span>Akcje w obrocie:</span> ${e.fl ? money(e.fl) : '–'}</div><div><span>Sprzedane na krótko:</span> ${e.sh != null ? pct(e.sh, 0) : '–'}</div><div><span>Newsy w Yahoo, 3 dni:</span> ${e.nw ?? '–'}</div></div>
+    ${e.why.length ? `<div style="margin:8px 0"><b>Na co uważać:</b> <span class="mut">${e.why.map(esc).join(' · ')}</span></div>` : ''}
+    ${e.heads.length ? `<ul class="sig">${e.heads.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    <div class="note"><b>Bez planu wejścia:</b> przy takich skokach cena potrafi przelecieć przez stop loss, więc strata może być dużo większa niż zaplanowana.</div>
+    <div class="dbtns">${L('https://www.reddit.com/search/?q=' + q + '&sort=new&t=week', 'Wpisy na Reddicie')} ${L('https://stocktwits.com/symbol/' + e.t, 'StockTwits')} ${L('https://finance.yahoo.com/quote/' + e.t + '/news', 'Newsy')} <button type="button" data-star="${esc(e.t)}">${isW(e.t) ? '★ Obserwujesz' : '☆ Obserwuj'}</button></div></div>`;
+}
+function renderPD(){
+  const area = $('#pdArea'), intro = `<div class="intro" style="padding-left:0"><b>Pump &amp; dump</b> = ryzykowne, małe spółki, u których nagle coś się dzieje: skok ceny, wybuch wolumenu albo szum na Reddicie. Bez progu ceny i wartości spółki. To hazard, a nie sygnał kupna, dlatego nic stąd nie idzie na Telegram ani do symulatorów.</div>`;
+  if(!PD){ area.innerHTML = intro + '<div class="empty" style="padding:24px">Ładuję…</div>'; return; }
+  const now = etDay(Date.now() / 1000), d3 = etDay(Date.now() / 1000 - 3 * 86400), inW = e => !PF.w || (PF.w === 'd' ? e.d === now : e.d >= d3);
+  const all = PD.rows.filter(inW), cnt = k => all.filter(e => e.k === k).length, key = PDSO[PF.so][1], rows = all.filter(e => !PF.k || e.k === PF.k).sort((a, b) => key(a) - key(b) || b.ts - a.ts), sel = PD.rows.find(e => e.id === pdSel);
+  const opt = (o, v) => o.map(([k, l]) => `<option value="${k}"${v === k ? ' selected' : ''}>${l}</option>`).join('');
+  const card = e => { const x = pdNow(e), f = Math.abs(x.r) < 5e-4 ? 0 : x.r, c = f > 0 ? 'pos' : f < 0 ? 'neg' : 'mut', inf = [e.rv ? `wolumen <b>${num(e.rv, e.rv < 10 ? 1 : 0)}×</b> normy` : '', e.mc ? `warta <b>${money(e.mc)} $</b>` : '', e.fl ? `w obrocie <b>${money(e.fl)}</b> akcji` : '', e.m ? `Reddit: <b>${e.m}</b> wpisów (wczoraj ${e.mp || 0})` : ''].filter(Boolean).join(' · ');
+    return `<div class="simc ${f > 0 ? 'up' : f < 0 ? 'dn' : ''}" data-pd="${esc(e.id)}"><div class="h"><div><span class="tk">${esc(e.t)}</span>${isW(e.t) ? ' ★' : ''}<div class="nm3">${esc(e.name || '')}</div></div><div><div class="pc ${c}">${f > 0 ? '▲ ' : f < 0 ? '▼ ' : ''}${spct(f)}</div><div class="simsub">od złapania</div></div></div>
+      <div class="simlab" style="margin-top:8px"><div>złapana po<b>${pdP(e.p)}</b></div><div>${e.end ? 'po 10 sesjach' : 'teraz'}${x.live ? ' <span class="livedot">●</span>' : ''}<b class="${c}">${pdP(x.p)}</b></div><div>szczyt / dołek<b>${spct(x.hi, 0)} / ${spct(x.lo, 0)}</b></div></div>
+      <div style="margin-top:9px"><span class="flag ${PK[e.k][0]}">${PK[e.k][1]}</span>${e.risk === 2 ? '<span class="flag red">wysokie ryzyko</span>' : ''}${tagHtml(e)}</div>
+      <div class="simft">Złapana ${sgWhen(e)}${pdSes[e.ses] ? ' ' + pdSes[e.ses] : ''}${e.chg != null ? `, wtedy ${spct(e.chg)} w dniu` : ''}${inf ? '<br>' + inf : ''}</div></div>`; };
+  const done = k => { const v = PD.rows.filter(e => e.k0 === k && e.h5 != null).map(e => e.h5).sort((a, b) => a - b); return v.length < 10 ? `<span class="mut">za mało (${v.length} z 10)</span>` : `<b class="${cls(v[v.length >> 1])}">${spct(v[v.length >> 1])}</b>, na plusie ${pct(v.filter(x => x > 0).length / v.length, 0)}`; };
+  area.innerHTML = `${intro}<div class="cards" style="padding:4px 0 8px">${Object.keys(PK).map(k => `<div class="card clk${PF.k === k ? ' on' : ''}" data-pk="${k}" role="button" tabindex="0" aria-pressed="${PF.k === k}"><div class="k">${PK[k][1]}</div><div class="v">${cnt(k)}</div></div>`).join('')}</div>
+    <div class="form"><label>Sytuacja<select id="pdKind">${opt([['', `wszystkie (${all.length})`], ...Object.keys(PK).map(k => [k, `${PK[k][1]} (${cnt(k)})`])], PF.k)}</select></label><label>Kiedy<select id="pdWhen">${opt([['', 'wszystkie dni'], ['d', 'dzisiaj'], ['3', 'ostatnie 3 dni']], PF.w)}</select></label><label>Sortuj<select id="pdSo">${opt(Object.entries(PDSO).map(([k, v]) => [k, v[0]]), PF.so)}</select></label></div>
+    <div id="pdDetWrap">${sel ? pdDetail(sel) : ''}</div>
+    ${rows.length ? `<div class="simlist">${rows.slice(0, pdMax).map(card).join('')}</div>${rows.length > pdMax ? `<div style="margin:0 0 12px"><button type="button" id="pdMore">Pokaż więcej (${rows.length - pdMax})</button></div>` : ''}` : `<div class="empty" style="padding:16px">${PD.rows.length ? 'Brak spółek w tym widoku.' : 'Jeszcze pusto. Spółki pojawią się po najbliższym przebiegu skanera.'}</div>`}
+    <div class="box"><h3>Co zwykle dzieje się potem?</h3><div class="tablewrap"><table class="narrow" data-s="pdst" style="min-width:560px;width:100%"><thead><tr><th class="l ns">Sytuacja</th><th class="ns">Typowo po 5 sesjach</th><th class="ns">Na plusie</th><th class="ns">Jeszcze +30% w górę</th><th class="ns">Spadek o 30%</th><th class="l ns">Nasze, po 5 sesjach</th></tr></thead><tbody>
+      ${PDSTAT.map(([k, n, m, w, u, d]) => `<tr><td class="l">${PK[k][1]}</td><td data-v="${m}" class="${m ? cls(m) : 'mut'}">${m ? spct(m, 0) : 'bez zmian'}</td><td data-v="${w}">${pct(w, 0)}</td><td data-v="${u}">${pct(u, 0)}</td><td data-v="${d}">${pct(d, 0)}</td><td class="l">${done(k)}</td></tr>`).join('')}</tbody></table></div>
+      <div class="note">Sprawdzone na ${PDSTAT.reduce((s, x) => s + x[1], 0).toLocaleString('pl-PL')} takich dniach z ostatniego roku na giełdach w USA. „Jeszcze +30%” i „spadek o 30%” to szczyt i dołek w ciągu 10 sesji, a jedna spółka mogła zaliczyć oba. Kto kupił po skoku i trzymał, zwykle tracił. Liczone od ceny zamknięcia, bez kosztów i bez spółek, które zniknęły już z giełdy, więc w prawdziwym życiu byłoby jeszcze trochę gorzej.</div></div>
+    <div class="note" style="margin-bottom:12px">Skaner przegląda cały rynek w sesji co ok. 10 minut${PD.ts ? ` (ostatnio ${ago(PD.ts)})` : ''}, a poza sesją przy każdym przebiegu. Cena „złapana po” to prawdziwa cena z tamtej chwili. Liczą się spółki tańsze niż 5 $ albo warte mniej niż 2 mld $, z obrotem co najmniej 0,5 mln $ w sesji (poza sesją 0,1 mln $), bo bez handlu nie dałoby się ich kupić ani sprzedać. Każdą śledzę przez 10 sesji.</div>`;
+  const kind = k => { PF.k = k; pdSel = null; pdMax = 40; renderPD(); };
+  area.querySelectorAll('[data-pk]').forEach(c => { c.onclick = () => kind(PF.k === c.dataset.pk ? '' : c.dataset.pk); c.onkeydown = e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); c.click(); } }; });
+  $('#pdKind').onchange = e => { e.target.blur(); kind(e.target.value); };
+  $('#pdWhen').onchange = e => { PF.w = e.target.value; e.target.blur(); pdMax = 40; renderPD(); };
+  $('#pdSo').onchange = e => { PF.so = e.target.value; e.target.blur(); renderPD(); };
+  const mb = $('#pdMore'); if(mb) mb.onclick = () => { pdMax += 40; renderPD(); };
+  area.querySelectorAll('[data-pd]').forEach(x => x.addEventListener('click', () => { pdSel = pdSel === x.dataset.pd ? null : x.dataset.pd; renderPD(); if(pdSel) $('#pdDetWrap').scrollIntoView({behavior: 'smooth', block: 'start'}); }));
 }
 
 // ===================== plan: wejście, stop według Żółwi, wyjście =====================
@@ -2325,10 +2397,10 @@ if(REMOTE){
   remotePoll(true); setInterval(() => remotePoll(false), 15000);
   document.addEventListener('visibilitychange', () => { if(!document.hidden){ remotePoll(false); pmPoll(false); syncNow(); } });
 }
-if(DB && !LIVE){ pmPoll(true); setInterval(() => pmPoll(false), 30000); bzPoll(); setInterval(bzPoll, 60000); sgPoll(); setInterval(sgPoll, 60000); const s2T = () => { if(tab === 'sim2') s2Poll(); if(tab === 'tt2') t2Poll(); }; s2T(); setInterval(s2T, 60000); syncNow(); setInterval(syncNow, 60000); }
+if(DB && !LIVE){ pmPoll(true); setInterval(() => pmPoll(false), 30000); bzPoll(); setInterval(bzPoll, 60000); sgPoll(); setInterval(sgPoll, 60000); const s2T = () => { if(tab === 'sim2') s2Poll(); if(tab === 'tt2') t2Poll(); if(tab === 'pd') pdPoll(); }; s2T(); setInterval(s2T, 60000); syncNow(); setInterval(syncNow, 60000); }
 if('serviceWorker' in navigator && location.protocol.startsWith('http') && !LIVE){ navigator.serviceWorker.register('sw.js').catch(() => {}); }
 
-{ const h = location.hash.slice(1); if(['mf', 'bz', 'sg', 'sim', 'sim2', 'pm', 'bt', 'j', 'tt', 'tt2', 'rules'].includes(h)) tab = h; }
+{ const h = location.hash.slice(1); if(['mf', 'bz', 'pd', 'sg', 'sim', 'sim2', 'pm', 'bt', 'j', 'tt', 'tt2', 'rules'].includes(h)) tab = h; }
 init();
 setTab(tab);
 if(SYNC) setSync('', '');

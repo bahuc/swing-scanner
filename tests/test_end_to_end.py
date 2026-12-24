@@ -68,6 +68,17 @@ def scanned(sc, db, clock, monkeypatch, tmp_path):
             news=[{"title": f"{t} signs major contract", "providerPublishTime": clock.t - 3600}], calendar={"Earnings Date": [datetime.date(2026, 12, 28)]} if t[:2] == "AA" else {})))
     monkeypatch.setattr(sc, "load_universe", lambda: (sc.EXCH.update({t: "NYSE" for t in NAMES}), {t: f"Spółka {t}" for t in NAMES})[1])
     monkeypatch.setattr(sc, "fetch_sectors", lambda *a, **k: False)
+    fy = FakeYahoo(clock)
+
+    def quotes(ts):                                   # notowania całego rynku: ABB rośnie o 40% na dużym wolumenie
+        out = []
+        for t in ts:
+            c = float(fy.full(t)["Close"].iloc[-1]) if t in NAMES else 0
+            if c:
+                out.append({"symbol": t, "longName": f"{t} <b>Inc</b>", "regularMarketPrice": 1.4 if t == "ABB" else c, "regularMarketChangePercent": 40 if t == "ABB" else 0.5,
+                            "regularMarketVolume": 9e6 if t == "ABB" else 1e6, "averageDailyVolume3Month": 1e6, "marketCap": 4e7 if t == "ABB" else 3e9, "regularMarketTime": clock.t - 30})
+        return out
+    monkeypatch.setattr(sc, "yahoo_quotes", quotes)
     monkeypatch.setattr(sc, "google_trends", lambda ts: {t: 1.9 for t in ts[:3]})
     monkeypatch.setattr(sc, "fetch_apewisdom", lambda *a, **k: {
         t: {"mentions": m, "mentions_24h": 10, "upvotes": 5 * m, "rank": 1, "name": "<b>x</b>"} for t, m in (("AAA", 50), ("AAB", 25), ("ACC", 9))})
@@ -105,6 +116,8 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert {"dip", "ok"} <= {g["key"] for g in bt["track"]["groups"] if g["n"]}
     assert [r["ticker"] for r in scanned.get("swing/buzz/rows")] == ["AAA", "AAB", "ACC"] and scanned.get("swing/buzz/stats")
     sg, ch = scanned.get("swing/signals"), scanned.get("swing/chart")
+    pd_ = scanned.get("swing/pump/rows")
+    assert {e["t"] for e in pd_.values()} >= {"ABB"} and all(e["p"] > 0 and e["ts"] for e in pd_.values()) and "ABB" in ch
     assert {e["k"] for e in sg.values()} >= {"ok", "buzz"} and any(e.get("day") for e in sg.values())
     s2 = scanned.get("swing/sim2")
     assert {p["id"] for p in s2["a"]["pos"]} <= set(sg) and s2["a"]["pos"] and all(1 <= len(p["u"]) <= 4 for p in s2["a"]["pos"])
@@ -146,6 +159,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
                          "near": ["EEE|▲ LONG|110.00|109.00|0.50 N|55 dni|106.00|tak"], "all": 2, "xss": True, "s2": "-20.0%", "fut": "Złoto", "rules": True, "leg": 3}
     assert out["leg"] == {"sg": True, "sim": True, "scan": True, "keep": True}
     assert out["cols"] == {"n": True, "hid": "none", "td": "none", "w": 40, "after": ["none", 40], "save": '{"off":["secday"],"w":{"pillars":40},"ord":[]}'}
+    assert out["pump"] == {"has": True, "xss": True, "det": True, "chart": True, "kind": True, "off": True, "live": "+100.0%", "tab": True, "stat": 3}
     assert out["tap"] == ["rs", "rs"]                       # dotknięcie nazwy sortuje, dotknięcie krawędzi nie
     mv = out["colMove"]
     assert mv.pop("near")[1] == "score" and mv == {"tag": "Cena", "again": True, "sort": True, "w": 40, "hid": "none", "cells": True, "price": True, "ord": True, "panel": True, "tags": 0}

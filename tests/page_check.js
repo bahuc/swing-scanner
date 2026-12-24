@@ -136,6 +136,12 @@ srv.listen(0, '127.0.0.1', async () => {
       openDetail(mf.ticker); r.card = $('#detail .why').textContent.includes('Mój filtr') && !!document.querySelector('.mcard .why'); closeDetail();
       setMinScore(was); render(); setTab('mf'); return r;
     });
+    // Pump & dump: spółki, szczegóły, filtr i cena na żywo
+    await page.evaluate(async () => { await pdPoll(); setTab('pd'); }); await page.screenshot({path: path.join(shots, 'pd.png')});
+    out.pump = await page.evaluate(() => { const A = $('#pdArea'), c = () => [...A.querySelectorAll('[data-pd]')], e = PD.rows.find(x => x.t === 'ABB'), r = {has: c().length === Math.min(40, PD.rows.length) && !!e, xss: !A.querySelector('.nm3 b') && A.textContent.includes('<b>Inc</b>'), tab: !$('#tabPD').hidden, stat: A.querySelectorAll('[data-s=pdst] tbody tr').length};
+      A.querySelector(`[data-pd="${e.id}"]`).click(); r.det = $('#pdDet').textContent.includes('Bez planu wejścia'); r.chart = !!$('#pdDet [data-chart=ABB]');
+      A.querySelector('[data-pk=jump]').click(); r.kind = c().length > 0 && c().length === PD.rows.filter(x => x.k === 'jump').length && $('#pdKind').value === 'jump'; A.querySelector('[data-pk=jump]').click(); r.off = c().length === Math.min(40, PD.rows.length);
+      const was = LQ, end = e.end; e.end = 0; LQ = {ABB: {p: e.p * 2, ts: Date.now() / 1000 + 9e6}}; renderPD(); r.live = A.querySelector(`[data-pd="${e.id}"] .pc`).textContent.replace('▲ ', ''); LQ = was; e.end = end; renderPD(); return r; });
     // Głośno: lista z Reddita, szczegóły, cena na żywo i filtr wielkości
     await page.evaluate(async () => { await bzPoll(); setTab('bz'); });
     await page.screenshot({path: path.join(shots, 'bz.png')});
