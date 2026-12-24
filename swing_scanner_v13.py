@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v18.2"
+VERSION = "v18.3"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -195,6 +195,20 @@ def my_filter_ok(t, m):
         and m["vol_ratio_1d"] >= f["min_rel_vol"] and (m.get("vol_last") or 0) > f["min_last_vol"]
 
 
+FUNDS = set()          # ETF-y i inne fundusze z list giełdowych: nigdy nie wchodzą do skanera
+FUND_NAME = re.compile(r"\betfs?\b|\betns?\b|\bfund\b|\b(?:allocation|municipal|muni|duration|high income|term|credit|bond)\b.*\btrust\b", re.I)
+
+
+def drop_funds(names, keep=()):
+    """Zostawia same spółki. Trendy z Reddita, StockTwits i Yahoo podsuwają też ETF-y (SPY, QQQ, SOXL). ★ i pozycje (keep) zostają."""
+    if not EXCH:
+        try:
+            load_universe()
+        except Exception as e:
+            print(f"  ! lista funduszy: {e}")
+    return {t: n for t, n in names.items() if t in keep or not (t in FUNDS or FUND_NAME.search(sv(n)))}
+
+
 def load_universe():
     urls = {
         "nasdaq": "https://www.nasdaqtrader.com/dynamic/SymDir/nasdaqlisted.txt",
@@ -215,7 +229,10 @@ def load_universe():
             name = sv(r.get("Security Name"))
             if not re.fullmatch(r"[A-Z]{1,5}", sym):
                 continue
-            if sv(r.get("ETF")) == "Y" or sv(r.get("Test Issue")) == "Y":
+            if sv(r.get("ETF")) == "Y" or FUND_NAME.search(name):
+                FUNDS.add(sym)
+                continue
+            if sv(r.get("Test Issue")) == "Y":
                 continue
             if BAD_NAME.search(name):
                 continue
@@ -1759,6 +1776,7 @@ def run_premarket(args, out_dir, today):
         SOURCE_STATUS["yahoo_screener"] = "ok"
     for t in watch:
         names.setdefault(t, "")
+    names = drop_funds(names, watch)
     tick = sorted(t for t in names if re.fullmatch(r"[A-Z]{1,5}", t))
     if args.tickers:
         tick = [t.strip().upper() for t in args.tickers.split(",") if t.strip()]
@@ -2164,7 +2182,9 @@ BUZZ = {"rows": [], "ts": 0.0}  # ostatnia lista (dla cen na żywo co minutę) i
 BUZZ_MAX, BUZZ_NEWS, BUZZ_DAYS, BUZZ_EVERY = 130, 60, 14, 10 * 60
 WORDS = set("A AA AI ALL AN AND ANY ARE AS AT BE BIG BY CAN CAR CASH CEO DD DO EU EV FOR FUN GO GOOD HAS HE HOLD HOPE IT KEY LIFE "
             "LOVE LOW MAN ME MOM MOVE NEXT NICE NOW OI ON ONE OPEN OR OUT PAY PLAY PR REAL RUN SAFE SEE SHE SO TELL THE TRUE TWO UP USA "
-            "VERY WAY WELL YOU PUMP CC CD".split())          # tickery, które są zwykłymi słowami: licznik wpisów bywa zawyżony
+            "VERY WAY WELL YOU PUMP CC CD "
+            "WTI OIL GAS GOLD DTE ATM ITM OTM IV RSI EPS IPO FDA SEC CPI GDP IRS CIA API ASIC TP SL PT PM AH EOD".split())
+#                                                          tickery, które są zwykłymi słowami albo skrótami (WTI = ropa): licznik wpisów bywa zawyżony
 
 
 def buzz_growth(m, prev):
@@ -3181,6 +3201,7 @@ def run_live(args, out_dir, today):
                 for kind in ("day_gainers", "most_actives", "small_cap_gainers"):
                     for t, nm in fetch_yahoo_screener(kind, count=50).items():
                         names.setdefault(t, nm)
+            names = drop_funds(names, watch)
             tick = sorted(t for t in names if re.fullmatch(r"[A-Z]{1,5}", t))
             scan_mode = "quick"
             log(f"[1/5] Tryb szybki: {len(tick)} tickerów (poprzedni wynik + aktualne trendy + ★)")

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v18.2</title>
+<title>Swing Scanner v18.3</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -195,7 +195,7 @@
 <body>
 <header>
   <div>
-    <h1>Swing Scanner<small>v18.2</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v18.3</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -1288,7 +1288,7 @@ function bzDetail(r){
   return `<div class="box" id="bzDet"><h3>${esc(r.ticker)} <span class="mut" style="font-weight:400">${esc(r.name)}</span></h3>
     ${k ? `<div style="margin:6px 0"><span class="flag ${k[0]}">${k[1]}</span> ${k[2]}</div>` : ''}
     ${chartBox(r.ticker)}
-    ${r.word ? '<div class="note">Ticker jest też zwykłym słowem, więc liczba wpisów może być zawyżona.</div>' : ''}
+    ${r.word ? '<div class="note">Ticker jest też zwykłym słowem albo skrótem (np. WTI to ropa), więc liczba wpisów może być zawyżona.</div>' : ''}
     <div class="kv"><div><span>Wpisy na Reddicie, 24 h:</span> <b>${r.m}</b> (dobę wcześniej ${r.prev})</div><div><span>Plusy pod wpisami:</span> <b>${r.up ?? '–'}</b>${r.up != null ? ` (${num(r.up / r.m, 1)} na wpis: ${r.up / r.m >= 5 ? '<b class="pos">duże zainteresowanie</b>' : r.up / r.m < 1 ? '<b class="neg">prawie nikt nie popiera</b>' : 'zwyczajnie'})` : ''}</div><div><span>r/pennystocks · r/Shortsqueeze:</span> ${r.penny ?? 0} · ${r.sq ?? 0}</div>
       <div><span>Newsy w Yahoo, 3 dni:</span> ${r.news ?? '–'}${r.news_prev != null ? ` (poprzedniego dnia ${r.news_prev})` : ''}</div><div><span>Kapitalizacja:</span> ${r.mcap != null ? money(r.mcap) + ' $' : '–'}</div>
       <div><span>Sprzedane na krótko:</span> ${r.short != null ? pct(r.short, 0) + ' akcji w obrocie' : '–'}</div><div><span>Akcje w obrocie:</span> ${r.float != null ? money(r.float) : '–'}</div>

@@ -380,6 +380,19 @@ def test_przyblizone_ceny_zamienione_na_ceny_z_wiadomosci(sc, db):
     assert sc.signals()["2026-12-23_CDNA_ok"]["p"] == 40.44
 
 
+def test_bez_etfow_i_funduszy(sc, monkeypatch):
+    txt = {"nasdaqlisted": "Symbol|Security Name|Test Issue|ETF\nQQQ|Invesco QQQ Trust, Series 1|N|Y\nAAPL|Apple Inc. - Common Stock|N|N\nCMPS|COMPASS Pathways Plc - American Depositary Shares|N|N\n",
+           "otherlisted": "ACT Symbol|Security Name|Exchange|Test Issue|ETF\nSOXL|Direxion Semiconductor Bull 3X|P|N|Y\nBTZ|BlackRock Credit Allocation Income Trust|N|N|N\n"
+                          "UHT|Universal Health Realty Income Trust Common Stock|N|N|N\nWTI|W&T Offshore, Inc. Common Stock|N|N|N\n"}
+    monkeypatch.setattr(sc.requests, "get", lambda url, **k: type("R", (), {"text": next(v for n, v in txt.items() if n in url)})())
+    sc.EXCH.clear(), sc.FUNDS.clear()
+    names = {"QQQ": "", "SOXL": "", "BTZ": "", "VOO": "Vanguard S&amp;P 500 ETF", "AAPL": "", "CMPS": "", "UHT": "", "WTI": "", "SHOP": ""}
+    assert set(sc.drop_funds(names)) == {"AAPL", "CMPS", "UHT", "WTI", "SHOP"}          # ADR (CMPS) to spółka, zostaje
+    assert "QQQ" in sc.drop_funds(names, {"QQQ"})                                       # ★ zostaje
+    assert set(sc.load_universe()) == {"AAPL", "UHT", "WTI"} and "WTI" in sc.WORDS      # WTI: na Reddicie to ropa, bez powiadomień
+    sc.EXCH.clear(), sc.FUNDS.clear()
+
+
 def test_wykresy_swiece(sc, db):
     df = path_df([10 + i * 0.1 for i in range(300)], start="2025-10-01", spread=0.05)
     b = sc.chart_daily(df)
