@@ -354,6 +354,37 @@ def load_finviz(csv_path, url, today):
 # --------------------------------------------------------------------------- #
 # Dane cenowe + metryki techniczne
 # --------------------------------------------------------------------------- #
+def s1_breaks(H, L, O, NN, end):
+    """Kolejne wybicia 20 dni na historii, w górę (side 1) i w dół (−1), z wynikiem, jaki dałyby po zasadach systemu 1.
+    Przegrane = ruch 2N przeciw pozycji, zanim wyjście na 10 dniach dało zysk. res None = pozycja nadal byłaby otwarta."""
+    out, i, n = [], 21, len(H)
+    while i < end:
+        hh, ll = H[i - 20:i].max(), L[i - 20:i].min()
+        side = 1 if H[i] > hh else -1 if L[i] < ll else 0
+        if not side:
+            i += 1
+            continue
+        entry = max(hh, O[i]) if side > 0 else min(ll, O[i])
+        stop = entry - side * 2 * NN[i - 1]
+        hit = (lambda k: L[k] <= stop) if side > 0 else (lambda k: H[k] >= stop)
+        res, j = ("loss" if hit(i) else None), i
+        while res is None and j + 1 < n:
+            j += 1
+            if hit(j):
+                res = "loss"
+                break
+            ex = L[j - 10:j].min() if side > 0 else H[j - 10:j].max()
+            if (L[j] < ex) if side > 0 else (H[j] > ex):
+                res = "win" if side * (ex - entry) > 0 else "loss"
+                break
+        out.append({"i": i, "side": side, "entry": float(entry), "res": res})
+        if res is None:
+            break
+        flip = j > i and ((L[j] < L[j - 20:j].min()) if side > 0 else (H[j] > H[j - 20:j].max()))
+        i = j if flip else j + 1                     # tego samego dnia mogło paść wybicie w drugą stronę
+    return out
+
+
 def turtle_info(df):
     """System w stylu Żółwi (własna implementacja ogólnie znanych zasad):
     N = 20-dniowa średnia (Wildera) zakresu prawdziwego; S1 = wybicie 20 dni / wyjście 10 dni;
@@ -373,34 +404,12 @@ def turtle_info(df):
         return None
     H, L, C, O, NN = h.values, lo.values, c.values, o.values, nser.values
     n = len(H)
-    # symulacja S1 na historii: wynik ostatniego zakończonego wybicia, w górę albo w dół (kierunek nie ma znaczenia).
-    # Przegrane = ruch 2N przeciw pozycji, zanim wyjście na 10 dniach dało zysk.
-    last_res, i, since = None, 21, None
-    while i < n - 1:
-        hh, ll = H[i - 20:i].max(), L[i - 20:i].min()
-        side = 1 if H[i] > hh else -1 if L[i] < ll else 0
-        if not side:
-            i += 1
-            continue
-        entry = max(hh, O[i]) if side > 0 else min(ll, O[i])
-        stop = entry - side * 2 * NN[i - 1]
-        hit = (lambda k: L[k] <= stop) if side > 0 else (lambda k: H[k] >= stop)
-        res, j = ("loss" if hit(i) else None), i
-        while res is None and j + 1 < n:
-            j += 1
-            if hit(j):
-                res = "loss"
-                break
-            ex = L[j - 10:j].min() if side > 0 else H[j - 10:j].max()
-            if (L[j] < ex) if side > 0 else (H[j] > ex):
-                res = "win" if side * (ex - entry) > 0 else "loss"
-                break
-        if res is None:                # pozycja z tego wybicia nadal byłaby otwarta
-            since = n - 1 - i if side > 0 else None
-            break
-        last_res = res
-        flip = j > i and ((L[j] < L[j - 20:j].min()) if side > 0 else (H[j] > H[j - 20:j].max()))
-        i = j if flip else j + 1       # tego samego dnia mogło paść wybicie w drugą stronę
+    last_res, since = None, None                     # wynik ostatniego zakończonego wybicia i od ilu sesji trwa obecne
+    for b in s1_breaks(H, L, O, NN, n - 1):
+        if b["res"] is None:                         # pozycja z tego wybicia nadal byłaby otwarta
+            since = n - 1 - b["i"] if b["side"] > 0 else None
+        else:
+            last_res = b["res"]
     prior20, prior55 = float(H[-21:-1].max()), float(H[-56:-1].max())
     hi20, hi55 = float(H[-20:].max()), float(H[-55:].max())
     last = float(C[-1])
@@ -2843,6 +2852,236 @@ def sim2_update(prices):
     print(f"Symulator 2: {len(pos)} spółek, porcji {sum(len(p['u']) for p in pos)}; konto Żółwi: {len(bpos)} spółek, {hb['eq'][-1][1] if hb['eq'] else S2_CAP} $")
 
 
+# --------------------------------------------------------------------------- #
+# Żółw 2: komplet zasad Żółwi. Oba systemy, zakupy i shorty, limity, stopy osobno dla porcji, mniejsze porcje po stratach
+# --------------------------------------------------------------------------- #
+T2_START = "2026-01-01"                                                        # konto liczone od tej daty, zawsze tak samo (wynik nie zależy od dnia skanu)
+T2_LIM = {"t": 4, "s": 6, "g": 10, "d": 12}                                    # porcje w jedną stronę: rynek, mocno powiązane, luźno powiązane, razem
+# Rynki z oryginalnej listy Żółwi, które Yahoo podaje jako kontrakty: ticker → (nazwa, grupa mocno powiązana, grupa luźno powiązana)
+T2_FUT = {"GC=F": ("Złoto", "złoto i srebro", "metale"), "SI=F": ("Srebro", "złoto i srebro", "metale"), "HG=F": ("Miedź", "miedź", "metale"),
+          "CL=F": ("Ropa", "paliwa", "paliwa"), "HO=F": ("Olej opałowy", "paliwa", "paliwa"), "RB=F": ("Benzyna", "paliwa", "paliwa"),
+          "KC=F": ("Kawa", "kawa", "kawa"), "CC=F": ("Kakao", "kakao", "kakao"), "SB=F": ("Cukier", "cukier", "cukier"), "CT=F": ("Bawełna", "bawełna", "bawełna"),
+          "ZB=F": ("Obligacje USA 30 lat", "obligacje", "obligacje"), "ZN=F": ("Obligacje USA 10 lat", "obligacje", "obligacje"),
+          "6E=F": ("Euro", "euro i frank", "waluty"), "6S=F": ("Frank szwajcarski", "euro i frank", "waluty"), "6B=F": ("Funt", "funt", "waluty"),
+          "6J=F": ("Jen", "jen", "waluty"), "6C=F": ("Dolar kanadyjski", "dolar kanadyjski", "waluty"), "ES=F": ("Indeks S&P 500", "S&P 500", "S&P 500")}
+# Stała lista dużych spółek: nie dobieramy ich po tym, co już urosło
+T2_STK = {"Technology": "AAPL MSFT NVDA AVGO ORCL CRM ADBE AMD CSCO ACN IBM INTC QCOM TXN INTU", "Communication Services": "GOOGL META NFLX DIS CMCSA T VZ TMUS",
+          "Consumer Cyclical": "AMZN TSLA HD MCD NKE LOW SBUX BKNG TGT GM", "Industrials": "GE CAT HON UNP UPS BA RTX LMT DE MMM", "Basic Materials": "LIN FCX NEM NUE",
+          "Energy": "XOM CVX COP SLB EOG", "Financial Services": "JPM BAC WFC GS MS C AXP V MA BLK SCHW", "Real Estate": "AMT SPG PLD",
+          "Healthcare": "LLY UNH JNJ ABBV MRK PFE TMO ABT AMGN MDT BMY GILD CVS", "Utilities": "NEE SO DUK", "Consumer Defensive": "WMT COST PG KO PEP PM MO MDLZ CL"}
+
+
+def t2_num(x):
+    """Zaokrąglenie do 6 cyfr znaczących: jen kosztuje 0,0068 $, a indeks 6000 $."""
+    return None if x is None else float(f"{float(x):.6g}")
+
+
+def turtle_n(H, L, C):
+    """N Żółwi: pierwsze to średnia z 20 dni zakresu prawdziwego, dalej (19 × N + TR) / 20."""
+    pc = np.r_[np.nan, C[:-1]]
+    tr = np.fmax(np.fmax(H - L, np.abs(H - pc)), np.abs(L - pc))
+    out = np.full(len(tr), np.nan)
+    if len(tr) >= 20:
+        out[19] = tr[:20].mean()
+        for i in range(20, len(tr)):
+            out[i] = (19 * out[i - 1] + tr[i]) / 20
+    return out
+
+
+def t2_walk(pos, path, floor, day, room):
+    """Prowadzi pozycję po drodze ceny jednej sesji. s = 1 zakup, −1 short; short to lustrzane odbicie, więc liczymy na cenach razy s.
+    Porcje co 0,5N od ostatniej. Każda porcja ma własny stop 2N, a nowa podnosi stopy wcześniejszych o 0,5N.
+    Wyjście systemu (dołek/szczyt z 10 albo 20 sesji) zamyka wszystko. Luka: transakcja po cenie otwarcia."""
+    s, n, prev = pos["s"], pos["n"], None
+    for v in path:
+        w = v * s
+        if floor is not None and w < floor * s:
+            for u in pos["u"]:
+                if u[3] is None:
+                    lv = max(floor * s, u[2] * s)                              # po drodze w dół najpierw pada wyższy z poziomów
+                    u[3], u[4] = (v if prev is None else lv * s), day
+            pos["why"] = "exit"
+        else:
+            for u in pos["u"]:
+                if u[3] is None and w <= u[2] * s:
+                    u[3], u[4] = (v if prev is None else u[2]), day
+        live = [u for u in pos["u"] if u[3] is None]
+        if not live:
+            pos.update(st="closed", xd=day, why=pos.get("why") or "stop")
+            return pos
+        while len(pos["u"]) < T2_LIM["t"] and len(live) == len(pos["u"]):      # po stopie na części porcji już nie dokładamy
+            nx = pos["u"][-1][1] * s + 0.5 * n
+            if w < nx or not room(pos):
+                break
+            px = w if prev is None else nx
+            for u in pos["u"]:
+                u[2] = (u[2] * s + 0.5 * n) * s
+            pos["u"].append([day, px * s, (px - 2 * n) * s, None, None])
+            live = pos["u"]
+        prev = v
+    return pos
+
+
+def t2_pl(pos, px):
+    return pos["q"] * sum(pos["s"] * ((px if u[3] is None else u[3]) - u[1]) for u in pos["u"])
+
+
+def t2_book(prices, info, system, cap=S2_CAP, start=T2_START):
+    """Jedno konto prowadzone jak u Żółwi. info: ticker → (nazwa, grupa mocna, grupa luźna). system 1: wejście 20 dni, wyjście 10 dni,
+    a po zyskownym wybiciu następne jest pomijane (wtedy liczy się dopiero wybicie z 55 dni). system 2: wejście 55 dni, wyjście 20 dni."""
+    ent, out = (20, 10) if system == 1 else (55, 20)
+    data, days = {}, set()
+    for t in info:
+        df = prices.get(t)
+        df = df.dropna(subset=["Open", "High", "Low", "Close"]) if df is not None else None
+        if df is None or len(df) < 80:
+            continue
+        O, H, L, C = (df[k].astype(float).to_numpy() for k in ("Open", "High", "Low", "Close"))
+        N, d = turtle_n(H, L, C), [x.date().isoformat() for x in df.index]
+        first, last, opn = {}, None, None                                      # dzień wybicia 20 dni → (kierunek, wynik poprzedniego wybicia)
+        for b in s1_breaks(H, L, O, N, len(H)):
+            first[b["i"]] = (b["side"], last)
+            last, opn = b["res"] or last, b if b["res"] is None else None
+        data[t] = {"O": O, "H": H, "L": L, "C": C, "N": N, "d": d, "ix": {x: i for i, x in enumerate(d)}, "first": first, "last": last, "opn": opn}
+        days |= {x for x in d if x >= start}
+    held, done, skip, hist = {}, [], [], []
+    acc = base = float(cap)
+    need, year, real, peak, dd = cap * 0.1, None, 0.0, float(cap), 0.0
+    n_open = lambda p: sum(u[3] is None for u in p["u"])
+
+    def full(side, t):
+        """Który limit blokuje kolejną porcję w tę stronę (None = można)."""
+        same = [p for p in held.values() if p["s"] == side]
+        g1, g2 = info[t][1], info[t][2]
+        if sum(map(n_open, same)) >= T2_LIM["d"]:
+            return "12 porcji w jedną stronę"
+        if sum(n_open(p) for p in same if info[p["t"]][1] == g1) >= T2_LIM["s"]:
+            return "6 porcji na mocno powiązanych rynkach"
+        if sum(n_open(p) for p in same if info[p["t"]][2] == g2) >= T2_LIM["g"]:
+            return "10 porcji na luźno powiązanych rynkach"
+        return None
+    room = lambda p: full(p["s"], p["t"]) is None
+
+    def floor(x, i, side):
+        return float(x["L"][i - out:i].min() if side > 0 else x["H"][i - out:i].max())
+
+    def close(p):
+        nonlocal real
+        p["pl"] = t2_pl(p, 0)
+        real += p["pl"]
+        done.append(p)
+        held.pop(p["t"], None)
+    mark = {}
+    for day in sorted(days):
+        shut = {}                                                              # zamknięte dziś: tego samego dnia można wejść tylko w drugą stronę
+        for p in list(held.values()):                                          # najpierw to, co już trzymamy
+            x = data[p["t"]]
+            i = x["ix"].get(day)
+            if i is not None and t2_walk(p, s2_bar(x["O"][i], x["H"][i], x["L"][i], x["C"][i]), floor(x, i, p["s"]), day, room)["st"] == "closed":
+                close(p)
+                shut[p["t"]] = p["s"]
+        cand = []
+        for t, x in data.items():
+            i = x["ix"].get(day)
+            if t in held or i is None or i < 65 or not x["N"][i - 1] > 0:
+                continue
+            for side in (1, -1):
+                if shut.get(t) == side:
+                    continue
+                E = x["H"] if side > 0 else x["L"]
+                l20, l55 = (float(E[i - k:i].max() if side > 0 else E[i - k:i].min()) for k in (20, 55))
+                hit55, hit20 = side * E[i] > side * l55, side * E[i] > side * l20
+                th = x["first"].get(i)
+                fresh = system == 1 and hit20 and th and th[0] == side
+                if not hit55 and not fresh:
+                    continue
+                force = (x["C"][i - 1] - x["C"][i - 64]) / x["N"][i - 1]       # siła: zmiana z 3 miesięcy w N
+                win = fresh and th[1] == "win"
+                if win and not hit55:
+                    skip.append([day, t, side, "poprzednie wybicie dało zysk"])
+                    continue
+                k = 55 if system == 2 or win or not fresh else 20
+                cand.append((-side * force, t, side, k, l20 if k == 20 else l55, i))
+        new = set()
+        for _, t, side, k, level, i in sorted(cand):                           # kupujemy najsilniejsze, shortujemy najsłabsze
+            if t in new:
+                continue
+            why = full(side, t)
+            if why:
+                skip.append([day, t, side, "limit: " + why])
+                continue
+            x = data[t]
+            n, path = float(x["N"][i - 1]), s2_bar(x["O"][i], x["H"][i], x["L"][i], x["C"][i])
+            j = next(j for j, v in enumerate(path) if side * v > side * level)
+            px = path[0] if j == 0 else level
+            p = {"t": t, "s": side, "sys": k, "d": day, "n": n, "q": base * RISK_1N / 100 / n, "st": "open", "u": [[day, px, px - side * 2 * n, None, None]]}
+            held[t] = p
+            new.add(t)
+            # dalsza droga tej sesji; pierwszy punkt nie jest już luką
+            if t2_walk(p, ([px] if j else []) + path[j:], None, day, room)["st"] == "closed":
+                close(p)
+        for t in held:
+            if day in data[t]["ix"]:
+                mark[t] = float(data[t]["C"][data[t]["ix"][day]])
+        eq = cap + real + sum(t2_pl(p, mark[p["t"]]) for p in held.values())
+        peak = max(peak, eq)
+        dd = max(dd, 1 - eq / peak)
+        if year and day[:4] != year:                                           # nowy rok: nowa kwota wyjściowa
+            acc = base = eq
+            need = acc * 0.1
+        year = day[:4]
+        if eq >= acc:
+            base, need = acc, acc * 0.1
+        while acc - eq >= need - 1e-9 and base > acc * 0.05:                   # każde 10% straty: porcje mniejsze o 20%
+            base *= 0.8
+            need += base * 0.1
+        hist.append([day, r2(eq, 2)])
+    sides = {}
+    for side, key in ((1, "l"), (-1, "s")):
+        a, h = [p for p in done if p["s"] == side], [p for p in held.values() if p["s"] == side]
+        sides[key] = {"n": len(a), "w": int(sum(p["pl"] > 0 for p in a)), "pl": r2(sum(p["pl"] for p in a), 2), "o": len(h), "ou": sum(map(n_open, h)),
+                      "opl": r2(sum(t2_pl(p, float(data[p["t"]]["C"][-1])) for p in h), 2)}
+
+    def slim(p):
+        x = data[p["t"]]
+        o = {"t": p["t"], "s": p["s"], "sys": p["sys"], "d": p["d"], "n": t2_num(p["n"]), "q": t2_num(p["q"]),
+             "u": [[u[0], t2_num(u[1]), t2_num(u[2])] + ([t2_num(u[3]), u[4]] if u[3] is not None else []) for u in p["u"]]}
+        if p["st"] == "closed":
+            return dict(o, xd=p["xd"], why=p["why"], pl=r2(p["pl"], 2))
+        c = float(x["C"][-1])
+        can = len(p["u"]) < T2_LIM["t"] and n_open(p) == len(p["u"])
+        return dict(o, p=t2_num(c), pl=r2(t2_pl(p, c), 2), ex=t2_num(floor(x, len(x["C"]), p["s"])),
+                    nx=t2_num(p["u"][-1][1] + p["s"] * 0.5 * p["n"]) if can else None)
+    plan = []
+    for t, x in data.items():                                                  # zlecenia na następną sesję dla rynków bez pozycji
+        if t in held:
+            continue
+        H, L, c, n = x["H"], x["L"], float(x["C"][-1]), float(x["N"][-1])
+        ku = kd = ent
+        if system == 1:                                                        # po zyskownym wybiciu (albo gdy ruch z 20 dni już trwa) czeka się na 55 dni
+            o = x["opn"]
+            would = None if not o else "win" if o["side"] * (floor(x, len(H), o["side"]) - o["entry"]) > 0 else "loss"
+            last = would or x["last"]
+            ku = 55 if last == "win" or (o and o["side"] > 0) else 20
+            kd = 55 if last == "win" or (o and o["side"] < 0) else 20
+        up, dn = float(H[-ku:].max()), float(L[-kd:].min())
+        plan.append({"t": t, "ku": ku, "kd": kd, "up": t2_num(up), "dn": t2_num(dn), "p": t2_num(c), "n": t2_num(n), "q": t2_num(base * RISK_1N / 100 / n),
+                     "a": r2((up - c) / n, 2), "b": r2((c - dn) / n, 2), "f": r2((c - float(x["C"][-64])) / n, 1), "lu": full(1, t), "ld": full(-1, t)})
+    return {"cap": cap, "base": r2(base, 2), "eq": hist, "dd": r2(dd, 4), "sum": sides, "open": [slim(p) for p in held.values()],
+            "done": [slim(p) for p in done[-60:]][::-1], "skip": skip[-40:][::-1], "plan": sorted(plan, key=lambda z: min(z["a"], z["b"]))}
+
+
+def turtle2_update():
+    """Wieczorem: cztery konta (akcje i rynki Żółwi, każde systemem 1 i 2) odtworzone od T2_START → swing/turtle2."""
+    stk = {t: ("", sec, f"g{SECTOR_GROUP[sec]}") for sec, a in T2_STK.items() for t in a.split()}
+    prices = download_prices([*stk, *T2_FUT], period="2y", track=False)
+    res = {"v": 1, "ts": time.time(), "start": T2_START, "names": {k.replace("=F", ""): v[0] for k, v in T2_FUT.items()}}
+    for key, info in (("stk", stk), ("fut", T2_FUT)):
+        for system in (1, 2):
+            b = res[f"{key}{system}"] = t2_book(prices, info, system)
+            print(f"Żółw 2 {key} S{system}: konto {b['eq'][-1][1] if b['eq'] else '–'} $, otwarte {len(b['open'])}, zamknięte {b['sum']['l']['n']} long i {b['sum']['s']['n']} short")
+    fb_put("swing/turtle2", res, critical=False)
+
 
 def after_scan(mode, recs):
     """Sygnały i wykresy po skanie. To dodatki: awaria nie może zepsuć głównych wyników."""
@@ -2857,6 +3096,11 @@ def after_scan(mode, recs):
             sim2_update(prices)
     except Exception as e:
         print(f"  ! Symulator 2 pominięty: {e.__class__.__name__}: {e}")
+    try:
+        if full:
+            turtle2_update()
+    except Exception as e:
+        print(f"  ! Żółw 2 pominięty: {e.__class__.__name__}: {e}")
     try:
         tick = {r["ticker"] for r in recs} | signals_active()
         n = charts_daily_save(prices, sorted(tick | set(EXTRA.get("tracker") or {})), full)
