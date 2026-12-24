@@ -22,6 +22,7 @@ srv.listen(0, '127.0.0.1', async () => {
     const out = {errors: [], text: {}, overflow: {}};
     page.on('pageerror', e => out.errors.push(String(e)));
     page.on('console', m => { if(m.type() === 'error' && !/favicon/.test(m.location().url)) out.errors.push(m.text() + ' ' + m.location().url); });
+    await page.addInitScript(() => localStorage.setItem('swing_fit', '0'));          // reszta testów ogląda zwykłe tabele
     await page.addInitScript(() => localStorage.setItem('swing_state', JSON.stringify({watch: {}, trades: {
       a: {id: 'a', t: 'AAA', sd: 'L', en: 90, st: 80, tg: 130, q: 10, od: '2026-12-01', m: 1},
       b: {id: 'b', t: 'AAB', sd: 'S', en: 1200.5, st: 1300, q: 2, od: '2026-12-10', m: 1},
@@ -301,6 +302,17 @@ srv.listen(0, '127.0.0.1', async () => {
     await page.evaluate(() => { document.querySelector('#tArea tr[data-tt]').click(); });
     await page.screenshot({path: path.join(shots, 'tt_det.png')});
     await page.evaluate(() => closeDetail());
+    // widok bez przewijania w bok: żadna szeroka tabela nie wystaje, wartości mają podpisy, a sortowanie i ukryte kolumny dalej działają
+    { const vp = page.viewportSize(); out.fit = {over: []};
+      for(const w of [390, 844, 1280]){ await page.setViewportSize({width: w, height: 800});
+        for(const t of ['scan', 'mf', 'bz', 'pd', 'sg', 'sim', 'sim2', 'pm', 'bt', 'j', 'tt', 'tt2']){ const bad = await page.evaluate(t => { FIT = true; setTab(t); fitAll(); return [...document.querySelectorAll('section.tab:not([hidden]) .tablewrap')].filter(x => x.offsetWidth && x.scrollWidth > x.clientWidth + 2).length + (document.documentElement.scrollWidth > innerWidth ? 1 : 0); }, t); if(bad) out.fit.over.push([w, t, bad]); } }
+      Object.assign(out.fit, await page.evaluate(() => { const r = {}, off = COLV.off; setTab('scan'); fitAll(); const tr = () => document.querySelector('#tableArea tr.rw'), cell = l => [...tr().cells].find(c => c.dataset.l === l), x = DATA.results.find(z => z.ticker === tr().dataset.t);
+        r.label = cell('RS').textContent === String(x.rs_rank ?? '–') && cell('Filary').textContent === x.pillars + '/4' && getComputedStyle(cell('RS'), '::before').content === '"RS"'; r.head = getComputedStyle(document.querySelector('#tableArea thead')).display === 'none' && $('#mDir').offsetWidth > 0;
+        COLV.off = ['rs']; colCss(); r.hidden = !cell('RS').offsetWidth && cell('Filary').offsetWidth > 0; COLV.off = off; colCss();
+        setTab('tt'); fitAll(); const T = () => document.querySelector('table[data-s=tt]'), s = document.querySelector('#tArea .fitbar select'), i = [...s.options].find(o => o.textContent === 'Cena'); s.value = i.value; s.dispatchEvent(new Event('change'));
+        const v = [...T().tBodies[0].rows].map(q => +q.cells[+i.value].textContent.replace(/[^\d.]/g, '')); r.sort = T().classList.contains('fit') && v.length > 1 && v.every((q, k) => !k || v[k - 1] >= q); delete HS.tt;
+        document.querySelector('#tArea [data-fit]').click(); r.back = !FIT && !T().classList.contains('fit') && getComputedStyle(T().tHead).display !== 'none' && localStorage.getItem('swing_fit') === '0'; renderTab(); return r; }));
+      await page.setViewportSize(vp); }
     // filtr „Moment wejścia” i „Flaga spółki”: widoczne od razu, liczby przy opcjach zgadzają się z listą, zostają tylko pasujące spółki
     out.pick = await page.evaluate(() => {
       setTab('scan'); const m = $('#fMoment'), f = $('#fFlag'), n = () => document.querySelectorAll('#tableArea tbody tr[data-t]').length, r = {}, set = (el, v) => { el.value = v; el.dispatchEvent(new Event('change')); };
@@ -310,7 +322,7 @@ srv.listen(0, '127.0.0.1', async () => {
       r.kinds = ['ok', 'dip', 'late'].every(k => opts(m).find(x => x[0] === k)[1] === DATA.results.filter(x => k === 'late' ? isLate(x) : moment(x).k === k).length);          // niski score nie chowa wybranych
       const [fl] = opts(f).filter(x => x[0] !== 'mf' && x[0] !== '-' && x[1] > 0)[0]; set(m, 'ok'); set(f, fl); r.both = filtered().every(x => moment(x).k === 'ok' && x.flags.includes(fl)) && $('#tableArea .note').textContent.includes('dobry czas + ' + fl);
       $('#pickOff').click(); r.off = n() === full && !m.value && !f.value;
-      const card = v => $(`#cards [data-pm="${v}"]`); card('ok').click(); r.card = m.value === 'ok' && card('ok').classList.contains('on') && n() === +card('ok').querySelector('.v').textContent; card('ok').click(); r.cardOff = n() === full;
+      const card = v => $(`#cards [data-fm="${v}"]`); card('ok').click(); r.card = m.value === 'ok' && card('ok').classList.contains('on') && n() === +card('ok').querySelector('.v').textContent; card('ok').click(); r.cardOff = n() === full;
       const sc = DATA.results.map(x => x.score); DATA.results.forEach(x => { x.score = 1; }); set(m, 'best'); r.none = n() === 0 && $('#tableArea .mcards').textContent.includes('zdarza się rzadko'); DATA.results.forEach((x, i) => { x.score = sc[i]; }); set(m, '');
       r.seen = !m.closest('.flt') && !f.closest('.flt') && n() === full; return r; });
     // moment wejścia: filtr, opis na karcie, „za późno” liczone na żywo

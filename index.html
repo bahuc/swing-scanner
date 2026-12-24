@@ -52,6 +52,15 @@
   th,td{padding:8px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
   th{position:sticky;top:0;background:var(--panel2);color:var(--muted);font-weight:500;font-size:12px;cursor:pointer;user-select:none}
   th.ns{cursor:default}
+  /* widok bez przewijania w bok: wiersz tabeli staje się blokiem, a kolumny zawijają się w dół */
+  .fitbar{display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap;margin:0 0 8px;font-size:13px;color:var(--muted)} .fitbar label{display:flex;gap:6px;align-items:center}
+  .tablewrap.fitw{overflow:visible;border:0;background:none;border-radius:0}
+  table.fit{display:block;min-width:0!important;width:100%!important} table.fit thead{display:none} table.fit tbody{display:grid;gap:8px}
+  table.fit tr{display:grid;grid-template-columns:repeat(auto-fill,minmax(86px,1fr));gap:9px 12px;position:relative;padding:11px 13px;border:1px solid var(--line);border-radius:10px;background:var(--panel)} table.fit tr[hidden]{display:none}
+  table.fit td{display:block;padding:0;border:0;text-align:left;white-space:normal;min-width:0;overflow-wrap:anywhere}
+  table.fit td[data-l]::before{content:attr(data-l);display:block;color:var(--muted);font-size:11px;font-weight:400;line-height:1.35;margin-bottom:1px;letter-spacing:normal} table.fit .scorebar{margin-left:0} .fitbar select{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px;max-width:210px}
+  table.fit td.f2{grid-column:span 2} table.fit td.f9{grid-column:1/-1} table.fit td.fs{position:absolute;right:12px;top:9px} table.fit td.fs+td{padding-right:26px}
+  @media(min-width:700px){table.fit td.f9:not([colspan]){grid-column:span 3}}
   th.srt::after{content:'↕';margin-left:4px;opacity:.4} th.srt.act{color:var(--text)} th.srt.act::after{content:none}
   th:hover{color:var(--text)}
   th.l,td.l{text-align:left}
@@ -252,7 +261,7 @@
     <label class="flt">Dodaj ★ <input type="text" id="addT" placeholder="np. NVDA" maxlength="5" style="width:90px;text-transform:uppercase"> <button id="btnAddT" type="button" class="sm">+</button></label>
     <span class="spacer"></span>
     <label class="mob-only">Sortuj <select id="mSort" style="background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px"></select></label>
-    <button id="mDir" class="mob-only" type="button" title="Odwróć kolejność"></button>
+    <button id="mDir" type="button" title="Odwróć kolejność"></button>
     <button id="btnCols" class="desk" type="button">☰ Kolumny</button>
     <button id="btnCsv" class="desk">Eksport CSV (widok)</button>
     <label class="btn desk" style="color:var(--text)">Wczytaj results.json<input type="file" id="file" accept=".json" hidden></label>
@@ -284,7 +293,7 @@
     <label><input type="checkbox" id="pmUp"> tylko wzrosty</label>
     <span class="spacer"></span>
     <label class="mob-only">Sortuj <select id="pmSortSel" style="background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px"></select></label>
-    <button id="pmDir" class="mob-only" type="button" title="Odwróć kolejność"></button>
+    <button id="pmDir" type="button" title="Odwróć kolejność"></button>
     <button id="pmReload" type="button">↻ Sprawdź teraz</button>
   </div>
   <div class="pad" id="pmArea"></div>
@@ -561,6 +570,39 @@ function sortTable(tb){
 }
 ['#mfArea', '#bzArea', '#pdArea', '#sgArea', '#simArea', '#btArea', '#jArea', '#tArea', '#t2Area'].forEach(a =>
   new MutationObserver(() => document.querySelectorAll(a + ' table[data-s]').forEach(sortTable)).observe($(a), {childList: true}));
+// Widok bez przewijania w bok: gdy tabela nie mieści się na ekranie, wiersze stają się blokami, a kolumny zawijają się w dół. Wybór pamięta przeglądarka.
+let FIT = true; try{ FIT = localStorage.getItem('swing_fit') !== '0'; }catch(e){}
+function fitTable(tb){
+  const wrap = tb.closest('.tablewrap'), body = tb.tBodies[0]; if(!wrap || !body || !tb.tHead || !tb.offsetWidth) return;
+  const key = [FIT, wrap.clientWidth, body.rows.length].join(); if(tb._fit === key) return;
+  tb.classList.remove('fit'); wrap.classList.remove('fitw'); const old = wrap.previousElementSibling; if(old && old.matches('.fitbar')) old.remove();
+  const over = wrap.scrollWidth > wrap.clientWidth + 2, bar = document.createElement('div'); tb._fit = [FIT, wrap.clientWidth, body.rows.length].join(); if(!over) return;
+  const ths = [...tb.tHead.rows[0].cells], name = th => { const c = th.cloneNode(true); c.querySelectorAll('.arr').forEach(x => x.remove()); return c.textContent.trim(); }, names = ths.map(name);
+  bar.className = 'fitbar'; bar.innerHTML = `<button type="button" class="sm" data-fit="${FIT ? 0 : 1}">${FIT ? '☰ Pokaż jako tabelę' : '▦ Zmieść bez przewijania'}</button>`; wrap.before(bar);
+  if(!FIT) return;
+  const k = tb.dataset.s;
+  if(k && body.rows.length > 1){          // nagłówki są schowane, więc sortuje się listą
+    const h = HS[k], opt = names.map((n, i) => [n, i]).filter(x => x[0]);
+    bar.insertAdjacentHTML('afterbegin', `<label>Sortuj <select>${h ? '' : '<option value="">domyślnie</option>'}${opt.map(([n, i]) => `<option value="${i}"${h && h.i === i ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>${h ? `<button type="button" class="sm" title="Odwróć kolejność">${h.dir < 0 ? '▼' : '▲'}</button>` : ''}`);
+    const go = i => { HS[k] = HS[k] && HS[k].i === i ? {i, dir: -HS[k].dir} : {i, dir: 0}; sortTable(tb); tb._fit = ''; fitAll(); }; bar.querySelector('select').onchange = e => { e.target.blur(); if(e.target.value !== '') go(+e.target.value); };
+    if(h) bar.querySelector('button[title]').onclick = () => go(h.i);
+  }
+  const cells = [], wide = names.map(() => [0, 0, 0]);          // szerokość pola wspólna dla całej kolumny, żeby bloki były ułożone jednakowo
+  [...body.rows].forEach(tr => { let i = 0, title = false; [...tr.cells].forEach(td => {
+    td.classList.remove('f2', 'f9', 'fs');
+    if(td.colSpan > 1){ td.classList.add('f9'); i += td.colSpan; return; }
+    if(!names[i] && td.querySelector('.star')) td.classList.add('fs');
+    else if(!title && td.classList.contains('l')){ title = true; td.classList.add('f9'); }
+    else { const n = td.textContent.trim().length, chips = td.querySelectorAll('.flag').length, k = n > 45 || chips > 2 ? 2 : n > 14 || chips || td.querySelector('svg,button') ? 1 : 0; if(names[i]) td.dataset.l = names[i]; if(wide[i]) wide[i][k]++; cells.push([td, i, k]); }
+    i++; }); });
+  cells.forEach(([td, i, k]) => { const w = wide[i] || [1, 0, 0], all = w[0] + w[1] + w[2], c = Math.max(k === 2 ? 2 : 0, w[2] > all * .2 ? 2 : w[1] + w[2] > all * .15 ? 1 : 0); if(c) td.classList.add(c === 2 ? 'f9' : 'f2'); });
+  tb.classList.add('fit'); wrap.classList.add('fitw');
+}
+const fitObs = new MutationObserver(() => fitAll());
+function fitAll(){ document.querySelectorAll('section.tab:not([hidden]) .tablewrap table').forEach(fitTable); fitObs.takeRecords(); }
+document.querySelectorAll('section.tab').forEach(x => fitObs.observe(x, {childList: true, subtree: true}));
+{ let w = innerWidth; addEventListener('resize', () => { if(innerWidth !== w){ w = innerWidth; fitAll(); } }); }
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-fit]'); if(!b) return; FIT = b.dataset.fit === '1'; try{ localStorage.setItem('swing_fit', FIT ? '1' : '0'); }catch(err){} fitAll(); });
 
 const COLS = [
   { k:'star', t:'', get:r=>isMine(r.ticker)?1:0, nosort:true },
@@ -613,14 +655,14 @@ function colMove(k, to, after){
 }
 function colCss(){
   let st = $('#colCss'); if(!st){ st = document.createElement('style'); st.id = 'colCss'; document.head.appendChild(st); }
-  const T = '#tableArea .tw-cards ', any = COLV.off.length || Object.keys(COLV.w).length, O = colOrd();
-  st.textContent = (any ? `${T}table{min-width:0;width:auto} ` : '') + COLS.map(c => { const n = `:nth-child(${O.indexOf(c.k) + 1})`, w = +COLV.w[c.k];
-    return COLV.off.includes(c.k) ? `${T}th${n},${T}tr.rw td${n}{display:none}` : w > 0 ? `${T}th${n},${T}tr.rw td${n}{box-sizing:border-box;width:${w}px;min-width:${w}px;max-width:${w}px;overflow:hidden;text-overflow:ellipsis;padding-left:6px;padding-right:6px} ${T}tr.rw td${n} .nm{max-width:100%}${c.k === 'score' && w < 125 ? ` ${T}tr.rw td${n} .scorebar{display:none}` : ''}` : ''; }).join(' ');
+  const T = '#tableArea .tw-cards ', W = T + 'table:not(.fit) ', any = COLV.off.length || Object.keys(COLV.w).length, O = colOrd();
+  st.textContent = (any ? `${T}table:not(.fit){min-width:0;width:auto} ` : '') + COLS.map(c => { const n = `:nth-child(${O.indexOf(c.k) + 1})`, w = +COLV.w[c.k];
+    return COLV.off.includes(c.k) ? `${T}th${n},${T}tr.rw td${n}{display:none}` : w > 0 ? `${W}th${n},${W}tr.rw td${n}{box-sizing:border-box;width:${w}px;min-width:${w}px;max-width:${w}px;overflow:hidden;text-overflow:ellipsis;padding-left:6px;padding-right:6px} ${T}tr.rw td${n} .nm{max-width:100%}${c.k === 'score' && w < 125 ? ` ${T}tr.rw td${n} .scorebar{display:none}` : ''}` : ''; }).join(' ');
 }
 const colWidth = k => { const t = document.querySelector(`#tableArea th[data-k="${k}"]`); return Math.round(COLV.w[k] || (t && t.offsetWidth) || 90); };
 function colPanel(){
   const el = $('#colPanel');
-  el.innerHTML = `<h3>Kolumny tabeli</h3><p>Odznacz kolumnę, żeby ją ukryć. Suwakiem zwężasz ją lub poszerzasz. To samo zrobisz w tabeli: złap prawą krawędź nagłówka i przeciągnij. Żeby przenieść kolumnę w inne miejsce, złap jej nazwę w nagłówku i przeciągnij w lewo albo w prawo.</p>
+  el.innerHTML = `<h3>Kolumny tabeli</h3><p>Odznacz kolumnę, żeby ją ukryć. Suwakiem zwężasz ją lub poszerzasz. Szerokość i kolejność zmieniasz w widoku tabeli (przycisk „☰ Pokaż jako tabelę”): złap prawą krawędź nagłówka i przeciągnij. Żeby przenieść kolumnę w inne miejsce, złap jej nazwę w nagłówku i przeciągnij w lewo albo w prawo.</p>
     <div class="colg">${colOrd().map(k => COLS.find(c => c.k === k)).map(c => { const on = !COLV.off.includes(c.k); return `<div><label><input type="checkbox" data-col="${c.k}"${on ? ' checked' : ''}${c.k === 'ticker' ? ' disabled' : ''}> ${esc(colName(c))}</label><input type="range" data-colw="${c.k}" min="${COLMIN}" max="${COLMAX}" value="${on ? colWidth(c.k) : 90}"${on ? '' : ' disabled'} aria-label="Szerokość: ${esc(colName(c))}"></div>`; }).join('')}</div>
     <div class="dbtns" style="margin-top:12px"><button type="button" id="colReset">Przywróć wszystko</button> <button type="button" id="colClose" class="pri">Gotowe</button></div>`;
   el.querySelectorAll('[data-col]').forEach(x => x.onchange = () => { COLV.off = COLV.off.filter(k => k !== x.dataset.col); if(!x.checked) COLV.off.push(x.dataset.col); colSave(); colCss(); colPanel(); });
@@ -862,8 +904,8 @@ function render(){
     ['Mój filtr', all.filter(isMF).length, '', 'mf'],
     ['Silni (RS ≥ 80)', all.filter(r => (r.rs_rank ?? 0) >= 80).length],
     ['Z flagą ryzyka', all.filter(r=>r.flags.includes('ryzyko pump')||r.flags.includes('rozciągnięta')).length],
-  ].map(([k, v, m, f]) => { const on = (m || f) && $('#fMoment').value === m && $('#fFlag').value === f; return `<div class="card${m || f ? ` clk${on ? ' on' : ''}" role="button" tabindex="0" aria-pressed="${!!on}" data-pm="${m}" data-pf="${f}` : ''}"><div class="k">${k}</div><div class="v">${v}</div></div>`; }).join('');
-  $('#cards').querySelectorAll('[data-pm]').forEach(c => { c.onclick = () => c.classList.contains('on') ? pick('', '') : pick(c.dataset.pm, c.dataset.pf); c.onkeydown = e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); c.click(); } }; });
+  ].map(([k, v, m, f]) => { const on = (m || f) && $('#fMoment').value === m && $('#fFlag').value === f; return `<div class="card${m || f ? ` clk${on ? ' on' : ''}" role="button" tabindex="0" aria-pressed="${!!on}" data-fm="${m}" data-ff="${f}` : ''}"><div class="k">${k}</div><div class="v">${v}</div></div>`; }).join('');
+  $('#cards').querySelectorAll('[data-fm]').forEach(c => { c.onclick = () => c.classList.contains('on') ? pick('', '') : pick(c.dataset.fm, c.dataset.ff); c.onkeydown = e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); c.click(); } }; });
   pickFill();
 
   sortBar('#mSort', '#mDir', COLS, sort);
