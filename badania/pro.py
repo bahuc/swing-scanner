@@ -16,16 +16,15 @@ def step(n, f):
     t = time.time()
     try: raw[n] = f(); print("OK", n, round(time.time() - t, 1), len(json.dumps(raw[n], default=str)) // 1024, "KB")
     except Exception as e: print("BLAD", n, e.__class__.__name__, str(e)[:200])
+T5 = ("NVDA", "UUUU", "GPRO", "MU", "JPM", "TSM")
+step("fund", lambda: {t: sc.fund_row(sc.quote_summary(t), sc.now_eastern().date().isoformat()) for t in T5})
+sc.PRO["m"]["meta"].update({t: sc.fund_meta(r) for t, r in raw.get("fund", {}).items()})
+step("fin", lambda: {t: sc.pro_facts(t) for t in T5})
+step("men", lambda: {t: sc.pro_mentions(t, sc.RAWQ["q"][t].get("longName")) for t in T5})
+print("PRZYKLAD", {t: {k: v[0][-5:] for k, v in (r or {}).get("r", {}).items() if k in ("rev", "ni", "eps", "cfo", "as")} for t, r in raw["fin"].items()}, {t: (m["q"], m["n"], m["r"][:6]) for t, m in raw["men"].items()})
 step("hist", lambda: (sc.pro_hist(["NVDA", "UUUU", "GPRO", "MU"], 10), put.pop("swing/hist"))[1])
-day = sc.now_eastern().date().isoformat()
-step("fund", lambda: {t: sc.fund_row(sc.quote_summary(t), day) for t in ("NVDA", "UUUU", "GPRO", "MU", "JPM")})
-def web(u, **p):
-    r = requests.get(u, params=p or None, headers={**sc.SEC_UA, "Origin": "https://example.com"}, timeout=40); print("HTTP", u[:70], r.status_code, r.headers.get("access-control-allow-origin"), len(r.content) // 1024, "KB"); return r.json()
-for t, c in (("NVDA", 1045810), ("UUUU", 1385849), ("JPM", 19617)):
-    step("facts_" + t, lambda: web(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{c:010d}.json"))
-for t, c in (("NVDA", 1045810), ("UUUU", 1385849)): step("sub_" + t, lambda: web(f"https://data.sec.gov/submissions/CIK{c:010d}.json"))
-step("men_NVDA", lambda: web("https://efts.sec.gov/LATEST/search-index", q='"NVIDIA"', forms="10-K", dateRange="custom", startdt="2025-12-25", enddt="2026-12-25"))
-step("men_UUUU", lambda: web("https://efts.sec.gov/LATEST/search-index", q='"Energy Fuels"', forms="10-K", dateRange="custom", startdt="2025-12-25", enddt="2026-12-25"))
+step("sub_NVDA", lambda: requests.get("https://data.sec.gov/submissions/CIK0001045810.json", headers=sc.SEC_UA, timeout=40).json())
+put = {k: v for k, v in put.items() if k != "swing/pro"}
 KEEP = {"Assets", "AssetsCurrent", "CashAndCashEquivalentsAtCarryingValue"}
 b = io.BytesIO()
 with tarfile.open(fileobj=b, mode="w:gz") as tf:

@@ -129,6 +129,7 @@ def test_newsy_spolki_i_hamulec(sc, db, monkeypatch):
 
 
 def test_terminal_caly_przebieg(sc, db, monkeypatch):
+    monkeypatch.setattr(sc, "pro_update", lambda mode: None)
     now = time.time()
     market = {**{f"A{chr(65 + i)}": quote(f"A{chr(65 + i)}", c=i - 5) for i in range(12)}, "TINY": quote("TINY", m=5e7, av=1e3)}
     monkeypatch.setattr(sc, "market_quotes", lambda max_age=0: market)

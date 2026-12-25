@@ -3814,7 +3814,7 @@ def fund_more(x):
 def fund_meta(r):
     """Skrót do filtra spółek: jeden mały węzeł zamiast czytania wszystkich kart."""
     return {"s": r.get("sec"), "i": r.get("ind"), "l": r.get("land"), "r": r.get("rev"), "n": round(r["rev"] * r["pm"]) if r.get("rev") and r.get("pm") is not None and r.get("cur") in (None, "USD") else None,
-            "u": 1 if r.get("cur") in (None, "USD") else 0, "g": r.get("rg"), "f": r.get("fl"), "b": r.get("beta"), "x": r.get("xd")}
+            "u": 1 if r.get("cur") in (None, "USD") else 0, "s2": r.get("spl"), "g": r.get("rg"), "f": r.get("fl"), "b": r.get("beta"), "x": r.get("xd")}
 
 
 def fund_update(tickers, budget_s, limit=100):
@@ -3999,8 +3999,11 @@ SIC = ((1000, 1099, "Basic Materials", "Other Industrial Metals & Mining"), (120
 
 def sec_get(url, params=None):
     """Zapytanie do otwartych danych SEC w spokojnym tempie (SEC pozwala na 10 na sekundę)."""
-    time.sleep(0.13)
-    r = requests.get(url, params=params, headers=SEC_UA, timeout=40)
+    for i in range(4):                                      # wyszukiwarka SEC co jakiś czas zwraca błąd 500, po chwili działa
+        time.sleep(0.13 + 1.5 * i)
+        r = requests.get(url, params=params, headers=SEC_UA, timeout=40)
+        if r.status_code < 500:
+            break
     if r.status_code == 404:
         return None
     r.raise_for_status()
@@ -4032,7 +4035,12 @@ def pro_cik():
     end, out = now_eastern().date(), {}
     spans = [("10-Q", a, b) for a, b in ((130, 98), (97, 65), (64, 32), (31, 0))] + [("10-K,20-F,40-F", a, b) for a, b in ((400, 320), (319, 290), (289, 260), (259, 130), (129, 0))]
     for forms, a, b in spans:
-        for x in efts_all(forms, (end - dt.timedelta(days=a)).isoformat(), (end - dt.timedelta(days=b)).isoformat(), 6000):
+        try:
+            got = efts_all(forms, (end - dt.timedelta(days=a)).isoformat(), (end - dt.timedelta(days=b)).isoformat(), 6000)
+        except Exception as e:                             # jedno okno dat mniej: resztę i tak mamy, a brakujące spółki zostają z poprzedniego razu
+            print(f"  ! lista spółek SEC ({forms}, {a} dni temu): {e.__class__.__name__}")
+            got = []
+        for x in got:
             z = x.get("_source") or {}
             for i, name in enumerate(z.get("display_names") or []):
                 T, cik = sec_who(name)
@@ -4040,7 +4048,7 @@ def pro_cik():
                 for t in T:
                     if cik and re.fullmatch(CO_KEY, t):
                         out[t] = [cik, int(sic) if str(sic or "").isdigit() else 0, sv(loc)[-2:] if loc else ""]
-    return out
+    return {**(PRO["m"].get("cik") or {}), **out} if len(out) > 500 else None
 
 
 REV_TAGS = ("RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues", "RevenueFromContractWithCustomerIncludingAssessedTax", "RevenuesNetOfInterestExpense")
@@ -4118,7 +4126,7 @@ def pro_short(day):
                 break
         if rows:
             when = d.isoformat()
-            out = {x["symbolCode"]: [x.get("currentShortPositionQuantity"), x.get("daysToCoverQuantity"), r2(x["changePercent"] / 100, 4) if x.get("changePercent") is not None else None, None] for x in rows if re.fullmatch(CO_KEY, x.get("symbolCode") or "")}
+            out = {x["symbolCode"]: [x.get("currentShortPositionQuantity"), x.get("daysToCoverQuantity"), r2(x["changePercent"] / 100, 4) if x.get("changePercent") is not None else None, None] for x in rows if x.get("symbolCode") in EXCH}
             break
     vol = None
     for i in range(6):
@@ -4128,7 +4136,7 @@ def pro_short(day):
             vol = d.isoformat()
             for ln in r.text.splitlines()[1:]:
                 z = ln.split("|")
-                if len(z) >= 5 and re.fullmatch(CO_KEY, z[1]) and float(z[4] or 0) > 0:
+                if len(z) >= 5 and z[1] in EXCH and float(z[4] or 0) > 0:
                     out.setdefault(z[1], [None] * 4)[3] = r2(float(z[2]) / float(z[4]), 3)
             break
     return {"d": when, "v": vol, "r": out}
@@ -4144,9 +4152,15 @@ HALT = {"T1": "czeka na ważny komunikat", "T2": "komunikat już wyszedł", "T3"
 
 def ev_sec(start, end):
     """Zdarzenia z raportów do SEC: [rodzaj, ticker, dzień, opis, adres]."""
-    out, seen = [], set()
+    out, seen, bad = [], set(), 0
     for forms in ("8-K", "424B5,S-3,S-3ASR,S-1", "25-NSE", "SC TO-T,DEFM14A,PREM14A", "SCHEDULE 13D"):
-        for x in efts_all(forms, start, end, 4000):
+        try:
+            got = efts_all(forms, start, end, 4000)
+        except Exception as e:
+            bad += 1
+            print(f"  ! raporty SEC {forms}: {e.__class__.__name__}")
+            continue
+        for x in got:
             z = x.get("_source") or {}
             who = [w for w in map(sec_who, z.get("display_names") or []) if w[0]]
             t = next((t for w in who for t in w[0] if t in EXCH and t not in FUNDS), None)
@@ -4158,7 +4172,9 @@ def ev_sec(start, end):
                 if (t, z.get("file_date"), d) not in seen:
                     seen.add((t, z.get("file_date"), d))
                     out.append([k, t, z.get("file_date"), d, f"https://www.sec.gov/Archives/edgar/data/{who[0][1]}/{adsh.replace('-', '')}/{doc}"])
-    return out
+    if bad == 5:
+        raise ConnectionError("SEC nie odpowiada")
+    return out, not bad
 
 
 def ev_halts():
@@ -4237,9 +4253,10 @@ def pro_events(day):
 
     def sec():
         start = max(keep, (dt.date.fromisoformat(last) - dt.timedelta(days=3)).isoformat()) if last else keep
-        got = ev_sec(start, day.isoformat())
-        new["sec"] = day.isoformat()
-        return got + [r for r in prev if r[0] in sk and r[2] < start]
+        got, full = ev_sec(start, day.isoformat())
+        if full:
+            new["sec"] = day.isoformat()
+        return got + [r for r in prev if r[0] in sk and (r[2] < start or not full)]
     part("SEC", sk, sec)
     part("wstrzymania", {"halt"}, ev_halts)
 
@@ -4366,6 +4383,122 @@ def pro_hist(tickers, limit):
     return len(out)
 
 
+# pozycja -> nazwy w XBRL (US GAAP, a dalej IFRS dla spółek zagranicznych), od najczęstszej
+FACTS = {
+    "rev": (*REV_TAGS, "SalesRevenueNet", "Revenue"), "cogs": ("CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold", "CostOfSales"), "gp": ("GrossProfit",), "rd": ("ResearchAndDevelopmentExpense", "ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost"),
+    "sga": ("SellingGeneralAndAdministrativeExpense", "GeneralAndAdministrativeExpense"), "op": ("OperatingIncomeLoss", "ProfitLossFromOperatingActivities"), "int": ("InterestExpense", "InterestExpenseNonoperating", "FinanceCosts"), "tax": ("IncomeTaxExpenseBenefit", "IncomeTaxExpenseContinuingOperations"),
+    "ni": ("NetIncomeLoss", "ProfitLossAttributableToOwnersOfParent", "ProfitLoss"), "eps": ("EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted", "DilutedEarningsLossPerShare", "EarningsPerShareBasic"), "sh": ("WeightedAverageNumberOfDilutedSharesOutstanding", "WeightedAverageNumberOfShareOutstandingBasicAndDiluted", "AdjustedWeightedAverageShares"),
+    "as": ("Assets",), "ca": ("AssetsCurrent", "CurrentAssets"), "cash": ("CashAndCashEquivalentsAtCarryingValue", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents", "CashAndCashEquivalents"), "sti": ("ShortTermInvestments", "MarketableSecuritiesCurrent", "AvailableForSaleSecuritiesDebtSecuritiesCurrent"), "ar": ("AccountsReceivableNetCurrent", "ReceivablesNetCurrent", "TradeAndOtherCurrentReceivables"), "inv": ("InventoryNet", "Inventories"),
+    "ppe": ("PropertyPlantAndEquipmentNet", "PropertyPlantAndEquipment"), "gw": ("Goodwill",), "li": ("Liabilities",), "cl": ("LiabilitiesCurrent", "CurrentLiabilities"), "ap": ("AccountsPayableCurrent", "AccountsPayableAndAccruedLiabilitiesCurrent"), "std": ("DebtCurrent", "LongTermDebtCurrent", "ShortTermBorrowings"), "ltd": ("LongTermDebtNoncurrent", "LongTermDebt", "ConvertibleNotesPayableNoncurrent"), "eq": ("StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", "EquityAttributableToOwnersOfParent", "Equity"), "re": ("RetainedEarningsAccumulatedDeficit", "RetainedEarnings"),
+    "cfo": ("NetCashProvidedByUsedInOperatingActivities", "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations", "CashFlowsFromUsedInOperatingActivities"), "capex": ("PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets", "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"), "cfi": ("NetCashProvidedByUsedInInvestingActivities", "CashFlowsFromUsedInInvestingActivities"), "cff": ("NetCashProvidedByUsedInFinancingActivities", "CashFlowsFromUsedInFinancingActivities"),
+    "iss": ("ProceedsFromIssuanceOfCommonStock", "ProceedsFromIssuingShares"), "bb": ("PaymentsForRepurchaseOfCommonStock", "PaymentsToAcquireOrRedeemEntitysShares"), "div": ("PaymentsOfDividendsCommonStock", "PaymentsOfDividends", "DividendsPaidClassifiedAsFinancingActivities")}
+POINT = {"as", "ca", "cash", "sti", "ar", "inv", "ppe", "gw", "li", "cl", "ap", "std", "ltd", "eq", "re"}          # stan na dzień, reszta to kwoty za okres
+
+
+def fact_series(units, point, cut=None):
+    """(kwartały, lata) {koniec okresu: kwota} z listy zgłoszeń. Czwartego kwartału i kwartałów przepływów spółki nie podają: liczymy je z różnicy sum narastających.
+    cut = (dzień splitu, dzielnik): zysk na akcję z raportów sprzed splitu przeliczamy na dzisiejsze akcje."""
+    D = {}
+    for x in units:
+        k = (x.get("start"), x["end"])
+        if (k not in D or x.get("filed", "") >= D[k][1]) and (point or x.get("start")):
+            D[k] = (x["val"] / cut[1] if cut and x.get("filed", "") < cut[0] else x["val"], x.get("filed", ""))
+    if point:
+        return {e: v[0] for (_, e), v in D.items()}, None
+    days = lambda a, b: (dt.date.fromisoformat(b) - dt.date.fromisoformat(a)).days
+    q, y, chain = {}, {}, {}
+    for (a, e), (v, _) in D.items():
+        n = days(a, e)
+        if 75 <= n <= 105:
+            q[e] = v
+        elif 340 <= n <= 385:
+            y[e] = v
+        if n <= 385:
+            chain.setdefault(a, []).append((e, v))
+    for L in chain.values():
+        L.sort()
+        for (e1, v1), (e2, v2) in zip(L, L[1:]):
+            if 75 <= days(e1, e2) <= 105:
+                q.setdefault(e2, v2 - v1)
+    return q, y
+
+
+def facts_row(j, split=None, nq=20, ny=12):
+    """Sprawozdania spółki do okien Finanse i Prognozy: kwoty w mln, ostatnie 20 kwartałów i 12 lat."""
+    F = {**(j.get("facts") or {}).get("ifrs-full", {}), **(j.get("facts") or {}).get("us-gaap", {})}
+    cur = next((c for t in ("Assets", "StockholdersEquity", "Equity") for c in ("USD", *((F.get(t) or {}).get("units") or {})) if c in ((F.get(t) or {}).get("units") or {})), None)
+    if not cur:
+        return None
+    cut = None
+    if split and re.fullmatch(r"[\d.]+:[\d.]+", sv(split[0])) and split[1]:
+        a, b = map(float, split[0].split(":"))
+        cut = (split[1], a / b) if a and b and a != b else None
+    S = {}
+    for k, tags in FACTS.items():
+        unit = cur + "/shares" if k == "eps" else "shares" if k == "sh" else cur
+        q, y = {}, {}
+        for t in tags:
+            u = ((F.get(t) or {}).get("units") or {}).get(unit)
+            if u:
+                a, b = fact_series(u, k in POINT, (cut[0], cut[1] if k == "eps" else 1 / cut[1]) if cut and k in ("eps", "sh") else None)
+                q, y = {**a, **q}, {**(b or {}), **y}
+        if q or y:
+            S[k] = (q, y)
+    ends = lambda i: sorted({e for k in ("rev", "ni", "cfo") if k in S for e in S[k][i]})
+    Q, Y = ends(0)[-nq:], ends(1)[-ny:]
+    if not Q and not Y:
+        return None
+    f = lambda k, v: None if v is None else r2(v, 3) if k == "eps" else r2(v / 1e6, 2)
+    return {"cur": cur, "q": Q, "y": Y, "r": {k: [[f(k, q.get(e)) for e in Q], [f(k, (q if k in POINT else y).get(e)) for e in Y]] for k, (q, y) in S.items()}}
+
+
+def pro_batch(node, tickers, run, age, limit, budget=150):
+    """Uzupełnianie po trochu: zapis do swing/<node>/T i dnia do swing/<node>_idx. Trzy błędy z rzędu kończą przebieg."""
+    idx, day, t0 = fb_get(f"swing/{node}_idx") or {}, now_eastern().date(), time.time()
+    old, out, bad, n = (day - dt.timedelta(days=age)).isoformat(), {}, 0, 0
+
+    def save():
+        nonlocal n
+        if out and fb_put(f"swing/{node}", dict(out), critical=False, merge=True):
+            fb_put(f"swing/{node}_idx", {t: day.isoformat() for t in out}, critical=False, merge=True)
+            n += len(out)
+        out.clear()
+    for t in [t for t in tickers if (idx.get(t) or "") <= old][:limit]:
+        if time.time() - t0 > budget or bad >= 3:
+            break
+        try:
+            out[t] = json.dumps(clean(run(t)), ensure_ascii=False, separators=(",", ":"))
+            bad = 0
+        except Exception as e:
+            bad += 1
+            print(f"  ! {node} {t}: {e.__class__.__name__}: {str(e)[:100]}")
+        if len(out) >= 40:
+            save()
+    save()
+    return n
+
+
+def pro_facts(t):
+    c = (PRO["m"].get("cik") or {}).get(t)
+    j = c and sec_get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{c[0]:010d}.json")
+    return facts_row(j, ((PRO["m"].get("meta") or {}).get(t) or {}).get("s2")) if j else None
+
+
+def pro_mentions(t, name):
+    """Które spółki wspominają o tej firmie w raporcie rocznym: {n: liczba raportów, r: [[ticker, liczba wzmianek]]}. To mogą być klienci, dostawcy albo konkurenci."""
+    q, day = co_name(name) or t, now_eastern().date()
+    if len(q.split()) < 2:                                  # jedno słowo bywa zwykłym wyrazem (Target, Visa): bierzemy pełną nazwę firmy
+        q = " ".join(re.sub(r"[,.]", "", sv(name)).split()[:2])
+    h = sec_get(EFTS, {"q": f'"{q}"', "forms": "10-K", "dateRange": "custom", "startdt": (day - dt.timedelta(days=365)).isoformat(), "enddt": day.isoformat()}) or {}
+    out, me = {}, (PRO["m"].get("cik") or {}).get(t, [None])[0]
+    for b in ((h.get("aggregations") or {}).get("entity_filter") or {}).get("buckets") or []:
+        T, cik = sec_who(b.get("key"))
+        x = next((v for v in T if v in EXCH and v not in FUNDS), None)
+        if x and x != t and cik != me:
+            out[x] = b.get("doc_count") or 1
+    return {"q": q, "n": ((h.get("hits") or {}).get("total") or {}).get("value") or 0, "r": sorted(out.items(), key=lambda v: -v[1])[:40]}
+
+
 def pro_bench():
     """Notowania dzienne indeksów i funduszy porównawczych (beta, porównanie na jednej skali). Raz dziennie."""
     out = {}
@@ -4426,7 +4559,15 @@ def pro_update(mode):
     job("ev", lambda: pro_events(day), save=False)
     job("mood", lambda: pro_mood(day), save=False)
     if mode == "closed":
-        out.append(f"historia {pro_hist([*BENCH, *sorted(fb_get('swing/term_idx') or {})], 400)}")
+        names = fb_get("swing/term_idx") or {}
+        out.append(f"historia {pro_hist([*BENCH, *sorted(names)], 400)}")
+    elif mode in ("full", "ext"):
+        names = fb_get("swing/term_idx") or {}
+    if mode in ("closed", "full", "ext"):                   # sprawozdania i powiązania z SEC: po trochu, od największych spółek
+        first = [r["ticker"] for r in ((LAST_PAYLOAD.get("obj") or {}).get("results") or [])]
+        order = [t for t in dict.fromkeys(first + sorted(names, key=lambda t: -((RAWQ["q"].get(t) or {}).get("marketCap") or 0))) if t in names]
+        k = 60 if mode == "ext" else 300
+        out.append(f"sprawozdania {pro_batch('fin', order, pro_facts, 30, k)}, powiązania {pro_batch('men', order, lambda t: pro_mentions(t, names[t]), 90, k // 3, 90)}")
     if mode in ("quick", "full", "ext") or (mode == "closed" and out):
         q = market_quotes(max_age=1800)
         if q:
