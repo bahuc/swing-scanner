@@ -50,3 +50,7 @@ body[data-g=o] header,body[data-g=s] header,body[data-g=s] #mkt,body[data-g=s] #
 /* okno spółki i okienka nad paskiem poleceń, a krzyżyk zawsze widoczny, także po przewinięciu */
 #detail{z-index:60;padding-top:calc(18px + env(safe-area-inset-top))} .modal{z-index:70}
 #detail>.x{position:sticky;float:right;top:0;right:0;z-index:3;width:44px;height:44px;margin:-6px -8px 4px 10px;font-size:26px;line-height:1;color:var(--text,#e6e9ec);background:#1a1f24;border:1px solid var(--line);border-radius:8px}
+/* „E”: dzień wyników na wykresie i dymek z liczbami */
+.em{cursor:pointer} .em circle{fill:#5b6670;stroke:var(--panel);stroke-width:1.5} .em.up circle{fill:var(--good)} .em.dn circle{fill:var(--bad)} .chart svg .em text,.wx svg .em text{fill:#fff;font:700 10.5px system-ui,sans-serif} .chart svg .em.up text,.wx svg .em.up text{fill:#04130c}
+.erb{position:relative} .etip{position:absolute;z-index:4;width:226px;box-sizing:border-box;pointer-events:none;background:#161b20;border:1px solid #3a444d;border-radius:8px;padding:9px 11px;font:12.5px/1.45 system-ui,sans-serif;color:var(--text);box-shadow:0 6px 20px rgba(0,0,0,.55)} .etip[hidden]{display:none}
+.etip strong,.etip small{display:block} .etip small{color:var(--muted);font-size:11.5px;margin-bottom:4px} .etip div{display:flex;justify-content:space-between;gap:10px} .etip div span{color:var(--muted)} .etip div b{white-space:nowrap} .etip div+small{margin:5px 0 0}

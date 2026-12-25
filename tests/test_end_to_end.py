@@ -92,7 +92,7 @@ def scanned(sc, db, clock, monkeypatch, tmp_path):
         "defaultKeyStatistics": {"shortPercentOfFloat": 0.3, "beta": 1.5}, "summaryProfile": {"industry": "<b>Uranium</b>", "longBusinessSummary": "<img src=x onerror=alert(1)> Makes things.", "website": "javascript:alert(1)"},
         "earningsTrend": {"trend": [{"period": p, "endDate": d, "earningsEstimate": {"avg": v, "low": v - 1, "high": v + 1, "numberOfAnalysts": 7}, "revenueEstimate": {"avg": v * 1e8}} for p, d, v in (("0q", "2026-12-31", 4), ("0y", "2026-12-31", 13))]},
         "recommendationTrend": {"trend": [{"period": "0m", "strongBuy": 1, "buy": 2, "hold": 1}]}, "calendarEvents": {"earnings": {"earningsDate": [clock.t + 4 * 86400]}},
-        "earnings": {"earningsChart": {"quarterly": [{"date": f"{k}Q2026", "actual": k, "estimate": 2.5} for k in (1, 2, 3)]}, "financialsChart": {"quarterly": [{"date": f"{k}Q2026", "revenue": k * 1e8, "earnings": -k * 1e6} for k in (1, 2, 3)]}}})
+        "earnings": {"earningsChart": {"quarterly": [{"date": f"{k}Q2026", "actual": k, "estimate": 2.5, "reportedDate": int(datetime.datetime(2026, 1 + 3 * k, 28, 21, tzinfo=datetime.timezone.utc).timestamp())} for k in (1, 2, 3)]}, "financialsChart": {"quarterly": [{"date": f"{k}Q2026", "revenue": k * 1e8, "earnings": -k * 1e6} for k in (1, 2, 3)]}}})
     monkeypatch.setattr(sc, "sec_get", sec)                # Terminal Pro: SEC, FINRA, wstrzymania, kalendarze i nastrój
     monkeypatch.setattr(sc, "pro_short", lambda d: {"d": "2026-12-15", "v": "2026-12-23", "r": {t: [1e6 * (i % 40), 2.5, .1, .4] for i, t in enumerate(NAMES)}})
     monkeypatch.setattr(sc, "ev_sec", lambda a, b: ([["fuzja", "AAA", "2026-12-22", "oferta <b>odkupu</b>", "https://www.sec.gov/x"], ["emisja", "AAB", "2026-12-21", "nowe akcje", "javascript:alert(1)"], ["zarząd", "AAC", "2026-12-21", "zmiana", "https://www.sec.gov/y"]], True))
@@ -202,6 +202,8 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert out["buzz"] == {"rows": 3, "xss": True, "tag": True, "det": True, "live": True, "size": 0, "plan": True, "nopump": True,
                            "kind": [True, True, "flew", True], "kindOff": True, "kindSel": "flew", "kindAll": True}
     assert out["x"] == [True, True]                       # krzyżyk da się kliknąć na górze i po przewinięciu
+    # litery E: trzy kwartały z prognozą i starszy z raportu 8-K, dymek po najechaniu, w Terminalu i w oknie spółki
+    assert out["em"] == {"n": [3, 3], "cls": ["em dn", "em dn", "em up"], "tip": "Wyniki 28.10.2026|po sesji · kwartał do 30.09.2026|Zysk na akcję 3.00 $|Prognoza 2.50 $|Wobec prognozy lepiej o 20%|Sprzedaż 320.0 mln $|Sprzedaż rok do roku +45%|Zysk netto −10.0 mln $", "off": True, "key": True, "old": ["2025-11-05", True, None], "race": True}
     assert out["nav"] == {"tm": True, "o": 8, "s": 4, "m": 3, "hash": "#j", "my": ["tm", "listy", "my"], "q": "tmQ"}
     tm = out["tm"]
     assert tm.pop("bad") == [] and tm.pop("er") == " 2024 2025 2026|1 kw. do 03 1.00 2.00 3.00|2 kw. do 06 1.10 2.10 3.10|3 kw. do 09 1.20 2.20 3.20|4 kw. do 12 1.30 2.30 4.00*|Rok 4.60 8.60 13.00*"
