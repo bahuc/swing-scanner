@@ -47,3 +47,6 @@ body[data-g=o] header,body[data-g=s] header,body[data-g=s] #mkt,body[data-g=s] #
 #tabs{display:flex;flex-wrap:wrap;gap:1px;background:var(--line);border-bottom:1px solid var(--line);padding:0;overflow:visible;position:static} #tabs::after{content:"";flex:1;background:#0a0c0e} #tabs button{border:0;border-radius:0;background:#0a0c0e;color:var(--text);padding:9px 14px;margin:0;font:13px var(--mono)} #tabs button.on{background:#15382b;color:#8ff0c5;font-weight:700;border:0}
 @media(max-width:760px){#tabs{gap:0;padding:5px 6px;background:#0a0c0e} #tabs::after{content:none} #tabs button{padding:7px 9px;margin:2px;border:1px solid var(--line);border-radius:3px;font-size:12.5px}}
 #tabJ .box{overflow-x:auto}
+/* okno spółki i okienka nad paskiem poleceń, a krzyżyk zawsze widoczny, także po przewinięciu */
+#detail{z-index:60;padding-top:calc(18px + env(safe-area-inset-top))} .modal{z-index:70}
+#detail>.x{position:sticky;float:right;top:0;right:0;z-index:3;width:44px;height:44px;margin:-6px -8px 4px 10px;font-size:26px;line-height:1;color:var(--text,#e6e9ec);background:#1a1f24;border:1px solid var(--line);border-radius:8px}

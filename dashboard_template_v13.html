@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v24</title>
+<title>Swing Scanner v24.1</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#050607">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -225,7 +225,7 @@
   footer{padding:14px 24px 30px;color:var(--muted);font-size:12px}
   svg text{fill:var(--muted);font-size:10px}
 </style>
-<link rel="stylesheet" href="terminal.css?v=24">
+<link rel="stylesheet" href="terminal.css?v=24.1">
 </head>
 <body data-g="t">
 <div id="cmd"><span class="pr" aria-hidden="true">&gt;</span><form id="cmdF" autocomplete="off"><input id="tmQ" type="search" placeholder="szukaj, np. NVDA" aria-label="Znajdź spółkę albo okno" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="search"><div id="tmHits" hidden></div></form><div id="cmdS"></div></div>
@@ -233,7 +233,7 @@
 <div id="fnbar" hidden></div>
 <header>
   <div>
-    <h1>Swing Scanner<small>v24</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v24.1</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -350,7 +350,7 @@
   To filtr do generowania pomysłów, nie rekomendacja kupna/sprzedaży ani doradztwo inwestycyjne. Dane z darmowych źródeł mogą być opóźnione lub niepełne.
 </footer>
 <script src="config.js"></script>
-<script src="terminal.js?v=24"></script>
+<script src="terminal.js?v=24.1"></script>
 <script>          // bez terminal.js (np. raport zapisany na dysku) reszta strony ma działać dalej
 if(typeof tmInit !== 'function'){ ['renderTM', 'tmPoll', 'tiLoad', 'tmCo', 'tmOpen', 'tmGo', 'fnBar'].forEach(k => window[k] = () => {}); Object.assign(window, {TM: null, tmCard: null, SX: {}, SETS: {ql(){}}}); }
 </script>
@@ -2509,7 +2509,7 @@ document.addEventListener('click', e => {
   if(cl){ if(cl.dataset.close === 'modal') $('#modal').hidden = true; else closeDetail(); return; }
   const st = e.target.closest('[data-star]');
   if(st){ const t = st.dataset.star; setWatch(t, !isW(t)); refreshAll(); const d = $('#dStar'); if(d && st === d) d.textContent = isW(t) ? '★ Obserwujesz' : '☆ Obserwuj'; e.stopPropagation(); return; }
-  const gb = e.target.closest('#grp button'); if(gb){ const g = gb.dataset.g; if(g === 'q'){ $('#tmQ').focus(); $('#tmQ').select(); return; } if(g === 't' && (tab === 'tm' || tab === 'pm')){ tmGo('pulpit'); return; } setTab(g === 't' ? 'tm' : GLAST[g]); window.scrollTo({top: 0}); return; }
+  const gb = e.target.closest('#grp button'); if(gb){ const g = gb.dataset.g; if(g === 'q'){ $('#tmQ').focus(); $('#tmQ').select(); return; } if(g === 't' && (tab === 'tm' || tab === 'pm')){ tmGo('pulpit'); return; } closeDetail(true); setTab(g === 't' ? 'tm' : GLAST[g]); window.scrollTo({top: 0}); return; }
   if(e.target.closest('[data-mylist]')){ SETS.ql('my'); tmGo('listy'); return; }
   const tb = e.target.closest('#tabs button[data-tab]'); if(tb){ setTab(tb.dataset.tab); return; }
   if(e.target.closest('#regimeBtn')){ $('#mktMore').classList.toggle('open'); return; }

@@ -201,6 +201,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert out["low"] == {"def": 40, "ok": True, "search": True, "all": True, "saved": "0", "back": True, "why": True, "card": True}
     assert out["buzz"] == {"rows": 3, "xss": True, "tag": True, "det": True, "live": True, "size": 0, "plan": True, "nopump": True,
                            "kind": [True, True, "flew", True], "kindOff": True, "kindSel": "flew", "kindAll": True}
+    assert out["x"] == [True, True]                       # krzyżyk da się kliknąć na górze i po przewinięciu
     assert out["nav"] == {"tm": True, "o": 8, "s": 4, "m": 3, "hash": "#j", "my": ["tm", "listy", "my"], "q": "tmQ"}
     tm = out["tm"]
     assert tm.pop("bad") == [] and tm.pop("er") == " 2024 2025 2026|1 kw. do 03 1.00 2.00 3.00|2 kw. do 06 1.10 2.10 3.10|3 kw. do 09 1.20 2.20 3.20|4 kw. do 12 1.30 2.30 4.00*|Rok 4.60 8.60 13.00*"

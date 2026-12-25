@@ -458,6 +458,7 @@ srv.listen(0, '127.0.0.1', async () => {
     await page.click('tr[data-mfo] >> nth=0');
     const t = await page.locator('tr[data-mfo]').first().getAttribute('data-mfo').catch(() => null);
     out.detail = t || 'ok';
+    out.x = await page.evaluate(() => { const D = $('#detail'), hit = () => { const b = D.querySelector('[data-close=detail]').getBoundingClientRect(), e = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return !!e && !!e.closest('[data-close=detail]'); }; D.style.transition = 'none'; const at = D.scrollTop; D.scrollTop = 0; const r = [hit()]; D.scrollTop = 600; r.push(D.scrollTop > 100 && hit()); D.scrollTop = at; return r; });
     await see('detail', 'body');
     await page.goto(`http://127.0.0.1:${srv.address().port}/#tt`);
     await page.reload();
