@@ -18,8 +18,6 @@ def frames():
     for c, p, u in [("Assets", "CY2026Q3I", "USD"), ("Assets", "CY2026Q2I", "USD"), ("Revenues", "CY2026Q3", "USD"), ("RevenueFromContractWithCustomerExcludingAssessedTax", "CY2026Q3", "USD"), ("NetIncomeLoss", "CY2026Q3", "USD"), ("NetIncomeLoss", "CY2025", "USD"), ("NetIncomeLoss", "CY2025Q4", "USD"), ("EarningsPerShareDiluted", "CY2026Q3", "USD-per-shares"), ("NetCashProvidedByUsedInOperatingActivities", "CY2026Q3", "USD"), ("NetCashProvidedByUsedInOperatingActivities", "CY2025", "USD"), ("NetCashProvidedByUsedInOperatingActivities", "CY2026Q1", "USD")]:
         out.append(frame(c, p, u)); time.sleep(.15)
     return out
-def tick():
-    r = requests.get("https://www.sec.gov/include/ticker.txt", headers=UA, timeout=15); r2 = requests.get("https://www.sec.gov/files/company_tickers_exchange.json", headers=UA, timeout=15); return r.status_code, r.text[:80], r2.status_code, r2.text[:120]
 def qs(t, m):
     j = sc.yahoo_get(f"https://query2.finance.yahoo.com/v10/finance/quoteSummary/{t}", {"modules": m, "formatted": "false"}).json()["quoteSummary"]["result"][0]; return short(j, 2), len(json.dumps(j)) // 1024
 def opt(t):
@@ -44,16 +42,18 @@ def deep():
 def finra():
     b = {"limit": 5000, "compareFilters": [{"fieldName": "settlementDate", "fieldValue": "2026-12-15", "compareType": "EQUAL"}]}
     r = requests.post("https://api.finra.org/data/group/otcMarket/name/consolidatedShortInterest", json=b, headers={**UA, "Accept": "application/json"}, timeout=30); return r.status_code, len(r.content), r.text[:700]
-def f4():
-    h = requests.get("https://data.sec.gov/submissions/CIK0001500435.json", headers=UA, timeout=20).json()["filings"]["recent"]; i = h["form"].index("4"); a = h["accessionNumber"][i].replace("-", ""); u = f"https://www.sec.gov/Archives/edgar/data/1500435/{a}/{h['primaryDocument'][i].split('/')[-1]}"
-    k = next(n for n in range(len(h["form"])) if h["form"][n] == "8-K"); v = f"https://www.sec.gov/Archives/edgar/data/1500435/{h['accessionNumber'][k].replace('-', '')}/{h['primaryDocument'][k]}"
-    return [(r.status_code, u2, r.text[:200]) for u2 in (u, v) for r in [requests.get(u2, headers=UA, timeout=15)]]
-J = {"ramki SEC": frames, "tickery SEC": tick, "prognozy": lambda: qs("NVDA", "earningsTrend,earningsHistory"), "właściciele": lambda: qs("NVDA", "institutionOwnership,fundOwnership,majorHoldersBreakdown"), "firma": lambda: qs("UUUU", "assetProfile,insiderTransactions,netSharePurchaseActivity,summaryDetail,price"), "opcje": lambda: opt("NVDA"), "szereg": lambda: ts("NVDA"), "notowania": quotes, "wzmianki": lambda: mention("NVIDIA"), "strony efts": efts0, "cors": cors, "kalshi": kal, "historia": deep, "finra": finra, "sec dokument": f4}
+J = {"ramki SEC": frames, "prognozy": lambda: qs("NVDA", "earningsTrend,earningsHistory"), "właściciele": lambda: qs("NVDA", "institutionOwnership,fundOwnership,majorHoldersBreakdown"), "firma": lambda: qs("UUUU", "assetProfile,insiderTransactions,netSharePurchaseActivity,summaryDetail,price"), "opcje": lambda: opt("NVDA"), "szereg": lambda: ts("NVDA"), "notowania": quotes, "wzmianki": lambda: mention("NVIDIA"), "strony efts": efts0, "cors": cors, "kalshi": kal, "historia": deep, "finra": finra}
 def one(k):
     t = time.time()
     try: v = J[k]()
     except Exception as e: v = ("BLAD", e.__class__.__name__, str(e)[:200])
     return k, time.time() - t, v
-sc.yahoo_quotes(["AAPL"])
-with ThreadPoolExecutor(6) as ex:
-    for k, t, v in ex.map(one, J): print("WYNIK", k, f"[{t:.1f}s]", str(v)[:3800], flush=True)
+Y = {"prognozy", "właściciele", "firma", "opcje", "szereg", "notowania", "historia"}
+def run(ks, n):
+    with ThreadPoolExecutor(n) as ex:
+        for k, t, v in ex.map(one, ks): print("WYNIK", k, f"[{t:.1f}s]", str(v)[:3800], flush=True)
+run([k for k in J if k not in Y], 5)
+ok = False
+try: ok = bool(sc.yahoo_quotes(["AAPL"]))
+except Exception as e: print("WYNIK yahoo niedostępne", e.__class__.__name__, str(e)[:100])
+if ok: run([k for k in J if k in Y], 2)
