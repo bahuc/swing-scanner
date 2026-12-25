@@ -77,7 +77,7 @@ SUMMARY = {"financialData": {"totalRevenue": 100, "revenueGrowth": 0.5, "profitM
 def test_wyniki_finansowe_raz_na_tydzien(sc, db, monkeypatch):
     f = sc.fund_row(SUMMARY, "2026-12-25")
     assert [x["q"] for x in f["q"]] == ["4Q2025", "1Q2026"] and f["q"][1] == {"q": "1Q2026", "r": 20, "e": 2, "a": 1, "x": 0.9, "d": None}
-    assert f["rec"] == [1, 2, 0, 0, 0] and f["tg"] == [1, 2, 3] and f["debt"] is None and f["ne"]["est"] == 1 and len(f["about"]) <= 421 and f["beta"] == 1.23
+    assert f["rec"] == [1, 2, 0, 0, 0] and f["tg"] == [1, 2, 3] and f["debt"] is None and f["ne"]["est"] == 1 and len(f["about"]) <= 701 and f["beta"] == 1.23
     assert sc.fund_row({}, "2026-12-25")["q"] is None                                    # brak danych nie psuje karty
     asked = []
     monkeypatch.setattr(sc.time, "sleep", lambda s: None)
