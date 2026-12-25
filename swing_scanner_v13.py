@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v23.1"
+VERSION = "v23.2"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -1331,18 +1331,25 @@ def fetch_earnings(tickers, cache, budget_s=90):
     return added
 
 
+def yf_info(t):
+    """Dane spółki z Yahoo. Gdy Yahoo odmawia, yfinance oddaje prawie pusty słownik zamiast błędu: to awaria, a nie „brak danych”."""
+    import yfinance as yf
+    i = yf.Ticker(t).info or {}
+    if not (i.get("quoteType") or i.get("marketCap") or i.get("sector")):
+        raise ValueError("pusta odpowiedź Yahoo")
+    return i
+
+
 def fetch_sectors(tickers, cache, limit=60):
     """Sektory spółek z Yahoo (wolne, więc z limitem na uruchomienie; wynik trafia do cache).
     cache: dict ticker -> sektor ('-' = nieznany). Zwraca liczbę nowych wpisów."""
-    import yfinance as yf
-    todo = [t for t in tickers if t not in cache][:limit]
+    todo = sorted((t for t in tickers if cache.get(t, "-") == "-"), key=lambda t: t in cache)[:limit]      # najpierw nowe, potem dotąd nieznane
     added = fails = 0
     for t in todo:
         try:
-            info = yf.Ticker(t).info or {}
-            sec = sv(info.get("sector"))
-            cache[t] = sec or "-"
-            added += 1
+            sec = sv(yf_info(t).get("sector")) or "-"
+            added += cache.get(t) != sec
+            cache[t] = sec
             fails = 0
         except Exception:
             fails += 1
@@ -1360,16 +1367,16 @@ FACTS_DAYS = 7                                     # float i short zmieniają si
 
 def fetch_facts(tickers, cache, budget_s):
     """Wartość spółki, float i % sprzedanych na krótko z Yahoo. cache: {ticker: {c: dzień, m, f, s}}. Zwraca nowe wpisy."""
-    import yfinance as yf
     today = now_eastern().date()
     old, t0, new, fails = (today - dt.timedelta(days=FACTS_DAYS)).isoformat(), time.time(), {}, 0
     for t in tickers:
-        if (cache.get(t) or {}).get("c", "") > old:
+        c = cache.get(t) or {}
+        if c.get("c", "") > old and (c.get("m") or c.get("f")):      # wpis bez żadnej liczby sprawdzamy ponownie
             continue
         if fails >= 6 or time.time() - t0 > budget_s:
             break
         try:
-            i = yf.Ticker(t).info or {}
+            i = yf_info(t)
             new[t] = {"c": today.isoformat(), "m": i.get("marketCap"), "f": i.get("floatShares"), "s": r2(i.get("shortPercentOfFloat"), 4)}
             fails = 0
         except Exception:

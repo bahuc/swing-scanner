@@ -199,3 +199,18 @@ def test_odnowienie_sesji_yahoo(sc, monkeypatch):
         assert st.asked == 1
     finally:
         sc.YSES.update(n=0)
+
+
+def test_odmowa_yahoo_to_nie_brak_sektora(sc, monkeypatch):
+    import sys
+    import types
+    info = {"PANW": {"sector": "Technology", "quoteType": "EQUITY", "marketCap": 1e11, "floatShares": 5e8}, "NEW": {"sector": "Energy"}, "SPAC": {"quoteType": "EQUITY"}, "BAD": {"trailingPegRatio": None}}
+    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(Ticker=lambda t: types.SimpleNamespace(info=info[t])))
+    monkeypatch.setattr(sc.time, "sleep", lambda s: None)
+    cache = {"PANW": "-", "MU": "Technology"}
+    assert sc.fetch_sectors(["PANW", "MU", "NEW", "BAD", "SPAC"], cache) == 3                  # zły wpis „-” naprawiony, odmowa niezapisana
+    assert cache == {"PANW": "Technology", "MU": "Technology", "NEW": "Energy", "SPAC": "-"}
+    assert sc.fetch_sectors(["SPAC"], cache) == 0                                              # naprawdę nieznany: bez zapisu do bazy
+    today = sc.now_eastern().date().isoformat()
+    facts = sc.fetch_facts(["PANW", "BAD", "MU"], {"PANW": {"c": today, "m": None, "f": None}, "MU": {"c": today, "m": 1, "f": 1}}, 30)
+    assert set(facts) == {"PANW"} and facts["PANW"]["m"] == 1e11

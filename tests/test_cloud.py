@@ -153,7 +153,7 @@ def test_float_i_short_z_yahoo(sc, clock, monkeypatch):
     class T:
         def __init__(self, t):
             asked.append(t)
-            self.info = {"marketCap": 4e6, "floatShares": 1e6, "shortPercentOfFloat": 0.215} if t == "AAA" else {} if t == "BBB" else 1 / 0
+            self.info = {"marketCap": 4e6, "floatShares": 1e6, "shortPercentOfFloat": 0.215} if t == "AAA" else {"quoteType": "EQUITY"} if t == "BBB" else 1 / 0
     monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(Ticker=T))
     cache = {"OLD": {"c": "2026-12-10", "f": 5}, "NEW": {"c": "2026-12-23", "f": 7}}
     new = sc.fetch_facts(["AAA", "BBB", "CCC", "NEW", "OLD"], cache, 60)
