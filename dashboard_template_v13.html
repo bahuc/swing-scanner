@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v22.1</title>
+<title>Swing Scanner v23</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -125,6 +125,20 @@
   .pdwhy{border-left:4px solid var(--accent);background:var(--bg);border-radius:8px;padding:10px 12px;margin:10px 0;font-size:14px;line-height:1.5} .pdwhy .t{display:block;font-size:15px;margin-bottom:4px} .pdwhy div+div{margin-top:6px}
   .pmsrc{display:flex;flex-wrap:wrap;gap:6px;padding:10px 24px} .pmsrc button{white-space:nowrap} .pmsrc button span{opacity:.75;font-size:12px} @media (max-width:800px){.pmsrc{padding:8px 12px 10px}}
   .ahb{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid currentColor;border-radius:6px;font:600 11px/17px system-ui,sans-serif;white-space:nowrap;vertical-align:middle;opacity:.95} .ahline{margin:8px 0;font-size:14px}
+  /* Terminal */
+  #tmTop{position:relative;margin-bottom:12px;max-width:620px} #tmQ{width:100%;font-size:16px;padding:12px 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--text)} #tmQ:focus{outline:none;border-color:var(--accent)}
+  #tmHits{position:absolute;z-index:6;left:0;right:0;top:calc(100% + 4px);background:var(--panel2);border:1px solid var(--line);border-radius:10px;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.45)} #tmHits[hidden]{display:none} #tmHits button{display:block;width:100%;text-align:left;border:0;border-radius:0;background:none;padding:11px 14px;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} #tmHits button:hover{background:var(--panel)}
+  .tm2{display:grid;grid-template-columns:minmax(0,1fr);gap:0 18px} @media(min-width:1000px){.tm2{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:start}}
+  .tmh{margin:14px 0 6px;font-size:13px;color:var(--muted);font-weight:600} .tmg{display:grid;grid-template-columns:repeat(auto-fill,minmax(106px,1fr));gap:8px}
+  .tmt{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-variant-numeric:tabular-nums;font-size:13px;min-width:0;display:flex;flex-direction:column} .tmt .n{color:var(--muted);font-size:11.5px;line-height:1.3;margin-bottom:auto} .tmt .p{font-size:16px;font-weight:700;margin-top:2px;white-space:nowrap} .tmt svg{width:100%;height:20px;margin-top:4px;display:block}
+  .tmr{display:grid;grid-template-columns:minmax(0,1fr) auto 72px;gap:10px;align-items:center;padding:8px 2px;border-top:1px solid var(--line);cursor:pointer;font-variant-numeric:tabular-nums} .tmr>div:nth-child(2){text-align:right} .tmr>b{text-align:right} .tmr .mut,.tmr .nmx{font-size:11.5px} .tmr .nmx{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tmmap{display:grid;grid-template-columns:repeat(auto-fill,minmax(62px,1fr));gap:4px} .tmmap button{border:0;border-radius:6px;padding:8px 2px;color:var(--text);text-align:center;min-width:0} .tmmap b{display:block;font-size:12.5px} .tmmap span{font-size:11.5px}
+  .tmn{list-style:none;margin:0;padding:0} .tmn li{padding:9px 0;border-top:1px solid var(--line);line-height:1.4} .tmn li:first-child{border-top:0} .tmn a{color:var(--text);text-decoration:none;font-size:14px;overflow-wrap:anywhere} .tmn a:hover{text-decoration:underline} .tmn .mut{font-size:12px;margin-top:3px} .tmn .sm{padding:1px 7px;font-size:11.5px}
+  .tmnews a{color:var(--accent2)} .tmnews .tmn a{color:var(--text)} #nfK{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 8px;font-size:16px;max-width:100%}
+  .tmhead{display:flex;justify-content:space-between;gap:12px;align-items:flex-start} .tmhead .big{font-size:26px;font-weight:700;white-space:nowrap;line-height:1.2} .tmtt{margin:0;font-size:24px;font-family:var(--mono)}
+  .tmf{list-style:none;margin:0;padding:0} .tmf li{padding:4px 0 4px 26px;position:relative} .tmf li:before{content:'•';position:absolute;left:6px;color:var(--muted)} .tmf li.ok:before{content:'✔';color:var(--good);left:2px} .tmf li.no:before{content:'⚠';color:var(--warn);left:2px}
+  .tmq{min-width:0;font-size:13px} .tmq th,.tmq td{padding:7px 4px} .tmq th{position:static;background:none;cursor:default;font-size:12px} .tmq td i{display:block;height:3px;border-radius:2px;background:var(--accent2);margin:3px 0 0 auto;opacity:.7}
+  .tmrec{display:flex;gap:2px;height:10px;border-radius:5px;overflow:hidden;margin:8px 0} #tabTM .box .chart{margin-top:0}
   .simft{margin-top:9px;font-size:12px;color:var(--muted)}
   .secgrid{columns:4;column-gap:18px;font-size:13px;margin-top:4px} .secgrid>div{display:flex;justify-content:space-between;gap:8px;padding:5px 4px;break-inside:avoid;border-bottom:1px solid var(--line)} .secgrid [data-sec]{cursor:pointer} .secgrid .on{background:#13233a;border-radius:5px}
   @media(max-width:900px){.secgrid{columns:2}}
@@ -226,7 +240,7 @@
 <body>
 <header>
   <div>
-    <h1>Swing Scanner<small>v22.1</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v23</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -240,6 +254,7 @@
 
 <nav id="tabs" class="tabs">
   <button data-tab="scan" class="on">Skaner</button>
+  <button data-tab="tm">🖥️ Terminal</button>
   <button data-tab="top">🎯 Top typy</button>
   <button data-tab="mf">Mój filtr</button>
   <button data-tab="bz">🔥 Głośno</button>
@@ -255,6 +270,13 @@
   <button data-tab="tt2">🐢 Żółw 2</button>
   <button data-tab="rules">Zasady</button>
 </nav>
+
+<section id="tabTM" class="tab" hidden>
+  <div class="pad" style="padding-top:14px">
+    <div id="tmTop"><input id="tmQ" type="search" placeholder="Znajdź spółkę, np. NVDA albo Micron" aria-label="Znajdź spółkę" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="search"><div id="tmHits" hidden></div></div>
+    <div id="tmArea"></div>
+  </div>
+</section>
 
 <section id="tabScan" class="tab">
   <div class="bar" id="scanBar">
@@ -494,10 +516,11 @@ function openModal(){ renderModal(); $('#modal').hidden = false; }
 function setTab(n){
   tab = n;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === n));
-  const ids = {scan:'#tabScan', mf:'#tabMF', bz:'#tabBZ', pd:'#tabPD', top:'#tabTop', bear:'#tabBear', sg:'#tabSG', sim:'#tabSim', sim2:'#tabSim2', pm:'#tabPM', bt:'#tabBT', j:'#tabJ', tt:'#tabT', tt2:'#tabT2', rules:'#tabR'};
+  const ids = {scan:'#tabScan', tm:'#tabTM', mf:'#tabMF', bz:'#tabBZ', pd:'#tabPD', top:'#tabTop', bear:'#tabBear', sg:'#tabSG', sim:'#tabSim', sim2:'#tabSim2', pm:'#tabPM', bt:'#tabBT', j:'#tabJ', tt:'#tabT', tt2:'#tabT2', rules:'#tabR'};
   Object.keys(ids).forEach(k => { $(ids[k]).hidden = k !== n; });
   try { history.replaceState(null, '', n === 'scan' ? location.pathname + location.search : '#' + n); } catch(e) {}
   if(n === 'bt' || n === 'tt' || n === 'mf') loadBT(false);
+  if(n === 'tm'){ tmPoll(); tiLoad(); }
   if(n === 'pm'){ pmPoll(false); pmOwn(); }
   if(n === 'bz') bzPoll();
   if(n === 'pd') pdPoll();
@@ -507,7 +530,7 @@ function setTab(n){
   if(n === 'tt2') t2Poll();
   renderTab();
 }
-function renderTab(){ if(tab === 'scan') render(); else if(tab === 'top' || tab === 'bear') renderSys(tab); else if(tab === 'pm') renderPM(); else if(tab === 'bt') renderBT(); else if(tab === 'j') renderJournal(); else if(tab === 'tt') renderTurtle(); else if(tab === 'tt2') renderT2(); else if(tab === 'mf') renderMF(); else if(tab === 'sim2') renderSim2(); else if(tab === 'bz') renderBZ(); else if(tab === 'pd') renderPD(); else if(tab === 'sg') renderSG(); else if(tab === 'sim') renderSim(); else renderRules(); }
+function renderTab(){ if(tab === 'scan') render(); else if(tab === 'tm') renderTM(); else if(tab === 'top' || tab === 'bear') renderSys(tab); else if(tab === 'pm') renderPM(); else if(tab === 'bt') renderBT(); else if(tab === 'j') renderJournal(); else if(tab === 'tt') renderTurtle(); else if(tab === 'tt2') renderT2(); else if(tab === 'mf') renderMF(); else if(tab === 'sim2') renderSim2(); else if(tab === 'bz') renderBZ(); else if(tab === 'pd') renderPD(); else if(tab === 'sg') renderSG(); else if(tab === 'sim') renderSim(); else renderRules(); }
 function refreshAll(){ renderMarket(); renderTab(); }
 
 // ===================== pasek rynku =====================
@@ -1262,7 +1285,7 @@ try{ chR = localStorage.getItem('swing_chr') || '3m'; }catch(e){}
 if(!CR.some(x => x[0] === chR)) chR = '3m';
 let chS = 'c';                // c = świece, l = linia
 try{ chS = localStorage.getItem('swing_chs') === 'l' ? 'l' : 'c'; }catch(e){}
-const chartBox = (t, P, mark) => `<div class="sec chart" data-chart="${esc(t)}" data-lines='${esc(JSON.stringify(mark || (P ? [['stop', P.entry - 2 * P.N], ...(P.wait ? [['wejście', P.entry]] : [])] : []))).replace(/'/g, '&#39;')}'>${ahLine(t)}<div class="chh"><h3>Wykres</h3><div class="seg" role="group" aria-label="Rodzaj wykresu">${[['c', 'Świece'], ['l', 'Linia']].map(([k, l]) => `<button type="button" class="sm${k === chS ? ' pri' : ''}" data-chs="${k}" aria-pressed="${k === chS}">${l}</button>`).join('')}</div></div>
+const chartBox = (t, P, mark) => `<div class="sec chart" data-chart="${esc(t)}" data-lines='${esc(JSON.stringify(mark || (P ? [['stop', P.entry - 2 * P.N], ...(P.wait ? [['wejście', P.entry]] : [])] : []))).replace(/'/g, '&#39;')}'>${ahLine(t)}${tab === 'tm' ? '' : `<div class="dbtns" style="margin:0 0 10px"><button type="button" class="sm" data-card="${esc(t)}">🖥️ Karta spółki: wyniki, newsy, analitycy</button></div>`}<div class="chh"><h3>Wykres</h3><div class="seg" role="group" aria-label="Rodzaj wykresu">${[['c', 'Świece'], ['l', 'Linia']].map(([k, l]) => `<button type="button" class="sm${k === chS ? ' pri' : ''}" data-chs="${k}" aria-pressed="${k === chS}">${l}</button>`).join('')}</div></div>
   <div class="rng" role="group" aria-label="Zakres wykresu">${CR.map(([k, l]) => `<button type="button" class="sm${k === chR ? ' pri' : ''}" data-chr="${k}" aria-pressed="${k === chR}">${l}</button>`).join('')}</div><div class="chw"></div><div class="chv"></div></div>`;
 async function chLoad(t, k){
   const c = CH[t] = CH[t] || {}, [node, ttl] = CHS[k];
@@ -2476,6 +2499,142 @@ function renderRules(){
     </div>`;
 }
 
+// ===================== zakładka TERMINAL: cały rynek na jednym ekranie i karta każdej płynnej spółki =====================
+let TM = null, TN = null, TI = null, tmBusy = false, tmCard = null, tmMv = 'up', tmMore = 25, tiBusy = false;
+let NF = {l: '', k: ''}; try{ NF = {...NF, ...JSON.parse(localStorage.getItem('swing_nf') || '{}')}; }catch(e){}
+const CO = {};             // karta: ticker -> {co, fund, news, ts}
+// [klucz, nazwa, miejsca po przecinku, dopisek, 1 = wzrost to zła wiadomość]
+const TMT = [['Giełda USA', [['spx', 'S&P 500', 0], ['ndq', 'Nasdaq', 0], ['dow', 'Dow Jones', 0], ['rut', 'Małe spółki (Russell)', 0], ['vix', 'VIX, strach na rynku', 1, '', 1], ['tnx', 'Obligacje 10 lat', 2, '%', 1]]],
+  ['Kontrakty (handel prawie całą dobę)', [['es', 'S&P 500 kontrakt', 0], ['nq', 'Nasdaq kontrakt', 0]]],
+  ['Surowce', [['oil', 'Ropa WTI', 2, ' $'], ['gas', 'Gaz ziemny', 2, ' $'], ['gold', 'Złoto', 0, ' $'], ['silver', 'Srebro', 2, ' $'], ['copper', 'Miedź', 2, ' $']]],
+  ['Waluty i krypto', [['dxy', 'Siła dolara', 1], ['eurusd', 'EUR/USD', 4], ['gbpusd', 'GBP/USD', 4], ['usdpln', 'USD/PLN', 3], ['gbppln', 'GBP/PLN', 3], ['btc', 'Bitcoin', 0, ' $'], ['eth', 'Ethereum', 0, ' $']]]];
+const NTOP = [['', 'wszystkie tematy'], ['fed', 'Fed i stopy procentowe'], ['makro', 'Inflacja i gospodarka'], ['ai', 'AI i chipy'], ['polityka', 'Trump, cła, Chiny'], ['surowce', 'Ropa, złoto, surowce'], ['krypto', 'Krypto'], ['wyniki', 'Wyniki spółek']];
+const big$ = (x, d) => Number(x).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
+const big = x => x == null ? '–' : (x < 0 ? '−' : '') + (Math.abs(x) >= 1e12 ? (Math.abs(x) / 1e12).toFixed(2) + ' bln' : money(Math.abs(x)));
+const getJ = async p => (await fetch(`${DB}/swing/${p}.json`, {cache: 'no-store'})).json();
+async function tmPoll(){
+  if(!DB || LIVE || tmBusy) return;
+  tmBusy = true;
+  try{
+    const ts = await getJ('term/ts');
+    if(ts && (!TM || TM.ts !== ts)){
+      const d = await getJ('term');
+      if(d){ const old = TM && TM.news_ts; TM = d; if(!TN || old !== d.news_ts){ const n = await getJ('tnews'); TN = {ts: (n && n.ts) || 0, r: arr(n && n.r).filter(x => x && x.t && /^https:\/\//.test(x.u))}; } }
+    } else if(!ts && !TM) TM = {ts: 0};
+    if(tab === 'tm') softRender();
+  }catch(e){}
+  finally{ tmBusy = false; }
+}
+async function tiLoad(){          // lista spółek do wyszukiwarki: raz, przy pierwszym użyciu
+  if(TI || tiBusy || !DB) return; tiBusy = true;
+  try{ TI = Object.entries(await getJ('term_idx') || {}).map(([t, n]) => [t, String(n || '')]); if(document.activeElement === $('#tmQ')) tmHits(); }catch(e){}
+  finally{ tiBusy = false; }
+}
+const tmFind = q => {
+  q = q.trim().toLowerCase(); if(!q) return [];
+  const L = TI && TI.length ? TI : ((DATA && DATA.results) || []).map(r => [r.ticker, r.name]), rank = ([t, n]) => { t = t.toLowerCase(); n = n.toLowerCase(); return t === q ? 0 : t.startsWith(q) ? 1 : n.startsWith(q) ? 2 : n.includes(' ' + q) ? 3 : n.includes(q) && q.length > 2 ? 4 : 9; };
+  return L.map(x => [rank(x), x]).filter(x => x[0] < 9).sort((a, b) => a[0] - b[0] || a[1][0].length - b[1][0].length || (a[1][0] < b[1][0] ? -1 : 1)).slice(0, 8).map(x => x[1]);
+};
+function tmHits(){
+  const q = $('#tmQ').value, H = tmFind(q), el = $('#tmHits');
+  el.hidden = !q.trim();
+  el.innerHTML = H.map(([t, n]) => `<button type="button" data-card="${esc(t)}"><b>${esc(t)}</b> <span class="mut">${esc(n)}</span></button>`).join('') || `<div class="mut" style="padding:10px 12px">${TI ? 'Nie mam takiej spółki. Karty są dla firm z USA z obrotem ponad 5 mln $ dziennie.' : 'Szukam…'}</div>`;
+}
+async function tmOpen(t){
+  t = String(t || '').toUpperCase(); if(!t) return;
+  closeDetail(true); tmCard = t; $('#tmQ').value = ''; $('#tmHits').hidden = true; $('#tmQ').blur();
+  if(tab !== 'tm') setTab('tm'); else renderTM();
+  window.scrollTo({top: Math.max(0, $('#tabTM').getBoundingClientRect().top + scrollY - 8)});
+  sgPoll(); topPoll(); pdPoll();
+  await tmCo(t);
+}
+async function tmCo(t){
+  const c = CO[t]; if(!DB || (c && Date.now() / 1000 - c.ts < 300)) return;
+  try{ const k = encodeURIComponent(t), [co, fund, news] = await Promise.all([getJ('co/' + k), getJ('fund/' + k), getJ('cnews/' + k)]);
+    CO[t] = {co, fund, news: arr(news && news.r).filter(x => x && x.t && /^https:\/\//.test(x.u)), nts: news && news.ts, ts: Date.now() / 1000}; }
+  catch(e){ CO[t] = c || {err: 1, ts: 0}; }
+  if(tab === 'tm' && tmCard === t) renderTM();
+}
+const agoS = ts => { const m = Math.max(0, Math.round((Date.now() / 1000 - ts) / 60)); return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} godz.` : `${Math.floor(m / 1440)} dni`.replace(/^1 dni/, '1 dzień'); };
+const newsRow = (x, own) => `<li><a href="${esc(x.u)}" target="_blank" rel="noopener noreferrer">${esc(x.t)}</a><div class="mut">${x.l === 'pl' ? '<span class="flag blue">PL</span>' : ''}${esc(x.s)} · ${agoS(x.ts)} temu${own ? '' : arr(x.c).map(t => ` <button type="button" class="sm" data-card="${esc(t)}">${esc(t)}</button>`).join('')}</div></li>`;
+function tmPut(el, html){ if(el._h !== html){ el._h = html; el.innerHTML = html; } }          // bez zmian w danych nie ruszamy wykresu ani przewinięcia
+function renderTM(){
+  const A = $('#tmArea');
+  if(!DB || LIVE) return tmPut(A, '<div class="drop empty">Terminal działa w trybie chmurowym (GitHub + Firebase).</div>');
+  if(tmCard) return tmPut(A, tmCardHtml(tmCard));
+  if(!TM) return tmPut(A, '<div class="empty">Ładuję…</div>');
+  if(!TM.q) return tmPut(A, '<div class="empty">Terminal zapełni się po najbliższym przebiegu skanera.</div>');
+  const spark = (k, up) => { const s = arr(TM.sp && TM.sp[k]); if(s.length < 5) return ''; const lo = Math.min(...s), hi = Math.max(...s), d = hi - lo || 1; return `<svg viewBox="0 0 100 22" preserveAspectRatio="none" aria-hidden="true"><polyline points="${s.map((v, i) => `${(i / (s.length - 1) * 100).toFixed(1)},${(20 - (v - lo) / d * 18).toFixed(1)}`).join(' ')}" fill="none" stroke="${up ? 'var(--good)' : 'var(--bad)'}" stroke-width="1.5" vector-effect="non-scaling-stroke" opacity=".75"/></svg>`; };
+  const tile = ([k, n, d, u = '', inv]) => { const x = TM.q[k]; if(!x) return ''; const c = x.c, s = TM.sp && arr(TM.sp[k]), good = c == null ? 'mut' : Math.abs(c) < 5e-5 ? 'mut' : (c > 0) !== !!inv ? 'pos' : 'neg';
+    return `<div class="tmt" data-k="${k}"><div class="n">${esc(n)}</div><div class="p">${big$(x.p, d)}${u}</div><div class="${good}">${c == null ? '–' : spct(c, 2)}</div>${s && s.length ? spark(k, s[s.length - 1] >= s[0]) : ''}</div>`; };
+  const mv = TM.mv || {}, L = arr(mv[tmMv]), G = arr(mv.big), ses = TM.ses === 'regular' ? '<b class="pos">Giełda w USA jest otwarta.</b>' : `<b>Giełda w USA jest zamknięta</b>${TM.ses && TM.ses !== 'closed' ? ` (trwa handel: ${SESPL[TM.ses] || ''})` : ''}. Indeksy i spółki pokazują ostatnią sesję${mv.d ? ' z ' + dmy(mv.d) : ''}.`;
+  const heat = c => `background:${c >= 0 ? 'rgba(76,194,160,' : 'rgba(239,111,108,'}${Math.min(.75, .1 + Math.abs(c) * 14).toFixed(2)})`;
+  const N = ((TN && TN.r) || []).filter(x => (!NF.l || x.l === NF.l) && (!NF.k || arr(x.k).includes(NF.k)));
+  tmPut(A, `<div class="note" style="margin:0 0 4px">${ses} Odświeżono ${agoS(TM.ts)} temu.</div>
+    <div class="tm2"><div>
+      ${TMT.map(([g, T]) => `<h3 class="tmh">${g}</h3><div class="tmg">${T.map(tile).join('')}</div>`).join('')}
+      <div class="note">Mała linia to ostatnie 30 sesji.</div>
+      <div class="box"><h3>Największe ruchy${mv.d ? ` <span class="mut" style="font-weight:400">sesja ${dmy(mv.d)}</span>` : ''}</h3>
+        <div class="dbtns" style="margin:0 0 8px">${[['up', '▲ Rosną'], ['dn', '▼ Spadają'], ['act', '💵 Największy obrót']].map(([k, l]) => `<button type="button" data-tmv="${k}" class="${tmMv === k ? 'pri' : ''}" aria-pressed="${tmMv === k}">${l}</button>`).join('')}</div>
+        ${L.map(x => `<div class="tmr" data-card="${esc(x.t)}"><div><span class="tk">${esc(x.t)}</span><div class="nmx">${esc(x.n)}</div></div><div>${big$(x.p, x.p < 1 ? 4 : 2)} $<div class="mut">obrót ${money(x.v)}</div></div><b class="${cls(x.c)}">${spct(x.c)}</b></div>`).join('') || '<p>Brak danych.</p>'}
+        <div class="note">Spółki warte ponad 300 mln $. ${mv.adv != null ? `Wśród nich rośnie <b class="pos">${mv.adv}</b>, spada <b class="neg">${mv.dec}</b>.` : ''} Duży ruch to nie sygnał kupna.</div></div>
+      ${G.length ? `<div class="box"><h3>40 największych firm</h3><div class="tmmap">${G.map(x => `<button type="button" data-card="${esc(x.t)}" style="${heat(x.c || 0)}"><b>${esc(x.t)}</b><span>${spct(x.c)}</span></button>`).join('')}</div><div class="note">Im mocniejszy kolor, tym większy ruch. Dotknij, żeby otworzyć kartę.</div></div>` : ''}
+    </div><div class="box tmnews"><h3>Newsy ${TN && TN.ts ? `<span class="mut" style="font-weight:400">sprawdzone ${agoS(TN.ts)} temu</span>` : ''}</h3>
+      <div class="dbtns" style="margin:0 0 8px;align-items:center">${[['', 'Wszystkie'], ['pl', 'Po polsku'], ['en', 'Po angielsku']].map(([k, l]) => `<button type="button" data-nfl="${k}" class="${NF.l === k ? 'pri' : ''}" aria-pressed="${NF.l === k}">${l}</button>`).join('')}
+        <select id="nfK" aria-label="Temat newsów">${NTOP.map(([k, l]) => `<option value="${k}"${NF.k === k ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+      <ul class="tmn">${N.slice(0, tmMore).map(x => newsRow(x)).join('') || '<li class="mut">Brak newsów dla tego wyboru.</li>'}</ul>
+      ${N.length > tmMore ? `<button type="button" id="tmMoreB">Pokaż więcej (${N.length - tmMore})</button>` : ''}
+      <div class="note">Tytuł otwiera artykuł na stronie serwisu. Część serwisów (np. WSJ, Bloomberg, FT) wymaga płatnego konta.</div></div></div>`);
+}
+function tmFacts(p, c, f){          // proste fakty z danych: [czy dobrze (1), uwaga (0) albo informacja (2), tekst]
+  const F = [], q = arr(f.q).filter(x => x.a != null && x.x != null), beat = q.filter(x => x.a > x.x).length;
+  if(f.rg != null) F.push(f.rg >= 0 ? [1, `Sprzedaż rośnie: <b>${spct(f.rg, 0)}</b> rok do roku.`] : [0, `Sprzedaż spada: <b>${spct(f.rg, 0)}</b> rok do roku.`]);
+  if(f.pm != null && f.rev > 0) F.push(f.pm > 0 ? [1, `Zarabia: ze 100 $ sprzedaży zostaje <b>${num(f.pm * 100, f.pm < .1 ? 1 : 0)} $</b> zysku.`] : [0, `Przynosi <b>straty</b>${f.fcf < 0 ? ` i zużywa gotówkę: ${big(-f.fcf)} w ostatnim roku` : ''}.`]);
+  if(q.length >= 3) F.push([beat * 2 > q.length ? 1 : beat * 2 < q.length ? 0 : 2, `Wyniki lepsze od prognoz: <b>${beat} z ${q.length}</b> ostatnich kwartałów.`]);
+  if(f.debt != null && f.cash != null) F.push(f.cash >= f.debt ? [1, `Ma więcej gotówki (${big(f.cash)}) niż długu (${big(f.debt)}).`] : [f.debt > 4 * f.cash ? 0 : 2, `Dług ${big(f.debt)}, gotówka ${big(f.cash)}.`]);
+  if(p && c.s200) F.push(p >= c.s200 ? [1, `Kurs jest nad średnią z 200 dni, więc długi trend jest w górę.`] : [0, `Kurs jest pod średnią z 200 dni, więc długi trend jest w dół.`]);
+  if(f.sh != null && f.sh >= .1) F.push([0, `Dużo graczy stawia na spadek: <b>${pct(f.sh)}</b> akcji sprzedanych na krótko.`]);
+  if(f.ne){ const d = Math.ceil((f.ne.d - Date.now() / 1000) / 86400); if(d >= 0 && d <= 14) F.push([0, `Wyniki ${d === 0 ? '<b>dziś</b>' : d === 1 ? '<b>jutro</b>' : `za <b>${d} dni</b>`}: cena może skoczyć w obie strony.`]); }
+  if(c.m && c.m < 3e8) F.push([0, 'Mała spółka: jej kursem łatwo ruszyć.']);
+  return F.sort((a, b) => (a[0] === 1 ? 0 : a[0] === 0 ? 1 : 2) - (b[0] === 1 ? 0 : b[0] === 0 ? 1 : 2));
+}
+function tmCardHtml(t){
+  const z = CO[t], back = '<div class="dbtns" style="margin:0 0 10px"><button type="button" id="tmBack">← Terminal</button></div>', r = DATA && DATA.results.find(x => x.ticker === t);
+  if(!z) return back + `<h2 class="tmtt">${esc(t)}</h2><div class="empty">Ładuję kartę…</div>`;
+  const c = z.co || {}, f = z.fund || {}, lv = LQ[t] && LQ[t].p != null && LQ[t].ts >= (c.t || 0) ? LQ[t] : null, p = lv ? lv.p : c.p ?? (r && r.price), chg = lv ? lv.chg : c.c ?? (r && r.ret_1d), name = c.n || (r && r.name) || ((TI || []).find(x => x[0] === t) || [])[1] || '';
+  if(!z.co && !z.fund && !r) return back + `<h2 class="tmtt">${esc(t)}</h2><div class="empty">${z.err ? 'Nie udało się pobrać karty. Sprawdź internet i spróbuj jeszcze raz.' : 'Nie mam karty tej spółki. Karty są dla firm z USA z obrotem ponad 5 mln $ dziennie i odświeżają się przy każdym skanie.'}</div>`;
+  const sg = arr(SG).filter(e => e.t === t && !e.end).sort((a, b) => b.ts - a.ts)[0], tp = TOPD && arr(TOPD.log).find(e => e.t === t && !e.end), pd = PD && arr(PD.rows).find(e => e.t === t && !e.end), bz = BZ && arr(BZ.rows).find(e => e.ticker === t && !e.stale);
+  const own = [r && `<button type="button" class="sm" data-open="${esc(t)}">Skaner: Score ${num(r.score, 0)}</button>`, sg && `<button type="button" class="sm" data-gtab="sg">📨 Sygnał ${dmy(sg.d)} po ${num(sg.p)}${p ? ` (${spct(p / sg.p - 1)})` : ''}</button>`, tp && '<button type="button" class="sm" data-gtab="top">🎯 Top typy</button>', pd && '<button type="button" class="sm" data-gtab="pd">💣 Pump &amp; dump</button>', bz && `<button type="button" class="sm" data-gtab="bz">🔥 Głośno: ${bz.m} wpisów na dobę</button>`, openSet().has(t) && '<button type="button" class="sm" data-gtab="j">📒 W Twoim dzienniku</button>'].filter(Boolean);
+  const F = tmFacts(p, c, f), K = (l, v) => v == null || v === '' ? '' : `<div><span>${l}:</span> <b>${v}</b></div>`, cur = f.cur && f.cur !== 'USD' ? ` ${esc(f.cur)}` : ' $', Q = arr(f.q), mx = Math.max(1, ...Q.map(x => Math.abs(x.r || 0)));
+  const tg = arr(f.tg), rec = arr(f.rec), rs = rec.reduce((a, b) => a + b, 0), web = /^https?:\/\//.test(f.web || '') ? f.web : '', E = encodeURIComponent(t);
+  return `${back}<div class="tmhead"><div><h2 class="tmtt"><span class="tk">${esc(t)}</span></h2><div class="mut">${esc(name)}</div></div><div style="text-align:right"><div class="big">${p == null ? '–' : big$(p, p < 1 ? 4 : 2)} $</div><b class="${cls(chg)}">${chg == null ? '' : spct(chg, 2)}</b> <span class="mut">${lv ? 'na żywo, ' + esc(lt(lv.ts)) : c.t ? esc(lt(c.t)) : ''}</span></div></div>
+    <div class="dbtns" style="margin:8px 0">${`<button type="button" class="sm" data-star="${esc(t)}">${isW(t) ? '★ Obserwujesz' : '☆ Obserwuj'}</button>`}${own.join('')}</div>
+    <div class="tm2"><div>
+      ${F.length ? `<div class="box"><h3>W skrócie</h3><ul class="tmf">${F.map(([k, x]) => `<li class="${k === 1 ? 'ok' : k === 0 ? 'no' : ''}">${x}</li>`).join('')}</ul><div class="note">To fakty z danych, a nie porada kupna.</div></div>` : ''}
+      <div class="box">${chartBox(t)}</div>
+      ${Q.length ? `<div class="box"><h3>Wyniki finansowe</h3><table class="tmq"><thead><tr><th class="l">Kwartał</th><th>Sprzedaż</th><th>Zysk</th><th>Na akcję</th><th>Prognoza</th></tr></thead><tbody>${Q.map(x => `<tr><td class="l">${esc(String(x.q).replace(/^(\d)Q20(\d\d)$/, '$1 kw. $2'))}</td><td>${big(x.r)}<i style="width:${(Math.abs(x.r || 0) / mx * 100).toFixed(0)}%"></i></td><td class="${cls(x.e)}">${big(x.e)}</td><td class="${x.a == null || x.x == null ? '' : x.a >= x.x ? 'pos' : 'neg'}">${num(x.a)}</td><td class="mut">${num(x.x)}</td></tr>`).join('')}</tbody></table>
+        <div class="note">Kwoty w${cur === ' $' ? ' dolarach' : cur}. Zielony zysk na akcję: lepiej od prognozy, czerwony: gorzej.${f.ne ? ` <b>Następne wyniki: ${new Date(f.ne.d * 1000).toLocaleDateString('pl-PL')}</b>${f.ne.est ? ' (data szacowana)' : ''}${f.ne.a != null ? `, prognoza ${num(f.ne.a)} na akcję` : ''}.` : ''}</div></div>` : ''}
+      <div class="box"><h3>Liczby</h3><div class="kv">${K('Wartość spółki', c.m ? big(c.m) + ' $' : null)}${K('Sprzedaż w roku', f.rev ? big(f.rev) + cur : null)}${K('Cena / zysk (C/Z)', c.pe != null && c.pe > 0 ? num(c.pe, 1) : f.pm < 0 ? 'strata' : null)}${K('C/Z z prognozy', c.fpe > 0 ? num(c.fpe, 1) : null)}${K('Zmiana w rok', c.y != null ? `<span class="${cls(c.y)}" style="color:inherit">${spct(c.y, 0)}</span>` : null)}${K('Szczyt / dołek z roku', c.hi ? `${num(c.hi)} / ${num(c.lo)}` : null)}${K('Od szczytu', c.hi && p ? spct(p / c.hi - 1, 0) : null)}${K('Średnia z 50 / 200 dni', c.s50 ? `${num(c.s50)} / ${num(c.s200)}` : null)}${K('Obrót dziennie', c.av && c.p ? big(c.av * c.p) + ' $' : null)}${K('Wolumen do normy', c.av && c.v ? num(c.v / c.av, 1) + '×' : null)}${K('Sprzedane na krótko', f.sh != null ? pct(f.sh) : null)}${K('Dni na odkupienie shortów', f.sr != null ? num(f.sr, 1) : null)}${K('W wolnym obrocie', f.fl ? big(f.fl) + ' akcji' : null)}${K('Mają zarząd i dyrektorzy', f.ins != null ? pct(f.ins) : null)}${K('Mają fundusze', f.inst != null ? pct(f.inst, 0) : null)}${K('Dywidenda', c.dy ? num(c.dy, 2) + '% rocznie' : null)}${K('Zmienność do rynku (beta)', f.beta != null ? num(f.beta, 1) : null)}${K('Branża', esc(f.ind || (r && r.industry) || ''))}</div></div>
+      ${tg.length === 3 || rs ? `<div class="box"><h3>Co mówią analitycy</h3>${tg.length === 3 ? `<p style="color:var(--text)">Średnia cena docelowa: <b>${num(tg[1])} $</b>${p ? ` (<b class="${cls(tg[1] / p - 1)}">${spct(tg[1] / p - 1, 0)}</b> od dziś)` : ''}. Najniższa ${num(tg[0])} $, najwyższa ${num(tg[2])} $.</p>` : ''}${rs ? `<div class="tmrec">${[['Kupuj', rec[0] + rec[1], 'var(--good)'], ['Trzymaj', rec[2], '#8a93a5'], ['Sprzedaj', rec[3] + rec[4], 'var(--bad)']].filter(x => x[1]).map(([l, n, k]) => `<i style="flex:${n};background:${k}"></i>`).join('')}</div><div>Kupuj <b>${rec[0] + rec[1]}</b> · trzymaj <b>${rec[2]}</b> · sprzedaj <b>${rec[3] + rec[4]}</b></div>` : ''}<div class="note">Analitycy zwykle są zbyt optymistyczni, więc traktuj to jako tło.</div></div>` : ''}
+      ${f.about ? `<div class="box"><h3>Czym się zajmuje <span class="mut" style="font-weight:400">(opis po angielsku)</span></h3><p lang="en">${esc(f.about)}</p><div class="note">${[f.land && esc(f.land), f.emp && big$(f.emp, 0) + ' pracowników', web && `<a href="${esc(web)}" target="_blank" rel="noopener noreferrer">strona firmy</a>`].filter(Boolean).join(' · ')}</div></div>` : ''}
+    </div><div class="box tmnews"><h3>Newsy o spółce ${z.nts ? `<span class="mut" style="font-weight:400">sprawdzone ${agoS(z.nts)} temu</span>` : ''}</h3><ul class="tmn">${z.news && z.news.length ? z.news.map(x => newsRow(x, 1)).join('') : `<li class="mut">${z.nts ? 'Brak newsów z ostatniego tygodnia.' : 'Tej spółki jeszcze nie sprawdzałem. Newsy zbieram dla ok. 500 najważniejszych firm.'}</li>`}</ul>
+      <div class="note">Więcej: <a href="https://news.google.com/search?q=${E}%20stock&hl=en-US&gl=US" target="_blank" rel="noopener noreferrer">Google News</a> · <a href="https://finance.yahoo.com/quote/${E}" target="_blank" rel="noopener noreferrer">Yahoo Finance</a> · <a href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${E}&type=8-K" target="_blank" rel="noopener noreferrer">komunikaty do SEC</a></div></div></div>`;
+}
+$('#tmQ').addEventListener('focus', tiLoad);
+$('#tmQ').addEventListener('input', () => { tiLoad(); tmHits(); });
+$('#tmQ').addEventListener('keydown', e => { if(e.key === 'Escape'){ e.target.value = ''; tmHits(); } if(e.key === 'Enter'){ e.preventDefault(); const h = tmFind(e.target.value)[0]; if(h) tmOpen(h[0]); } });
+document.addEventListener('change', e => { if(e.target.id === 'nfK'){ NF.k = e.target.value; tmMore = 25; e.target.blur(); try{ localStorage.setItem('swing_nf', JSON.stringify(NF)); }catch(x){} renderTM(); } });
+document.addEventListener('click', e => {
+  if(!e.target.closest) return;
+  const cd = e.target.closest('[data-card]'); if(cd && !e.target.closest('a')){ tmOpen(cd.dataset.card); return; }
+  const m = e.target.closest('[data-tmv]'); if(m){ tmMv = m.dataset.tmv; renderTM(); ahAll(); return; }
+  const l = e.target.closest('[data-nfl]'); if(l){ NF.l = l.dataset.nfl; tmMore = 25; try{ localStorage.setItem('swing_nf', JSON.stringify(NF)); }catch(x){} renderTM(); return; }
+  const g = e.target.closest('[data-gtab]'); if(g){ setTab(g.dataset.gtab); window.scrollTo({top: 0}); return; }
+  if(e.target.id === 'tmMoreB'){ tmMore += 40; renderTM(); return; }
+  if(e.target.id === 'tmBack'){ tmCard = null; renderTM(); return; }
+  if(!e.target.closest('#tmTop')) $('#tmHits').hidden = true;
+});
+
 // ===================== zdarzenia =====================
 document.addEventListener('click', e => {
   const cl = e.target.closest('[data-close]');
@@ -2661,10 +2820,10 @@ if(REMOTE){
   remotePoll(true); setInterval(() => remotePoll(false), 15000);
   document.addEventListener('visibilitychange', () => { if(!document.hidden){ remotePoll(false); pmPoll(false); syncNow(); } });
 }
-if(DB && !LIVE){ pmPoll(true); setInterval(() => pmPoll(false), 30000); bzPoll(); setInterval(bzPoll, 60000); sgPoll(); setInterval(sgPoll, 60000); const s2T = () => { if(tab === 'sim2') s2Poll(); if(tab === 'tt2') t2Poll(); if(tab === 'pd') pdPoll(); if(tab === 'top' || tab === 'bear') topPoll(); }; s2T(); setInterval(s2T, 60000); syncNow(); setInterval(syncNow, 60000); }
+if(DB && !LIVE){ pmPoll(true); setInterval(() => pmPoll(false), 30000); bzPoll(); setInterval(bzPoll, 60000); sgPoll(); setInterval(sgPoll, 60000); const s2T = () => { if(tab === 'sim2') s2Poll(); if(tab === 'tt2') t2Poll(); if(tab === 'pd') pdPoll(); if(tab === 'tm'){ tmPoll(); if(tmCard) tmCo(tmCard); } if(tab === 'top' || tab === 'bear') topPoll(); }; s2T(); setInterval(s2T, 60000); syncNow(); setInterval(syncNow, 60000); }
 if('serviceWorker' in navigator && location.protocol.startsWith('http') && !LIVE){ navigator.serviceWorker.register('sw.js').catch(() => {}); }
 
-{ const h = location.hash.slice(1); if(['mf', 'top', 'bear', 'bz', 'pd', 'sg', 'sim', 'sim2', 'pm', 'bt', 'j', 'tt', 'tt2', 'rules'].includes(h)) tab = h; }
+{ const h = location.hash.slice(1); if(['mf', 'tm', 'top', 'bear', 'bz', 'pd', 'sg', 'sim', 'sim2', 'pm', 'bt', 'j', 'tt', 'tt2', 'rules'].includes(h)) tab = h; }
 init();
 setTab(tab);
 if(SYNC) setSync('', '');

@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v22.1"
+VERSION = "v23"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -1623,9 +1623,23 @@ def charts_daily_save(prices, tickers, full=False):
         b = chart_daily(df)
         if b and CHARTED.get(t) != b["t"][-1]:
             new[t] = b
-    if new and fb_put("swing/chart", new, critical=False, merge=not full):
-        CHARTED.update({t: b["t"][-1] for t, b in new.items()})
+    keys = list(new)
+    for i in range(0, len(keys), 300):                     # paczki, bo cały rynek to kilkanaście MB
+        part = {t: new[t] for t in keys[i:i + 300]}
+        if fb_put("swing/chart", part, critical=False, merge=not full or i > 0):
+            CHARTED.update({t: b["t"][-1] for t, b in part.items()})
     return len(new)
+
+
+def liquid_tickers(prices):
+    """Spółki, które mają kartę w Terminalu: średni obrót z 20 sesji co najmniej TERM_DV."""
+    out = []
+    for t, df in prices.items():
+        if re.fullmatch(r"[A-Z]{1,5}", t) and t not in FUNDS and t in EXCH and len(df) >= 2:
+            z = df.tail(20)
+            if float((z["Close"] * z["Volume"]).mean()) >= TERM_DV:
+                out.append(t)
+    return out
 
 
 def charts_intraday_save():
@@ -3474,6 +3488,395 @@ def live_extra():
     return signals_active() | pump_live() | sys_live()
 
 
+# --------------------------------------------------------------------------- #
+# Zakładka „Terminal”: rynek, największe ruchy i newsy z wielu serwisów na jednym ekranie oraz karta każdej płynnej spółki.
+# swing/term = kafelki rynku, ruchy i giganci; swing/tnews = newsy; swing/term_idx = {ticker: nazwa} do wyszukiwarki;
+# na spółkę: swing/co = notowanie, swing/fund = wyniki i analitycy, swing/cnews = newsy. Dodatek: awaria nie psuje skanu.
+# --------------------------------------------------------------------------- #
+TERM_SYMS = {"spx": "^GSPC", "ndq": "^IXIC", "dow": "^DJI", "rut": "^RUT", "vix": "^VIX", "es": "ES=F", "nq": "NQ=F", "tnx": "^TNX",
+             "oil": "CL=F", "gas": "NG=F", "gold": "GC=F", "silver": "SI=F", "copper": "HG=F",
+             "dxy": "DX-Y.NYB", "eurusd": "EURUSD=X", "gbpusd": "GBPUSD=X", "usdpln": "USDPLN=X", "gbppln": "GBPPLN=X", "btc": "BTC-USD", "eth": "ETH-USD"}
+GNEWS = "https://news.google.com/rss/search"
+# (nazwa, język, adres). Tylko kanały RSS, które serwisy same udostępniają; bierzemy tytuł, link i godzinę.
+NEWS_FEEDS = (
+    ("CNBC", "en", "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100003114"),
+    ("CNBC", "en", "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=15839069"),
+    ("MarketWatch", "en", "https://feeds.content.dowjones.io/public/rss/mw_topstories"),
+    ("WSJ", "en", "https://feeds.content.dowjones.io/public/rss/RSSMarketsMain"),
+    ("Bloomberg", "en", "https://feeds.bloomberg.com/markets/news.rss"),
+    ("Financial Times", "en", "https://www.ft.com/markets?format=rss"),
+    ("Investing.com", "en", "https://www.investing.com/rss/news_25.rss"),
+    ("investingLive", "en", "https://investinglive.com/feed/news"),
+    ("Benzinga", "en", "https://www.benzinga.com/feed"),
+    ("Fed", "en", "https://www.federalreserve.gov/feeds/press_all.xml"),
+    ("Bankier", "pl", "https://www.bankier.pl/rss/gielda.xml"),
+    ("Parkiet", "pl", "https://www.parkiet.com/rss_main"),
+    ("Investing.com", "pl", "https://pl.investing.com/rss/news_25.rss"),
+    ("Google News", "pl", GNEWS + "?q=%22Wall+Street%22+when:2d&hl=pl&gl=PL&ceid=PL:pl"),
+)
+NEWS_TOPICS = [(k, re.compile(p, re.I)) for k, p in (
+    ("fed", r"\bfed\b|\bfomc\b|federal reserve|powell|interest rate|rate (cut|hike)|treasur|bond yield|stopy procentowe|stóp procentowych|obligacj|rezerwa federalna"),
+    ("makro", r"inflation|\bcpi\b|\bpce\b|\bgdp\b|jobless|payrolls?|unemployment|recession|consumer (spending|confidence)|inflacj|\bpkb\b|bezroboci|recesj"),
+    ("ai", r"\bai\b|artificial intelligence|\bchip|semiconductor|nvidia|\bamd\b|micron|broadcom|\btsmc\b|openai|anthropic|data cent(er|re)|sztuczn\w+ inteligencj|półprzewodnik|\bczip"),
+    ("polityka", r"tariff|\btrump|white house|export (control|curb|restriction)|sanction|trade (war|truce|deal)|\bchina\b|\bcł[ao]|\bceł\b|\bchin(y|ami|ach)?\b|sankcj"),
+    ("surowce", r"\boil\b|crude|\bopec|natural gas|\bgold\b|silver|copper|uranium|\brop[ay]\b|\bzłot[oa]\b|srebr|miedź|miedzi|\bgaz"),
+    ("krypto", r"bitcoin|\bbtc\b|crypto|ethereum|stablecoin|kryptowalut"),
+    ("wyniki", r"earnings|quarterly (results|profit)|revenue|guidance|profit (rises|falls|jumps|beats)|wyniki (kwartalne|finansowe|spółk)|prognoz\w* (zysk|przychod)"))]
+# Duże spółki, które w nagłówkach występują pod nazwą, a nie tickerem
+NEWS_NAMES = {n: re.compile(rf"(?<![\w-]){p}(?![\w-])") for n, p in {
+    "NVDA": "Nvidia|NVIDIA", "AAPL": "Apple", "MSFT": "Microsoft", "AMZN": "Amazon", "GOOGL": "Google|Alphabet", "META": "Meta(?! Platforms Technologies)", "TSLA": "Tesla|Tesli|Teslę", "AVGO": "Broadcom", "AMD": "AMD",
+    "MU": "Micron", "INTC": "Intel", "NFLX": "Netflix", "ORCL": "Oracle", "PLTR": "Palantir", "QCOM": "Qualcomm", "CRM": "Salesforce", "ADBE": "Adobe", "IBM": "IBM", "NKE": "Nike", "DIS": "Disney", "BA": "Boeing", "WMT": "Walmart",
+    "COST": "Costco", "JPM": "JPMorgan|JP Morgan", "GS": "Goldman Sachs|Goldman", "MS": "Morgan Stanley", "BAC": "Bank of America", "C": "Citigroup", "WFC": "Wells Fargo", "PFE": "Pfizer", "LLY": "Eli Lilly|Lilly", "MRNA": "Moderna",
+    "XOM": "Exxon(?:Mobil| Mobil)?", "CVX": "Chevron", "COIN": "Coinbase", "HOOD": "Robinhood", "GME": "GameStop", "UBER": "Uber", "SMCI": "Super Micro|Supermicro", "IONQ": "IonQ", "RIVN": "Rivian", "SNDK": "Sandisk", "PYPL": "PayPal", "SBUX": "Starbucks"}.items()}
+TERM = {"d": None, "news_ts": 0.0, "mv_ts": 0.0, "spark": None}
+TERM_NEWS_EVERY, TERM_MV_EVERY, TERM_SPARK_EVERY = 600, 300, 6 * 3600
+TERM_DV, CO_KEY = 5e6, r"[A-Z]{1,5}(-[A-Z])?"            # karta: spółki ze średnim obrotem co najmniej 5 mln $ dziennie
+FUND_DAYS = 7
+
+
+def rss_items(raw, limit=60):
+    """[(tytuł, link, czas UNIX, źródło)] z RSS albo Atom. Obcy plik: bez deklaracji encji, z limitem rozmiaru i tylko linki https."""
+    import email.utils
+    import html
+    import xml.etree.ElementTree as ET
+    if len(raw) > 3_000_000 or b"<!ENTITY" in raw[:4000].upper():
+        return []
+    out = []
+    try:
+        root = ET.fromstring(raw)
+    except ET.ParseError:
+        return []
+    for x in root.iter():
+        if x.tag.split("}")[-1] not in ("item", "entry"):
+            continue
+        f = {}
+        for c in x:
+            f.setdefault(c.tag.split("}")[-1], (c.text or "").strip() or c.get("href") or "")
+        when = f.get("pubDate") or f.get("published") or f.get("updated") or f.get("date") or ""
+        try:
+            ts = email.utils.parsedate_to_datetime(when)
+        except Exception:
+            try:
+                ts = dt.datetime.fromisoformat(when.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+        ts = (ts if ts.tzinfo else ts.replace(tzinfo=dt.timezone.utc)).timestamp()
+        title = re.sub(r"\s+", " ", re.sub(r"<[^>]{0,200}>", "", html.unescape(f.get("title") or ""))).strip()
+        if title and f.get("link", "").startswith("https://"):
+            out.append((title[:220], f["link"][:700], ts, f.get("source") or ""))
+        if len(out) >= limit:
+            break
+    return out
+
+
+def rss_get(url, params=None):
+    """(kod HTTP, treść). Osobna funkcja, żeby dało się ją podmienić w testach."""
+    r = requests.get(url, params=params, headers={"User-Agent": UA["User-Agent"], "Accept": "application/rss+xml, application/xml, text/xml, */*"}, timeout=12)
+    return r.status_code, r.content
+
+
+def news_key(title):
+    """Ten sam news z dwóch serwisów: porównujemy same litery i cyfry z początku tytułu."""
+    return re.sub(r"[^a-z0-9ąćęłńóśźż]", "", title.lower())[:60]
+
+
+def google_split(title, src):
+    """Google dopisuje źródło do tytułu („Tytuł - Bankier.pl”): (tytuł, źródło)."""
+    if src and title.endswith(" - " + src):
+        return title[:-len(src) - 3].strip(), src
+    a, _, b = title.rpartition(" - ")
+    return (a.strip(), src or b.strip()) if a and len(b) < 40 else (title, src)
+
+
+def news_mark(title):
+    """Tematy i spółki rozpoznane w tytule (dopasowanie słów, nie rozumienie tekstu)."""
+    return [k for k, rx in NEWS_TOPICS if rx.search(title)], [t for t, rx in NEWS_NAMES.items() if rx.search(title)][:3]
+
+
+def term_news(now=None):
+    """Newsy z całego rynku: [{t: tytuł, u: link, s: źródło, l: język, ts, k: tematy, c: spółki}], najnowsze najpierw."""
+    from concurrent.futures import ThreadPoolExecutor
+    now = now or time.time()
+
+    def one(f):
+        try:
+            code, raw = rss_get(f[2])
+            return f, rss_items(raw) if code == 200 else []
+        except Exception:
+            return f, []
+    with ThreadPoolExecutor(6) as ex:
+        got = list(ex.map(one, NEWS_FEEDS))
+    rows, seen = [], set()
+    for (name, lang, _), items in got:
+        for title, link, ts, src in items:
+            if name == "Google News":
+                title, src = google_split(title, src)
+            else:
+                src = name
+            k = news_key(title)
+            if k in seen or not now - 4 * 86400 < ts < now + 900:
+                continue
+            seen.add(k)
+            topics, comp = news_mark(title)
+            rows.append({"t": title, "u": link, "s": src[:30], "l": lang, "ts": round(min(ts, now)), "k": topics or None, "c": comp or None})
+    ok = {f[0] for f, items in got if items}
+    SOURCE_STATUS["newsy_rss"] = f"ok ({len(ok)} z {len({f[0] for f in NEWS_FEEDS})} serwisów)" if ok else "brak"
+    rows.sort(key=lambda r: -r["ts"])
+    keep, n = [], {"pl": 0, "en": 0}                       # osobny limit dla każdego języka, żeby polskie nie zniknęły w tłumie
+    for r in rows:
+        n[r["l"]] += 1
+        if n[r["l"]] <= {"pl": 60, "en": 110}[r["l"]]:
+            keep.append(r)
+    return keep
+
+
+def term_tiles():
+    """Kafelki rynku: {klucz: {p, c: zmiana, t: czas}}."""
+    inv = {s: k for k, s in TERM_SYMS.items()}
+    out = {}
+    for x in yahoo_quotes(list(TERM_SYMS.values())):
+        k, p, c = inv.get(x.get("symbol")), x.get("regularMarketPrice"), x.get("regularMarketChangePercent")
+        if k and p:
+            out[k] = {"p": r2(p, 4), "c": r2(c / 100, 5) if c is not None else None, "t": x.get("regularMarketTime")}
+    return out
+
+
+def term_sparks():
+    """Ostatnie 30 zamknięć dla kafelków."""
+    px, out = download_prices(list(TERM_SYMS.values()), chunk=40, period="3mo", track=False), {}
+    for k, s in TERM_SYMS.items():
+        c = px[s]["Close"].dropna().tail(30) if s in px else []
+        if len(c) >= 10:
+            out[k] = [float(f"{x:.5g}") for x in c]
+    return out
+
+
+def term_movers(quotes, n=12):
+    """Największe ruchy ostatniej sesji (spółki od 300 mln $, cena od 2 $, obrót od 5 mln $) i mapa 40 największych firm."""
+    rows, days = [], {}
+    for t, x in quotes.items():
+        p, c, v, m, ts = (x.get(k) for k in ("regularMarketPrice", "regularMarketChangePercent", "regularMarketVolume", "marketCap", "regularMarketTime"))
+        if not p or c is None or not v or not m or not ts or t in FUNDS or not re.fullmatch(CO_KEY, t):
+            continue
+        d = dt.datetime.fromtimestamp(ts, dt.timezone.utc).date().isoformat()
+        days[d] = days.get(d, 0) + 1
+        rows.append({"t": t, "n": sv(x.get("longName") or x.get("shortName"))[:40], "p": r2(p, 4), "c": r2(c / 100, 4), "v": round(p * v), "m": m, "d": d})
+    if not rows:
+        return None
+    day = max(d for d, k in days.items() if k >= max(days.values()) / 20)      # zawieszone spółki mają starą datę
+    rows = [r for r in rows if r.pop("d") == day]
+    mv = [r for r in rows if r["m"] >= 3e8 and r["p"] >= 2 and r["v"] >= 5e6 and abs(r["c"]) < 3]
+    big = sorted(rows, key=lambda r: -r["m"])
+    names, top = set(), []
+    for r in big:                                          # dwie klasy akcji tej samej firmy (GOOG i GOOGL) liczą się raz
+        k = r["n"].split()[0].lower() if r["n"] else r["t"]
+        if k not in names:
+            names.add(k)
+            top.append({"t": r["t"], "c": r["c"], "m": r["m"]})
+        if len(top) >= 40:
+            break
+    return {"d": day, "up": sorted((r for r in mv if r["c"] > 0), key=lambda r: -r["c"])[:n], "dn": sorted((r for r in mv if r["c"] < 0), key=lambda r: r["c"])[:n],
+            "act": sorted(mv, key=lambda r: -r["v"])[:n], "big": top, "adv": sum(r["c"] > 0 for r in mv), "dec": sum(r["c"] < 0 for r in mv)}
+
+
+def co_rows(quotes):
+    """{ticker: notowanie do karty} dla spółek z wystarczającym obrotem."""
+    out = {}
+    for t, x in quotes.items():
+        p, av = x.get("regularMarketPrice"), x.get("averageDailyVolume3Month") or 0
+        if not p or t in FUNDS or not re.fullmatch(CO_KEY, t) or p * av < TERM_DV:
+            continue
+        g = lambda k, nd=4: r2(x.get(k), nd) if x.get(k) is not None else None
+        out[t] = {"n": sv(x.get("longName") or x.get("shortName"))[:60], "p": r2(p, 4), "c": r2(x["regularMarketChangePercent"] / 100, 4) if x.get("regularMarketChangePercent") is not None else None,
+                  "t": x.get("regularMarketTime"), "m": x.get("marketCap"), "pe": g("trailingPE", 1), "fpe": g("forwardPE", 1), "pb": g("priceToBook", 1), "hi": g("fiftyTwoWeekHigh"), "lo": g("fiftyTwoWeekLow"),
+                  "y": r2(x["fiftyTwoWeekChangePercent"] / 100, 4) if x.get("fiftyTwoWeekChangePercent") is not None else None, "v": x.get("regularMarketVolume"), "av": av,
+                  "s50": g("fiftyDayAverage"), "s200": g("twoHundredDayAverage"), "dy": g("dividendYield", 2), "ex": x.get("fullExchangeName")}
+    return out
+
+
+FUND_MODS = "financialData,defaultKeyStatistics,earnings,summaryProfile,recommendationTrend,calendarEvents"
+
+
+def quote_summary(t):
+    """Komplet danych o spółce z Yahoo jednym zapytaniem. Osobna funkcja, żeby dało się ją podmienić w testach."""
+    from yfinance.data import YfData
+    r = YfData().get(f"https://query2.finance.yahoo.com/v10/finance/quoteSummary/{t}",
+                     params={"modules": FUND_MODS, "corsDomain": "finance.yahoo.com", "formatted": "false", "symbol": t})
+    return r.json()["quoteSummary"]["result"][0]
+
+
+def fund_row(x, day):
+    """Skrót danych finansowych do karty spółki."""
+    f, k, e, s = (x.get(n) or {} for n in ("financialData", "defaultKeyStatistics", "earnings", "summaryProfile"))
+    ch, fin = e.get("earningsChart") or {}, e.get("financialsChart") or {}
+    cal = (x.get("calendarEvents") or {}).get("earnings") or {}
+    q = {}
+    for z in fin.get("quarterly") or []:
+        q[z.get("date")] = {"q": z.get("date"), "r": z.get("revenue"), "e": z.get("earnings")}
+    for z in ch.get("quarterly") or []:
+        q.setdefault(z.get("date"), {"q": z.get("date")}).update(a=z.get("actual"), x=r2(z.get("estimate"), 3), d=z.get("reportedDate"))
+    trend = next((z for z in (x.get("recommendationTrend") or {}).get("trend") or [] if z.get("period") == "0m"), {})
+    when = next(iter(cal.get("earningsDate") or []), None)
+    about = re.sub(r"\s+", " ", sv(s.get("longBusinessSummary")))
+    if len(about) > 420:
+        about = about[:420].rsplit(" ", 1)[0] + "…"
+    return clean({"d": day, "sec": s.get("sector"), "ind": s.get("industry"), "emp": s.get("fullTimeEmployees"), "web": s.get("website"), "land": s.get("country"), "about": about or None,
+                  "cur": e.get("financialCurrency") or f.get("financialCurrency"), "rev": f.get("totalRevenue"), "rg": r2(f.get("revenueGrowth"), 4), "gm": r2(f.get("grossMargins"), 4), "pm": r2(f.get("profitMargins"), 4),
+                  "fcf": f.get("freeCashflow"), "cash": f.get("totalCash"), "debt": f.get("totalDebt"), "roe": r2(f.get("returnOnEquity"), 4), "beta": r2(k.get("beta"), 2),
+                  "sh": r2(k.get("shortPercentOfFloat"), 4), "sr": r2(k.get("shortRatio"), 1), "fl": k.get("floatShares"), "ins": r2(k.get("heldPercentInsiders"), 4), "inst": r2(k.get("heldPercentInstitutions"), 4),
+                  "tg": [f.get("targetLowPrice"), f.get("targetMeanPrice"), f.get("targetHighPrice")] if f.get("targetMeanPrice") else None, "na": f.get("numberOfAnalystOpinions"),
+                  "rec": [trend.get(n) or 0 for n in ("strongBuy", "buy", "hold", "sell", "strongSell")] if trend else None,
+                  "q": sorted((z for z in q.values() if z.get("q")), key=lambda z: (str(z["q"])[2:], str(z["q"])[:2]))[-4:] or None,
+                  "ne": {"d": when, "est": 1 if cal.get("isEarningsDateEstimate") else 0, "a": r2(cal.get("earningsAverage"), 3), "r": cal.get("revenueAverage")} if when else None})
+
+
+def fund_update(tickers, budget_s):
+    """Wyniki finansowe do karty: raz na tydzień na spółkę, a po dniu wyników od razu. Zwraca liczbę zapisanych."""
+    from concurrent.futures import ThreadPoolExecutor
+    idx = fb_get("swing/fund_idx") or {}                    # {ticker: [dzień pobrania, dzień następnych wyników]}
+    day, t0 = now_eastern().date(), time.time()
+    old = (day - dt.timedelta(days=FUND_DAYS)).isoformat()
+    due = lambda t: not idx.get(t) or idx[t][0] <= old or (len(idx[t]) > 1 and idx[t][1] and idx[t][0] <= idx[t][1] < day.isoformat())
+    todo, done, bad = [t for t in tickers if due(t)], 0, 0
+
+    def one(t):
+        try:
+            return t, fund_row(quote_summary(t), day.isoformat())
+        except Exception:
+            return t, None
+    for i in range(0, len(todo), 100):
+        if time.time() - t0 > budget_s or bad >= 60:       # seria błędów: Yahoo blokuje, reszta następnym razem
+            break
+        with ThreadPoolExecutor(4) as ex:
+            got = {t: r for t, r in ex.map(one, todo[i:i + 100])}
+        ok = {t: r for t, r in got.items() if r}
+        bad = 0 if ok else bad + len(got)
+        if ok and fb_put("swing/fund", ok, critical=False, merge=True):
+            new = {t: [r["d"], dt.datetime.fromtimestamp(r["ne"]["d"], dt.timezone.utc).date().isoformat() if r.get("ne") else ""] for t, r in ok.items()}
+            fb_put("swing/fund_idx", new, critical=False, merge=True)
+            idx.update(new)
+            done += len(ok)
+    if todo:
+        SOURCE_STATUS["wyniki_finansowe"] = f"ok ({done} z {len(todo)} do odświeżenia)" if done else "brak"
+    return done
+
+
+def co_name(name):
+    """Nazwa do wyszukiwania newsów: „Micron Technology, Inc. Common Stock” → „Micron Technology”."""
+    n = re.split(r",|\s(?:Class [A-C]|Common|Ordinary|American Depositary|ADR|Holdings?|Corporation|Corp|Inc|Incorporated|Company|Co|Ltd|Limited|PLC|Plc|plc|N\.V|S\.A|SE|AG|Group)\b", sv(name))[0].strip(" .&")
+    return re.sub(r"\s+(and|&)$", "", " ".join(n.split()[:3]))
+
+
+def company_news(t, name, big):
+    """(newsy spółki, czy serwis nas przyhamował). Duże firmy dostają też polskie nagłówki."""
+    q, now, rows, seen, slow = co_name(name) or t, time.time(), [], set(), False
+    asks = [("en", {"q": f'"{q}" stock when:7d', "hl": "en-US", "gl": "US", "ceid": "US:en"})]
+    if big:
+        asks.append(("pl", {"q": f'"{q.split()[0]}" akcje when:7d', "hl": "pl", "gl": "PL", "ceid": "PL:pl"}))
+    for lang, p in asks:
+        code, raw = rss_get(GNEWS, p)
+        slow |= code == 429
+        n = 0
+        for title, link, ts, src in sorted(rss_items(raw, 100) if code == 200 else [], key=lambda z: -z[2]):
+            title, src = google_split(title, src)
+            k = news_key(title)
+            if k in seen or ts < now - 8 * 86400 or ts > now + 900 or not about_company(title, t, name):
+                continue
+            seen.add(k)
+            rows.append({"t": title, "u": link, "s": src[:30], "l": lang, "ts": round(min(ts, now))})
+            n += 1
+            if n >= (12 if lang == "en" else 5):
+                break
+    return sorted(rows, key=lambda r: -r["ts"]), slow
+
+
+def cnews_update(want, limit, budget_s=60, max_age=3 * 3600):
+    """Newsy do kart: want = [(ticker, nazwa, czy duża)] od najważniejszych. Spokojne tempo, a po odmowie Google przerwa do następnego razu."""
+    from concurrent.futures import ThreadPoolExecutor
+    idx, now, t0 = fb_get("swing/cnews_idx") or {}, time.time(), time.time()
+    todo, out, slow = [w for w in want if now - (idx.get(w[0]) or 0) > max_age][:limit], {}, 0
+
+    def one(w):
+        try:
+            return w[0], *company_news(*w)
+        except Exception:
+            return w[0], None, False
+    for i in range(0, len(todo), 6):
+        if slow >= 2 or time.time() - t0 > budget_s:
+            break
+        with ThreadPoolExecutor(3) as ex:
+            for t, rows, s in ex.map(one, todo[i:i + 6]):
+                slow += s
+                if rows is not None and not s:
+                    out[t] = {"ts": round(now), "r": rows or None}
+        time.sleep(0.7)
+    if out and fb_put("swing/cnews", out, critical=False, merge=True):
+        fb_put("swing/cnews_idx", {t: round(now) for t in out}, critical=False, merge=True)
+    if todo:
+        SOURCE_STATUS["newsy_spolek"] = f"ok ({len(out)} spółek)" if out else "zablokowane" if slow else "brak"
+    return len(out)
+
+
+def term_update(mode):
+    """mode: live (co minutę w sesji), quick, full, ext, closed (przerwa w handlu: kryptowaluty, waluty i newsy)."""
+    now = time.time()
+    if TERM["d"] is None:
+        TERM["d"] = fb_get("swing/term") or {}
+        TERM["news_ts"] = max(TERM["news_ts"], TERM["d"].get("news_ts") or 0)
+        TERM["mv_ts"] = max(TERM["mv_ts"], (TERM["d"].get("mv") or {}).get("ts") or 0)
+        TERM["spark"] = TERM["d"].get("sp_ts") or 0
+    d, out = TERM["d"], []
+    try:
+        q = term_tiles()
+        if q:
+            d["q"] = {**(d.get("q") or {}), **q}
+    except Exception as e:
+        print(f"  ! kafelki rynku: {e.__class__.__name__}: {str(e)[:120]}")
+    if now - TERM["spark"] > TERM_SPARK_EVERY:
+        TERM["spark"] = now
+        sp = term_sparks()
+        if sp:
+            d.update(sp=sp, sp_ts=now)
+    if now - TERM["news_ts"] > TERM_NEWS_EVERY - 30:
+        TERM["news_ts"] = now
+        rows = term_news(now)
+        if rows and fb_put("swing/tnews", {"ts": now, "r": rows}, critical=False):
+            d["news_ts"] = now
+            out.append(f"newsy {len(rows)}")
+    quotes = {}
+    if mode != "closed" and (mode != "live" or now - TERM["mv_ts"] > TERM_MV_EVERY - 30):
+        quotes = market_quotes(max_age=TERM_MV_EVERY)
+        mv = term_movers(quotes) if quotes else None
+        if mv:
+            TERM["mv_ts"] = now
+            d["mv"] = dict(mv, ts=now)
+    if quotes and mode in ("quick", "full", "ext"):
+        co = co_rows(quotes)
+        if len(co) >= 100 or not d.get("n_co"):            # połowa rynku nie odpowiedziała: zostaje poprzedni komplet
+            fb_put("swing/co", co, critical=False)
+            fb_put("swing/term_idx", {t: r["n"] for t, r in co.items()}, critical=False)
+            d["n_co"] = len(co)
+        ours = {r["ticker"] for r in ((LAST_PAYLOAD.get("obj") or {}).get("results") or [])} | live_extra()
+        mv = d.get("mv") or {}
+        hot = [t for t in sorted(ours) if t in co] + [r["t"] for k in ("up", "dn", "act", "big") for r in mv.get(k) or [] if r["t"] in co]
+        rest = sorted((t for t in co if t not in ours), key=lambda t: -(co[t]["p"] * co[t]["av"]))
+        order = list(dict.fromkeys(hot + rest))
+        want = [(t, co[t]["n"], (co[t]["m"] or 0) >= 2e10) for t in order[:500]]
+        out.append(f"karty {len(co)}, wyniki finansowe {fund_update(order, {'full': 150, 'ext': 60}.get(mode, 20))}, newsy spółek {cnews_update(want, {'full': 240, 'ext': 80}.get(mode, 60))}")
+    d.update(ts=now, ses=us_session())
+    fb_put("swing/term", d, critical=False)
+    if out:
+        print(f"Terminal: {', '.join(out)} ({time.time() - now:.0f} s).")
+
+
+def term_safe(mode):
+    try:
+        if FB["url"]:
+            term_update(mode)
+    except Exception as e:
+        print(f"  ! Terminal pominięty: {e.__class__.__name__}: {e}")
+
+
 def naive(df):
     return df.set_axis(df.index.tz_localize(None)) if getattr(df.index, "tz", None) is not None else df
 
@@ -3595,7 +3998,8 @@ def after_scan(mode, recs):
         pump_load()
         sys_load()
         tick = {r["ticker"] for r in recs} | live_extra()
-        n = charts_daily_save(prices, sorted(tick | set(EXTRA.get("tracker") or {})), full)
+        ours = sorted(tick | set(EXTRA.get("tracker") or {}))          # nasze spółki najpierw, potem reszta płynnego rynku (karta w Terminalu)
+        n = charts_daily_save(prices, list(dict.fromkeys(ours + (liquid_tickers(prices) if full else []))), full)
         if full or not INTRA:
             live_quotes(sorted(tick))                      # po sesji: komplet świec z całego dnia
             charts_intraday_save()
@@ -4861,6 +5265,7 @@ def run_loop(args, out_dir):
                         if not getattr(a, "no_social", False):
                             buzz_safe("live", alerts=not getattr(a, "no_alerts", False))
                         pump_safe("live")
+                        term_safe("live")
                     else:
                         print("  ! Yahoo oddało mniej niż połowę cen – następna próba za 5 minut")
                 if a.mode == "quick":
@@ -4888,7 +5293,8 @@ def run_loop(args, out_dir):
                     continue
                 break                                   # noc / po sesji: jeden przebieg na uruchomienie
             else:
-                print("Przerwa w handlu USA – kończę pętlę.")
+                print("Przerwa w handlu USA: odświeżam tylko Terminal (waluty, krypto, newsy) i kończę pętlę.")
+                term_safe("closed")
                 break
         except SystemExit as e:                     # błąd jednego przebiegu nie kończy pętli w sesji
             print(f"  ! przebieg przerwany: {e}")
@@ -5000,6 +5406,7 @@ def run_scan_once(args, out_dir, today):
         fb_upload_premarket(payload)
         buzz_safe("ext", alerts=not args.no_alerts)
         pump_safe("ext")
+        term_safe("ext")
         if not args.no_alerts:
             run_alerts("ext", payload)
         print(f"Poza sesją ({payload['session_pl']}) zapisane do Firebase ({payload['count']} spółek, {payload['with_premarket']} z ruchem poza sesją).")
@@ -5026,6 +5433,7 @@ def run_scan_once(args, out_dir, today):
         after_scan(LAST_PAYLOAD.get("scan_mode", "full"), recs)
         buzz_safe(LAST_PAYLOAD.get("scan_mode", "full"), alerts=not args.no_alerts)
         pump_safe(LAST_PAYLOAD.get("scan_mode", "full"))
+        term_safe(LAST_PAYLOAD.get("scan_mode", "full"))
         print(f"Wyniki zapisane do Firebase ({len(recs)} spółek).")
         if not args.no_alerts:
             run_alerts(LAST_PAYLOAD.get("scan_mode", "full"), LAST_PAYLOAD["obj"])
