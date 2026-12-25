@@ -306,6 +306,23 @@ srv.listen(0, '127.0.0.1', async () => {
     await page.screenshot({path: path.join(shots, 'tt_det.png')});
     await page.evaluate(() => closeDetail());
     // Top typy i Bessa: kryteria widoczne w zakładce, dwa systemy, prawdziwe wyniki, cena na żywo i stan rynku
+    await page.click('#tabs button[data-tab="tm"]'); await page.waitForFunction(() => TM && TM.q && TN && TI && TI.length, null, {timeout: 8000});
+    out.tm = await page.evaluate(async () => {
+      const r = {}, A = $('#tmArea'), Q = $('#tmQ'), n = () => A.querySelectorAll('.tmn li a').length, wait = async f => { for(let i = 0; i < 80 && !f(); i++) await new Promise(k => setTimeout(k, 50)); return !!f(); }, clean = () => !document.querySelector('#tabTM img, #tabTM .tmn b, #tmArea .kv b b');
+      renderTM(); r.tiles = A.querySelectorAll('.tmt').length; r.neg = /5,001/.test(A.querySelector('[data-k=spx]').innerText) && !!A.querySelector('[data-k=spx] .neg') && !!A.querySelector('[data-k=vix] .pos') && !!A.querySelector('[data-k=spx] svg');
+      r.heat = A.querySelectorAll('.tmmap button').length; const up = A.querySelector('.tmr .tk').textContent; A.querySelector('[data-tmv=act]').click(); r.mv = !!up && A.querySelector('[data-tmv=act]').classList.contains('pri') && A.querySelectorAll('.tmr').length === 12;
+      r.news = [n()]; for(const l of ['pl', 'en']){ A.querySelector(`[data-nfl=${l}]`).click(); r.news.push(n()); } r.news.push(JSON.parse(localStorage.getItem('swing_nf')).l === 'en' ? 1 : 0); A.querySelector('[data-nfl=""]').click();
+      const k = $('#nfK'); k.value = 'fed'; k.dispatchEvent(new Event('change', {bubbles: true})); r.topic = n(); $('#nfK').value = ''; $('#nfK').dispatchEvent(new Event('change', {bubbles: true}));
+      r.nvda = A.querySelector('.tmn [data-card]').dataset.card; let safe = clean();
+      Q.value = 'zzzq'; Q.dispatchEvent(new Event('input')); r.none = /Nie mam takiej/.test($('#tmHits').innerText);
+      Q.value = 'aaa'; Q.dispatchEvent(new Event('input')); r.hits = $('#tmHits button').dataset.card; safe = safe && !document.querySelector('#tmHits b b');
+      Q.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter'})); r.card = tmCard === 'AAA' && await wait(() => CO.AAA && CO.AAA.fund && A.querySelector('.tmq'));
+      r.facts = [A.querySelectorAll('.tmf .ok').length >= 1 ? 1 : 0, A.querySelectorAll('.tmf .no').length >= 4 ? 4 : A.querySelectorAll('.tmf .no').length]; r.q = A.querySelectorAll('.tmq tbody tr').length; r.news1 = A.querySelector('.tmn a').protocol;
+      r.web = !!A.querySelector('a[href^="javascript"]'); r.chart = await wait(() => A.querySelector('.chart svg')); r.own = !!A.querySelector('[data-open=AAA]') && !!A.querySelector('[data-gtab=j]');
+      const svg = A.querySelector('.chart svg'); renderTM(); r.keep = A.querySelector('.chart svg') === svg; r.xss = safe && clean();          // odświeżenie bez zmian nie rusza wykresu
+      const vis = () => ['.va', '.vb', '.vc'].map(x => A.querySelector(x).offsetHeight > 0 ? 1 : 0).join(''); r.seg = [vis()]; for(const k of ['b', 'c']){ A.querySelector(`[data-tms=${k}]`).click(); r.seg.push(vis()); }
+      $('#tmBack').click(); r.back = !tmCard && A.querySelectorAll('.tmt').length === 20;
+      setTab('scan'); openDetail('AAB'); const b = document.querySelector('#detail [data-card=AAB]'); b.click(); r.from = tab === 'tm' && tmCard === 'AAB' && !$('#detail').classList.contains('open'); $('#tmBack') && $('#tmBack').click(); return r; });
     await page.evaluate(async () => { await topPoll(); }); out.top = await page.evaluate(() => { const r = {}, A = $('#topArea'), B = $('#bearArea'), was = [TOPD, LQ], now = Date.now() / 1000, day = n => etDay(now - n * 86400), P = (t, x) => ({t, name: t + ' <b>Inc</b>', sec: 'Technology', p: 100, n: 4, mom: .8, rsi2: 5, s200: .3, h252: .9, clen: 2.5, atrp: .03, dv: 3e8, earn: null, ...x});
       TOPD = {ts: now, d: day(1), univ: 900, mkt: {up: 1, p: 600, m200: 540, m50: 590, rsi2: 50, hi: -.02, days: 100, br: .6}, sys: {dip: [P('AAA', {earn: day(-3)}), P('ZZZ')], mom: [P('ZZY')], bl: [], bs: []},
         log: [{id: 'a', s: 'dip', t: 'ZZZ', d: day(4), p: 100, n: 4, e: 100, st: 92, lp: 101, r: .01, rs: .01, sp: .002, i: 2, ld: day(2)}, {id: 'b', s: 'dip', t: 'OLD', d: day(30), p: 50, n: 2, e: 50, st: 46, lp: 55, r: .1, rs: -.08, hit: 1, sp: .02, i: 10, ld: day(14), end: 1}, {id: 'c', s: 'dip', t: 'OLE', d: day(30), p: 50, n: 2, e: 50, st: 46, lp: 49, r: -.02, rs: -.02, sp: .02, i: 10, ld: day(14), end: 1}]};
@@ -343,11 +360,11 @@ srv.listen(0, '127.0.0.1', async () => {
             [TOPD, T2, FIT, T2F.u, T2F.s] = keep; delete VW[t]; localStorage.removeItem('swing_view'); $('#pmGap').value = gap; setTab(t); return e; }, [t, tile, row]);
           if(bad.length) out.view.push([w, t, ...bad]); } }
       await page.setViewportSize(vp); await page.waitForTimeout(60); }
-    for(const t of ['top', 'bear']){ await page.evaluate(t => setTab(t), t); await page.screenshot({path: path.join(shots, t + '.png'), fullPage: true}); }
+    for(const t of ['tm', 'top', 'bear']){ await page.evaluate(t => setTab(t), t); await page.screenshot({path: path.join(shots, t + '.png'), fullPage: true}); }
     // widok bez przewijania w bok: żadna szeroka tabela nie wystaje, wartości mają podpisy, a sortowanie i ukryte kolumny dalej działają
     { const vp = page.viewportSize(); out.fit = {over: []};
       for(const w of [390, 844, 1280]){ await page.setViewportSize({width: w, height: 800});
-        for(const t of ['scan', 'top', 'bear', 'mf', 'bz', 'pd', 'sg', 'sim', 'sim2', 'pm', 'bt', 'j', 'tt', 'tt2']){ const bad = await page.evaluate(t => { FIT = true; setTab(t); fitAll(); return [...document.querySelectorAll('section.tab:not([hidden]) .tablewrap')].filter(x => x.offsetWidth && x.scrollWidth > x.clientWidth + 2).length + (document.documentElement.scrollWidth > innerWidth ? 1 : 0); }, t); if(bad) out.fit.over.push([w, t, bad]); } }
+        for(const t of ['scan', 'tm', 'top', 'bear', 'mf', 'bz', 'pd', 'sg', 'sim', 'sim2', 'pm', 'bt', 'j', 'tt', 'tt2']){ const bad = await page.evaluate(t => { FIT = true; setTab(t); fitAll(); return [...document.querySelectorAll('section.tab:not([hidden]) .tablewrap')].filter(x => x.offsetWidth && x.scrollWidth > x.clientWidth + 2).length + (document.documentElement.scrollWidth > innerWidth ? 1 : 0); }, t); if(bad) out.fit.over.push([w, t, bad]); } }
       Object.assign(out.fit, await page.evaluate(() => { const r = {}, off = COLV.off; setTab('scan'); fitAll(); const tr = () => document.querySelector('#tableArea tr.rw'), cell = l => [...tr().cells].find(c => c.dataset.l === l), x = DATA.results.find(z => z.ticker === tr().dataset.t);
         r.label = cell('RS').textContent === String(x.rs_rank ?? '–') && cell('Filary').textContent === x.pillars + '/4' && getComputedStyle(cell('RS'), '::before').content === '"RS"'; r.head = getComputedStyle(document.querySelector('#tableArea thead')).display === 'none' && $('#mDir').offsetWidth > 0;
         COLV.off = ['rs']; colCss(); r.hidden = !cell('RS').offsetWidth && cell('Filary').offsetWidth > 0; COLV.off = off; colCss();

@@ -3513,7 +3513,10 @@ NEWS_FEEDS = (
     ("Parkiet", "pl", "https://www.parkiet.com/rss_main"),
     ("Investing.com", "pl", "https://pl.investing.com/rss/news_25.rss"),
     ("Google News", "pl", GNEWS + "?q=%22Wall+Street%22+when:2d&hl=pl&gl=PL&ceid=PL:pl"),
+    ("Google News", "pl", GNEWS + "?q=Nasdaq+akcje+USA+when:2d&hl=pl&gl=PL&ceid=PL:pl"),
 )
+# Google podsuwa też przypadkowe strony: z polskich zostają tylko znane redakcje gospodarcze i ogólne
+NEWS_PL = re.compile(r"bankier|puls biznesu|parkiet|money\.pl|business insider|interia|forbes|rzeczpospolita|rp\.pl|comparic|stockwatch|xtb|strefa inwestor|pap|investing|isbnews|tvn|rmf|onet|gazeta prawna|cnbc|fxmag|beincrypto|bithub|tradingview|wnp|300gospodarka|next\.gazeta", re.I)
 NEWS_TOPICS = [(k, re.compile(p, re.I)) for k, p in (
     ("fed", r"\bfed\b|\bfomc\b|federal reserve|powell|interest rate|rate (cut|hike)|treasur|bond yield|stopy procentowe|stóp procentowych|obligacj|rezerwa federalna"),
     ("makro", r"inflation|\bcpi\b|\bpce\b|\bgdp\b|jobless|payrolls?|unemployment|recession|consumer (spending|confidence)|inflacj|\bpkb\b|bezroboci|recesj"),
@@ -3528,10 +3531,13 @@ NEWS_NAMES = {n: re.compile(rf"(?<![\w-]){p}(?![\w-])") for n, p in {
     "MU": "Micron", "INTC": "Intel", "NFLX": "Netflix", "ORCL": "Oracle", "PLTR": "Palantir", "QCOM": "Qualcomm", "CRM": "Salesforce", "ADBE": "Adobe", "IBM": "IBM", "NKE": "Nike", "DIS": "Disney", "BA": "Boeing", "WMT": "Walmart",
     "COST": "Costco", "JPM": "JPMorgan|JP Morgan", "GS": "Goldman Sachs|Goldman", "MS": "Morgan Stanley", "BAC": "Bank of America", "C": "Citigroup", "WFC": "Wells Fargo", "PFE": "Pfizer", "LLY": "Eli Lilly|Lilly", "MRNA": "Moderna",
     "XOM": "Exxon(?:Mobil| Mobil)?", "CVX": "Chevron", "COIN": "Coinbase", "HOOD": "Robinhood", "GME": "GameStop", "UBER": "Uber", "SMCI": "Super Micro|Supermicro", "IONQ": "IonQ", "RIVN": "Rivian", "SNDK": "Sandisk", "PYPL": "PayPal", "SBUX": "Starbucks"}.items()}
-TERM = {"d": None, "news_ts": 0.0, "mv_ts": 0.0, "spark": None}
+TERM = {"d": None, "news_ts": 0.0, "mv_ts": 0.0, "spark": None, "fund": 0}
 TERM_NEWS_EVERY, TERM_MV_EVERY, TERM_SPARK_EVERY = 600, 300, 6 * 3600
 TERM_DV, CO_KEY = 5e6, r"[A-Z]{1,5}(-[A-Z])?"            # karta: spółki ze średnim obrotem co najmniej 5 mln $ dziennie
 FUND_DAYS = 7
+# Ile spółek najwyżej odświeża jeden przebieg. Ok. 2,5 tys. zapytań naraz kończyło się blokadą Yahoo, a wtedy stają też ceny w skanerze.
+# full i closed kończą pracę zaraz potem, więc mogą więcej; w pętli (quick, ext) całe uruchomienie ma wspólny limit FUND_RUN.
+FUND_MAX, FUND_RUN = {"full": 500, "closed": 500, "ext": 80, "quick": 25}, 400
 
 
 def rss_items(raw, limit=60):
@@ -3611,6 +3617,8 @@ def term_news(now=None):
         for title, link, ts, src in items:
             if name == "Google News":
                 title, src = google_split(title, src)
+                if not NEWS_PL.search(src or ""):
+                    continue
             else:
                 src = name
             k = news_key(title)
@@ -3730,34 +3738,36 @@ def fund_row(x, day):
                   "ne": {"d": when, "est": 1 if cal.get("isEarningsDateEstimate") else 0, "a": r2(cal.get("earningsAverage"), 3), "r": cal.get("revenueAverage")} if when else None})
 
 
-def fund_update(tickers, budget_s):
-    """Wyniki finansowe do karty: raz na tydzień na spółkę, a po dniu wyników od razu. Zwraca liczbę zapisanych."""
+def fund_update(tickers, budget_s, limit=100):
+    """Wyniki finansowe do karty: raz na tydzień na spółkę, a po dniu wyników od razu. Zwraca liczbę zapisanych. Pierwsza odmowa Yahoo kończy pracę."""
     from concurrent.futures import ThreadPoolExecutor
     idx = fb_get("swing/fund_idx") or {}                    # {ticker: [dzień pobrania, dzień następnych wyników]}
     day, t0 = now_eastern().date(), time.time()
     old = (day - dt.timedelta(days=FUND_DAYS)).isoformat()
     due = lambda t: not idx.get(t) or idx[t][0] <= old or (len(idx[t]) > 1 and idx[t][1] and idx[t][0] <= idx[t][1] < day.isoformat())
-    todo, done, bad = [t for t in tickers if due(t)], 0, 0
+    todo, done, stop = [t for t in tickers if due(t)][:max(0, limit)], 0, []
 
     def one(t):
         try:
-            return t, fund_row(quote_summary(t), day.isoformat())
-        except Exception:
+            return t, None if stop else fund_row(quote_summary(t), day.isoformat())
+        except Exception as e:
+            if "RateLimit" in e.__class__.__name__ or "429" in str(e):
+                stop.append(t)
             return t, None
-    for i in range(0, len(todo), 100):
-        if time.time() - t0 > budget_s or bad >= 60:       # seria błędów: Yahoo blokuje, reszta następnym razem
+    for i in range(0, len(todo), 25):
+        if time.time() - t0 > budget_s or stop:            # reszta następnym razem
             break
-        with ThreadPoolExecutor(4) as ex:
-            got = {t: r for t, r in ex.map(one, todo[i:i + 100])}
+        with ThreadPoolExecutor(2) as ex:
+            got = {t: r for t, r in ex.map(one, todo[i:i + 25])}
         ok = {t: r for t, r in got.items() if r}
-        bad = 0 if ok else bad + len(got)
+        time.sleep(1.5)
         if ok and fb_put("swing/fund", ok, critical=False, merge=True):
             new = {t: [r["d"], dt.datetime.fromtimestamp(r["ne"]["d"], dt.timezone.utc).date().isoformat() if r.get("ne") else ""] for t, r in ok.items()}
             fb_put("swing/fund_idx", new, critical=False, merge=True)
             idx.update(new)
             done += len(ok)
     if todo:
-        SOURCE_STATUS["wyniki_finansowe"] = f"ok ({done} z {len(todo)} do odświeżenia)" if done else "brak"
+        SOURCE_STATUS["wyniki_finansowe"] = f"ok ({done} z {len(todo)} w tym przebiegu)" if done else "zablokowane" if stop else "brak"
     return done
 
 
@@ -3837,14 +3847,25 @@ def term_update(mode):
         sp = term_sparks()
         if sp:
             d.update(sp=sp, sp_ts=now)
+    for k, x in (d.get("q") or {}).items():                # w dni wolne Yahoo zeruje zmianę (np. VIX): liczymy ją z dwóch ostatnich zamknięć
+        s = (d.get("sp") or {}).get(k) or []
+        if not x.get("c") and len(s) > 1 and s[-2] and abs(x["p"] / s[-1] - 1) < 1e-3:
+            x["c"] = r2(s[-1] / s[-2] - 1, 5)
     if now - TERM["news_ts"] > TERM_NEWS_EVERY - 30:
         TERM["news_ts"] = now
         rows = term_news(now)
         if rows and fb_put("swing/tnews", {"ts": now, "r": rows}, critical=False):
             d["news_ts"] = now
             out.append(f"newsy {len(rows)}")
+    def funds(order):                                      # pętla ma wspólny limit, przebieg jednorazowy tylko własny
+        n = FUND_MAX.get(mode, 0)
+        n = fund_update(order, 100, n if mode in ("full", "closed") else min(n, FUND_RUN - TERM["fund"]))
+        TERM["fund"] += n
+        return n
     quotes = {}
-    if mode != "closed" and (mode != "live" or now - TERM["mv_ts"] > TERM_MV_EVERY - 30):
+    if mode == "closed":                                   # noc i weekend: czas na uzupełnienie kart
+        out.append(f"wyniki finansowe {funds(sorted(fb_get('swing/term_idx') or {}))}")
+    elif (mode != "live" or now - TERM["mv_ts"] > TERM_MV_EVERY - 30):
         quotes = market_quotes(max_age=TERM_MV_EVERY)
         mv = term_movers(quotes) if quotes else None
         if mv:
@@ -3862,7 +3883,7 @@ def term_update(mode):
         rest = sorted((t for t in co if t not in ours), key=lambda t: -(co[t]["p"] * co[t]["av"]))
         order = list(dict.fromkeys(hot + rest))
         want = [(t, co[t]["n"], (co[t]["m"] or 0) >= 2e10) for t in order[:500]]
-        out.append(f"karty {len(co)}, wyniki finansowe {fund_update(order, {'full': 150, 'ext': 60}.get(mode, 20))}, newsy spółek {cnews_update(want, {'full': 240, 'ext': 80}.get(mode, 60))}")
+        out.append(f"karty {len(co)}, wyniki finansowe {funds(order)}, newsy spółek {cnews_update(want, {'full': 240, 'ext': 80}.get(mode, 60))}")
     d.update(ts=now, ses=us_session())
     fb_put("swing/term", d, critical=False)
     if out:

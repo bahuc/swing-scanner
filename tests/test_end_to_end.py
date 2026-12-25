@@ -73,12 +73,25 @@ def scanned(sc, db, clock, monkeypatch, tmp_path):
     def quotes(ts):                                   # notowania całego rynku: ABB rośnie o 40% na dużym wolumenie
         out = []
         for t in ts:
+            if t in sc.TERM_SYMS.values():
+                out.append({"symbol": t, "regularMarketPrice": 5000.5, "regularMarketChangePercent": -1.25, "regularMarketTime": clock.t - 30})
             c = float(fy.full(t)["Close"].iloc[-1]) if t in NAMES else 0
             if c:
                 out.append({"symbol": t, "longName": f"{t} <b>Inc</b>", "regularMarketPrice": 1.4 if t == "ABB" else c, "regularMarketChangePercent": 40 if t == "ABB" else 0.5,
                             "regularMarketVolume": 9e6 if t == "ABB" else 1e6, "averageDailyVolume3Month": 1e6, "marketCap": 4e7 if t == "ABB" else 3e9, "regularMarketTime": clock.t - 30})
         return out
     monkeypatch.setattr(sc, "yahoo_quotes", quotes)
+
+    def feed(url, params=None):                       # newsy: tytuł z HTML-em, polski i angielski serwis, newsy spółki
+        q, when = (params or {}).get("q", ""), datetime.datetime.fromtimestamp(clock.t - 600, datetime.timezone.utc).strftime("%a, %d %b %Y %H:%M:%S GMT")
+        t = "Fed zostawia stopy procentowe" if "bankier" in url else (q.split('"')[1].split(" ")[0] + " signs &lt;img src=x onerror=alert(1)&gt; deal - Reuters") if q else "Nvidia &amp;lt;b&amp;gt;chip&amp;lt;/b&amp;gt; news" if "cnbc" in url else ""
+        return 200, f"<rss><channel><item><title>{t}</title><link>https://news.example/{len(t)}</link><pubDate>{when}</pubDate></item></channel></rss>".encode()
+    monkeypatch.setattr(sc, "rss_get", feed)
+    monkeypatch.setattr(sc, "quote_summary", lambda t: {
+        "financialData": {"totalRevenue": 4e8, "revenueGrowth": 0.5, "profitMargins": -0.2, "freeCashflow": -3e6, "totalCash": 7e6, "totalDebt": 9e7, "targetLowPrice": 1, "targetMeanPrice": 2, "targetHighPrice": 3},
+        "defaultKeyStatistics": {"shortPercentOfFloat": 0.3, "beta": 1.5}, "summaryProfile": {"industry": "<b>Uranium</b>", "longBusinessSummary": "<img src=x onerror=alert(1)> Makes things.", "website": "javascript:alert(1)"},
+        "recommendationTrend": {"trend": [{"period": "0m", "strongBuy": 1, "buy": 2, "hold": 1}]}, "calendarEvents": {"earnings": {"earningsDate": [clock.t + 4 * 86400]}},
+        "earnings": {"earningsChart": {"quarterly": [{"date": f"{k}Q2026", "actual": k, "estimate": 2.5} for k in (1, 2, 3)]}, "financialsChart": {"quarterly": [{"date": f"{k}Q2026", "revenue": k * 1e8, "earnings": -k * 1e6} for k in (1, 2, 3)]}}})
     monkeypatch.setattr(sc, "google_trends", lambda ts: {t: 1.9 for t in ts[:3]})
     monkeypatch.setattr(sc, "fetch_apewisdom", lambda *a, **k: {
         t: {"mentions": m, "mentions_24h": 10, "upvotes": 5 * m, "rank": 1, "name": "<b>x</b>"} for t, m in (("AAA", 50), ("AAB", 25), ("ACC", 9))})
@@ -123,6 +136,9 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert {e["t"] for e in pd_.values()} >= {"ABB"} and all(e["p"] > 0 and e["ts"] for e in pd_.values()) and "ABB" in ch
     top = scanned.get("swing/top")
     assert top and top["d"] == "2026-12-23" and top["mkt"]["m200"] and len(top["log"]) >= 1 and {e["s"] for e in top["log"].values()} <= set(sc_sys)
+    tm = scanned.get("swing/term")
+    assert len(tm["q"]) == len(tm["sp"]) == 20 and tm["mv"]["up"] and tm["ses"] == "regular" and len(scanned.get("swing/co")) >= 290 and scanned.get("swing/fund/AAA/q")[2]["a"] == 3
+    assert {r["l"] for r in scanned.get("swing/tnews/r")} == {"pl", "en"} and scanned.get("swing/cnews/AAA/r")[0]["s"] == "Reuters" and len(ch) >= 290          # wykres dzienny ma każda spółka z kartą
     assert {e["k"] for e in sg.values()} >= {"ok", "buzz"} and any(e.get("day") for e in sg.values())
     s2 = scanned.get("swing/sim2")
     assert {p["id"] for p in s2["a"]["pos"]} <= set(sg) and s2["a"]["pos"] and all(1 <= len(p["u"]) <= 4 for p in s2["a"]["pos"])
@@ -154,6 +170,8 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert out["low"] == {"def": 40, "ok": True, "search": True, "all": True, "saved": "0", "back": True, "why": True, "card": True}
     assert out["buzz"] == {"rows": 3, "xss": True, "tag": True, "det": True, "live": True, "size": 0, "plan": True, "nopump": True,
                            "kind": [True, True, "flew", True], "kindOff": True, "kindSel": "flew", "kindAll": True}
+    assert out["tm"] == {"tiles": 20, "neg": True, "heat": 40, "mv": True, "news": [2, 1, 1, 1], "topic": 1, "nvda": "NVDA", "hits": "AAA", "none": True, "card": True, "facts": [1, 4], "q": 3, "news1": "https:", "xss": True, "web": False,
+                         "chart": True, "own": True, "seg": ["100", "010", "001"], "back": True, "from": True, "keep": True}
     assert out["plan"] == {"calc": [2, 240, 110, 20], "frac": 0.2, "cash": 8, "def": [1000, 1000], "risk": True, "base": [1000, 1000, 800, 640, 800, 1000, 1000],
                            "lim": [3, 2, 0, 1], "box": "4.0 / 4,6.0 / 6,10.0 / 10,10.0 / 12", "loss": True, "tt": True, "merge": 7, "amt": True, "journal": "120,110", "line": True, "none": True}
     assert out["chart"] == {"daily": True, "ranges": [True] * 10, "labels": "1 min,5 min,1 godz.,1 dzień,1 tydz.,1 mies.,3 mies.,6 mies.,1 rok,5 lat", "pc": True, "hours": True, "line": True, "candles": True, "vol": True, "stop": True, "read": True, "back": True, "none": True, "saved": "5y"}

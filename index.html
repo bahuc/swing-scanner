@@ -138,7 +138,8 @@
   .tmhead{display:flex;justify-content:space-between;gap:12px;align-items:flex-start} .tmhead .big{font-size:26px;font-weight:700;white-space:nowrap;line-height:1.2} .tmtt{margin:0;font-size:24px;font-family:var(--mono)}
   .tmf{list-style:none;margin:0;padding:0} .tmf li{padding:4px 0 4px 26px;position:relative} .tmf li:before{content:'•';position:absolute;left:6px;color:var(--muted)} .tmf li.ok:before{content:'✔';color:var(--good);left:2px} .tmf li.no:before{content:'⚠';color:var(--warn);left:2px}
   .tmq{min-width:0;font-size:13px} .tmq th,.tmq td{padding:7px 4px} .tmq th{position:static;background:none;cursor:default;font-size:12px} .tmq td i{display:block;height:3px;border-radius:2px;background:var(--accent2);margin:3px 0 0 auto;opacity:.7}
-  .tmrec{display:flex;gap:2px;height:10px;border-radius:5px;overflow:hidden;margin:8px 0} #tabTM .box .chart{margin-top:0}
+  .tmrec{display:flex;gap:2px;height:10px;border-radius:5px;overflow:hidden;margin:8px 0} #tabTM .box .chart{margin-top:0} #tabTM .note a{color:var(--accent2)} .tmseg{margin:10px 0 4px}
+  @media(min-width:1000px){#tabTM .tmseg{display:none}} @media(max-width:999px){.v-a>div>.vb,.v-a>.vc,.v-b>div>.va,.v-b>.vc,.v-c>div:first-child{display:none}}
   .simft{margin-top:9px;font-size:12px;color:var(--muted)}
   .secgrid{columns:4;column-gap:18px;font-size:13px;margin-top:4px} .secgrid>div{display:flex;justify-content:space-between;gap:8px;padding:5px 4px;break-inside:avoid;border-bottom:1px solid var(--line)} .secgrid [data-sec]{cursor:pointer} .secgrid .on{background:#13233a;border-radius:5px}
   @media(max-width:900px){.secgrid{columns:2}}
@@ -2500,7 +2501,7 @@ function renderRules(){
 }
 
 // ===================== zakładka TERMINAL: cały rynek na jednym ekranie i karta każdej płynnej spółki =====================
-let TM = null, TN = null, TI = null, tmBusy = false, tmCard = null, tmMv = 'up', tmMore = 25, tiBusy = false;
+let TM = null, TN = null, TI = null, tmBusy = false, tmCard = null, tmV = 'a', tmCV = 'a', tmMv = 'up', tmMore = 25, tiBusy = false;
 let NF = {l: '', k: ''}; try{ NF = {...NF, ...JSON.parse(localStorage.getItem('swing_nf') || '{}')}; }catch(e){}
 const CO = {};             // karta: ticker -> {co, fund, news, ts}
 // [klucz, nazwa, miejsca po przecinku, dopisek, 1 = wzrost to zła wiadomość]
@@ -2542,7 +2543,7 @@ function tmHits(){
 }
 async function tmOpen(t){
   t = String(t || '').toUpperCase(); if(!t) return;
-  closeDetail(true); tmCard = t; $('#tmQ').value = ''; $('#tmHits').hidden = true; $('#tmQ').blur();
+  closeDetail(true); tmCard = t; tmCV = 'a'; $('#tmQ').value = ''; $('#tmHits').hidden = true; $('#tmQ').blur();
   if(tab !== 'tm') setTab('tm'); else renderTM();
   window.scrollTo({top: Math.max(0, $('#tabTM').getBoundingClientRect().top + scrollY - 8)});
   sgPoll(); topPoll(); pdPoll();
@@ -2555,6 +2556,8 @@ async function tmCo(t){
   catch(e){ CO[t] = c || {err: 1, ts: 0}; }
   if(tab === 'tm' && tmCard === t) renderTM();
 }
+// Na telefonie ekran jest podzielony na części, na szerokim ekranie widać wszystko naraz
+const tmSeg = (cur, L) => `<div class="dbtns tmseg" role="group" aria-label="Część ekranu">${L.map(([k, l]) => `<button type="button" data-tms="${k}" class="${cur === k ? 'pri' : ''}" aria-pressed="${cur === k}">${l}</button>`).join('')}</div>`;
 const agoS = ts => { const m = Math.max(0, Math.round((Date.now() / 1000 - ts) / 60)); return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} godz.` : `${Math.floor(m / 1440)} dni`.replace(/^1 dni/, '1 dzień'); };
 const newsRow = (x, own) => `<li><a href="${esc(x.u)}" target="_blank" rel="noopener noreferrer">${esc(x.t)}</a><div class="mut">${x.l === 'pl' ? '<span class="flag blue">PL</span>' : ''}${esc(x.s)} · ${agoS(x.ts)} temu${own ? '' : arr(x.c).map(t => ` <button type="button" class="sm" data-card="${esc(t)}">${esc(t)}</button>`).join('')}</div></li>`;
 function tmPut(el, html){ if(el._h !== html){ el._h = html; el.innerHTML = html; } }          // bez zmian w danych nie ruszamy wykresu ani przewinięcia
@@ -2571,15 +2574,15 @@ function renderTM(){
   const heat = c => `background:${c >= 0 ? 'rgba(76,194,160,' : 'rgba(239,111,108,'}${Math.min(.75, .1 + Math.abs(c) * 14).toFixed(2)})`;
   const N = ((TN && TN.r) || []).filter(x => (!NF.l || x.l === NF.l) && (!NF.k || arr(x.k).includes(NF.k)));
   tmPut(A, `<div class="note" style="margin:0 0 4px">${ses} Odświeżono ${agoS(TM.ts)} temu.</div>
-    <div class="tm2"><div>
+    ${tmSeg(tmV, [['a', '📊 Rynek'], ['b', '🚀 Ruchy'], ['c', '📰 Newsy']])}<div class="tm2 v-${tmV}"><div><div class="va">
       ${TMT.map(([g, T]) => `<h3 class="tmh">${g}</h3><div class="tmg">${T.map(tile).join('')}</div>`).join('')}
-      <div class="note">Mała linia to ostatnie 30 sesji.</div>
+      <div class="note">Mała linia to ostatnie 30 sesji: zielona, gdy cena jest wyżej niż 30 sesji temu, czerwona, gdy niżej.</div></div><div class="vb">
       <div class="box"><h3>Największe ruchy${mv.d ? ` <span class="mut" style="font-weight:400">sesja ${dmy(mv.d)}</span>` : ''}</h3>
         <div class="dbtns" style="margin:0 0 8px">${[['up', '▲ Rosną'], ['dn', '▼ Spadają'], ['act', '💵 Największy obrót']].map(([k, l]) => `<button type="button" data-tmv="${k}" class="${tmMv === k ? 'pri' : ''}" aria-pressed="${tmMv === k}">${l}</button>`).join('')}</div>
         ${L.map(x => `<div class="tmr" data-card="${esc(x.t)}"><div><span class="tk">${esc(x.t)}</span><div class="nmx">${esc(x.n)}</div></div><div>${big$(x.p, x.p < 1 ? 4 : 2)} $<div class="mut">obrót ${money(x.v)}</div></div><b class="${cls(x.c)}">${spct(x.c)}</b></div>`).join('') || '<p>Brak danych.</p>'}
         <div class="note">Spółki warte ponad 300 mln $. ${mv.adv != null ? `Wśród nich rośnie <b class="pos">${mv.adv}</b>, spada <b class="neg">${mv.dec}</b>.` : ''} Duży ruch to nie sygnał kupna.</div></div>
       ${G.length ? `<div class="box"><h3>40 największych firm</h3><div class="tmmap">${G.map(x => `<button type="button" data-card="${esc(x.t)}" style="${heat(x.c || 0)}"><b>${esc(x.t)}</b><span>${spct(x.c)}</span></button>`).join('')}</div><div class="note">Im mocniejszy kolor, tym większy ruch. Dotknij, żeby otworzyć kartę.</div></div>` : ''}
-    </div><div class="box tmnews"><h3>Newsy ${TN && TN.ts ? `<span class="mut" style="font-weight:400">sprawdzone ${agoS(TN.ts)} temu</span>` : ''}</h3>
+    </div></div><div class="box tmnews vc"><h3>Newsy ${TN && TN.ts ? `<span class="mut" style="font-weight:400">sprawdzone ${agoS(TN.ts)} temu</span>` : ''}</h3>
       <div class="dbtns" style="margin:0 0 8px;align-items:center">${[['', 'Wszystkie'], ['pl', 'Po polsku'], ['en', 'Po angielsku']].map(([k, l]) => `<button type="button" data-nfl="${k}" class="${NF.l === k ? 'pri' : ''}" aria-pressed="${NF.l === k}">${l}</button>`).join('')}
         <select id="nfK" aria-label="Temat newsów">${NTOP.map(([k, l]) => `<option value="${k}"${NF.k === k ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
       <ul class="tmn">${N.slice(0, tmMore).map(x => newsRow(x)).join('') || '<li class="mut">Brak newsów dla tego wyboru.</li>'}</ul>
@@ -2609,15 +2612,15 @@ function tmCardHtml(t){
   const tg = arr(f.tg), rec = arr(f.rec), rs = rec.reduce((a, b) => a + b, 0), web = /^https?:\/\//.test(f.web || '') ? f.web : '', E = encodeURIComponent(t);
   return `${back}<div class="tmhead"><div><h2 class="tmtt"><span class="tk">${esc(t)}</span></h2><div class="mut">${esc(name)}</div></div><div style="text-align:right"><div class="big">${p == null ? '–' : big$(p, p < 1 ? 4 : 2)} $</div><b class="${cls(chg)}">${chg == null ? '' : spct(chg, 2)}</b> <span class="mut">${lv ? 'na żywo, ' + esc(lt(lv.ts)) : c.t ? esc(lt(c.t)) : ''}</span></div></div>
     <div class="dbtns" style="margin:8px 0">${`<button type="button" class="sm" data-star="${esc(t)}">${isW(t) ? '★ Obserwujesz' : '☆ Obserwuj'}</button>`}${own.join('')}</div>
-    <div class="tm2"><div>
+    ${tmSeg(tmCV, [['a', 'Przegląd'], ['b', 'Wyniki i liczby'], ['c', '📰 Newsy']])}<div class="tm2 v-${tmCV}"><div><div class="va">
       ${F.length ? `<div class="box"><h3>W skrócie</h3><ul class="tmf">${F.map(([k, x]) => `<li class="${k === 1 ? 'ok' : k === 0 ? 'no' : ''}">${x}</li>`).join('')}</ul><div class="note">To fakty z danych, a nie porada kupna.</div></div>` : ''}
-      <div class="box">${chartBox(t)}</div>
+      <div class="box">${chartBox(t)}</div></div><div class="vb">
       ${Q.length ? `<div class="box"><h3>Wyniki finansowe</h3><table class="tmq"><thead><tr><th class="l">Kwartał</th><th>Sprzedaż</th><th>Zysk</th><th>Na akcję</th><th>Prognoza</th></tr></thead><tbody>${Q.map(x => `<tr><td class="l">${esc(String(x.q).replace(/^(\d)Q20(\d\d)$/, '$1 kw. $2'))}</td><td>${big(x.r)}<i style="width:${(Math.abs(x.r || 0) / mx * 100).toFixed(0)}%"></i></td><td class="${cls(x.e)}">${big(x.e)}</td><td class="${x.a == null || x.x == null ? '' : x.a >= x.x ? 'pos' : 'neg'}">${num(x.a)}</td><td class="mut">${num(x.x)}</td></tr>`).join('')}</tbody></table>
         <div class="note">Kwoty w${cur === ' $' ? ' dolarach' : cur}. Zielony zysk na akcję: lepiej od prognozy, czerwony: gorzej.${f.ne ? ` <b>Następne wyniki: ${new Date(f.ne.d * 1000).toLocaleDateString('pl-PL')}</b>${f.ne.est ? ' (data szacowana)' : ''}${f.ne.a != null ? `, prognoza ${num(f.ne.a)} na akcję` : ''}.` : ''}</div></div>` : ''}
       <div class="box"><h3>Liczby</h3><div class="kv">${K('Wartość spółki', c.m ? big(c.m) + ' $' : null)}${K('Sprzedaż w roku', f.rev ? big(f.rev) + cur : null)}${K('Cena / zysk (C/Z)', c.pe != null && c.pe > 0 ? num(c.pe, 1) : f.pm < 0 ? 'strata' : null)}${K('C/Z z prognozy', c.fpe > 0 ? num(c.fpe, 1) : null)}${K('Zmiana w rok', c.y != null ? `<span class="${cls(c.y)}" style="color:inherit">${spct(c.y, 0)}</span>` : null)}${K('Szczyt / dołek z roku', c.hi ? `${num(c.hi)} / ${num(c.lo)}` : null)}${K('Od szczytu', c.hi && p ? spct(p / c.hi - 1, 0) : null)}${K('Średnia z 50 / 200 dni', c.s50 ? `${num(c.s50)} / ${num(c.s200)}` : null)}${K('Obrót dziennie', c.av && c.p ? big(c.av * c.p) + ' $' : null)}${K('Wolumen do normy', c.av && c.v ? num(c.v / c.av, 1) + '×' : null)}${K('Sprzedane na krótko', f.sh != null ? pct(f.sh) : null)}${K('Dni na odkupienie shortów', f.sr != null ? num(f.sr, 1) : null)}${K('W wolnym obrocie', f.fl ? big(f.fl) + ' akcji' : null)}${K('Mają zarząd i dyrektorzy', f.ins != null ? pct(f.ins) : null)}${K('Mają fundusze', f.inst != null ? pct(f.inst, 0) : null)}${K('Dywidenda', c.dy ? num(c.dy, 2) + '% rocznie' : null)}${K('Zmienność do rynku (beta)', f.beta != null ? num(f.beta, 1) : null)}${K('Branża', esc(f.ind || (r && r.industry) || ''))}</div></div>
       ${tg.length === 3 || rs ? `<div class="box"><h3>Co mówią analitycy</h3>${tg.length === 3 ? `<p style="color:var(--text)">Średnia cena docelowa: <b>${num(tg[1])} $</b>${p ? ` (<b class="${cls(tg[1] / p - 1)}">${spct(tg[1] / p - 1, 0)}</b> od dziś)` : ''}. Najniższa ${num(tg[0])} $, najwyższa ${num(tg[2])} $.</p>` : ''}${rs ? `<div class="tmrec">${[['Kupuj', rec[0] + rec[1], 'var(--good)'], ['Trzymaj', rec[2], '#8a93a5'], ['Sprzedaj', rec[3] + rec[4], 'var(--bad)']].filter(x => x[1]).map(([l, n, k]) => `<i style="flex:${n};background:${k}"></i>`).join('')}</div><div>Kupuj <b>${rec[0] + rec[1]}</b> · trzymaj <b>${rec[2]}</b> · sprzedaj <b>${rec[3] + rec[4]}</b></div>` : ''}<div class="note">Analitycy zwykle są zbyt optymistyczni, więc traktuj to jako tło.</div></div>` : ''}
       ${f.about ? `<div class="box"><h3>Czym się zajmuje <span class="mut" style="font-weight:400">(opis po angielsku)</span></h3><p lang="en">${esc(f.about)}</p><div class="note">${[f.land && esc(f.land), f.emp && big$(f.emp, 0) + ' pracowników', web && `<a href="${esc(web)}" target="_blank" rel="noopener noreferrer">strona firmy</a>`].filter(Boolean).join(' · ')}</div></div>` : ''}
-    </div><div class="box tmnews"><h3>Newsy o spółce ${z.nts ? `<span class="mut" style="font-weight:400">sprawdzone ${agoS(z.nts)} temu</span>` : ''}</h3><ul class="tmn">${z.news && z.news.length ? z.news.map(x => newsRow(x, 1)).join('') : `<li class="mut">${z.nts ? 'Brak newsów z ostatniego tygodnia.' : 'Tej spółki jeszcze nie sprawdzałem. Newsy zbieram dla ok. 500 najważniejszych firm.'}</li>`}</ul>
+    </div></div><div class="box tmnews vc"><h3>Newsy o spółce ${z.nts ? `<span class="mut" style="font-weight:400">sprawdzone ${agoS(z.nts)} temu</span>` : ''}</h3><ul class="tmn">${z.news && z.news.length ? z.news.map(x => newsRow(x, 1)).join('') : `<li class="mut">${z.nts ? 'Brak newsów z ostatniego tygodnia.' : 'Tej spółki jeszcze nie sprawdzałem. Newsy zbieram dla ok. 500 najważniejszych firm.'}</li>`}</ul>
       <div class="note">Więcej: <a href="https://news.google.com/search?q=${E}%20stock&hl=en-US&gl=US" target="_blank" rel="noopener noreferrer">Google News</a> · <a href="https://finance.yahoo.com/quote/${E}" target="_blank" rel="noopener noreferrer">Yahoo Finance</a> · <a href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${E}&type=8-K" target="_blank" rel="noopener noreferrer">komunikaty do SEC</a></div></div></div>`;
 }
 $('#tmQ').addEventListener('focus', tiLoad);
@@ -2627,6 +2630,7 @@ document.addEventListener('change', e => { if(e.target.id === 'nfK'){ NF.k = e.t
 document.addEventListener('click', e => {
   if(!e.target.closest) return;
   const cd = e.target.closest('[data-card]'); if(cd && !e.target.closest('a')){ tmOpen(cd.dataset.card); return; }
+  const v = e.target.closest('[data-tms]'); if(v){ if(tmCard) tmCV = v.dataset.tms; else tmV = v.dataset.tms; renderTM(); ahAll(); return; }
   const m = e.target.closest('[data-tmv]'); if(m){ tmMv = m.dataset.tmv; renderTM(); ahAll(); return; }
   const l = e.target.closest('[data-nfl]'); if(l){ NF.l = l.dataset.nfl; tmMore = 25; try{ localStorage.setItem('swing_nf', JSON.stringify(NF)); }catch(x){} renderTM(); return; }
   const g = e.target.closest('[data-gtab]'); if(g){ setTab(g.dataset.gtab); window.scrollTo({top: 0}); return; }

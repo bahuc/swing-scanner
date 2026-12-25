@@ -36,7 +36,7 @@ def test_newsy_z_wielu_serwisow(sc, monkeypatch):
         if "bankier" in url:
             return 200, rss([("Fed zostawia stopy procentowe bez zmian", "https://b.pl/1", now - 50)])
         if "news.google" in url:
-            return 200, rss([("Fed zostawia stopy procentowe bez zmian - Bankier.pl", "https://g.com/1", now - 40, "<source url='https://b.pl'>Bankier.pl</source>"), ("Ropa drożeje - Puls Biznesu", "https://g.com/2", now - 30)])
+            return 200, rss([("Fed zostawia stopy procentowe bez zmian - Bankier.pl", "https://g.com/1", now - 40, "<source url='https://b.pl'>Bankier.pl</source>"), ("Ropa drożeje - Puls Biznesu", "https://g.com/2", now - 30), ("Wall Street w reklamie - KarloBag.eu", "https://g.com/3", now - 20)])
         if "bloomberg" in url:
             raise ConnectionError("brak sieci")
         return 403, b"zablokowane"
@@ -80,10 +80,22 @@ def test_wyniki_finansowe_raz_na_tydzien(sc, db, monkeypatch):
     assert f["rec"] == [1, 2, 0, 0, 0] and f["tg"] == [1, 2, 3] and f["debt"] is None and f["ne"]["est"] == 1 and len(f["about"]) <= 421 and f["beta"] == 1.23
     assert sc.fund_row({}, "2026-12-25")["q"] is None                                    # brak danych nie psuje karty
     asked = []
+    monkeypatch.setattr(sc.time, "sleep", lambda s: None)
     monkeypatch.setattr(sc, "quote_summary", lambda t: asked.append(t) or (SUMMARY if t != "ZLA" else 1 / 0))
     assert sc.fund_update(["AAA", "BBB", "ZLA"], 30) == 2 and db.get("swing/fund/AAA/ind") == "Uranium"
     asked.clear()
     assert sc.fund_update(["AAA", "BBB", "ZLA"], 30) == 0 and asked == ["ZLA"]             # świeże pomijamy, nieudane próbujemy znowu
+    assert sc.fund_update(["XA", "XB", "XC"], 30, 2) == 2 and db.get("swing/fund/XC") is None        # limit na przebieg
+    limited = type("YFRateLimitError", (Exception,), {})
+    asked.clear()
+    good = sc.quote_summary
+
+    def refuse(t):
+        asked.append(t)
+        raise limited()
+    monkeypatch.setattr(sc, "quote_summary", refuse)
+    assert sc.fund_update([f"Y{chr(65 + i)}" for i in range(26)] * 3, 30, 78) == 0 and len(asked) <= 2 and sc.SOURCE_STATUS["wyniki_finansowe"] == "zablokowane"          # odmowa Yahoo kończy pracę od razu
+    monkeypatch.setattr(sc, "quote_summary", good)
     day = sc.now_eastern().date()
     db.put("swing/fund_idx/AAA", [(day - dt.timedelta(days=8)).isoformat(), ""])
     db.put("swing/fund_idx/BBB", [(day - dt.timedelta(days=2)).isoformat(), (day - dt.timedelta(days=1)).isoformat()])
@@ -120,14 +132,15 @@ def test_terminal_caly_przebieg(sc, db, monkeypatch):
     now = time.time()
     market = {**{f"A{chr(65 + i)}": quote(f"A{chr(65 + i)}", c=i - 5) for i in range(12)}, "TINY": quote("TINY", m=5e7, av=1e3)}
     monkeypatch.setattr(sc, "market_quotes", lambda max_age=0: market)
-    monkeypatch.setattr(sc, "yahoo_quotes", lambda s: [quote(x, p=50.0, c=0.5) for x in s if x != "^VIX"])
-    monkeypatch.setattr(sc, "term_sparks", lambda: {"spx": list(range(30))})
+    monkeypatch.setattr(sc, "yahoo_quotes", lambda s: [quote(x, p=50.0, c=0 if x == "^TNX" else 0.5) for x in s if x != "^VIX"])
+    monkeypatch.setattr(sc, "term_sparks", lambda: {"spx": list(range(30)), "tnx": [1] * 28 + [40, 50]})
     monkeypatch.setattr(sc, "rss_get", lambda u, p=None: (200, rss([("Rynek rośnie", "https://a.pl/1", now - 60)])))
     monkeypatch.setattr(sc, "quote_summary", lambda t: SUMMARY)
     monkeypatch.setattr(sc.time, "sleep", lambda s: None)
     sc.term_safe("ext")
     d = db.get("swing/term")
     assert d["q"]["spx"]["p"] == 50 and "vix" not in d["q"] and d["mv"]["up"][0]["t"] == "AL" and d["sp"]["spx"][-1] == 29 and d["ses"]
+    assert d["q"]["tnx"]["c"] == 0.25 and d["q"]["spx"]["c"] == 0.005                         # wyzerowana zmiana policzona z zamknięć
     assert db.get("swing/tnews/r")[0]["t"] == "Rynek rośnie" and db.get("swing/term_idx/AA") == "AA Technology, Inc." and db.get("swing/co/TINY") is None and db.get("swing/fund/AA/rev") == 100
     n = len(db.puts)
     sc.term_safe("live")                                                                 # minutę później tylko kafelki, bez newsów i kart
