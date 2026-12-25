@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v23"
+VERSION = "v23.1"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -714,11 +714,52 @@ def fetch_stocktwits_symbol(sym):
     }
 
 
+YSES = {"n": 0, "ts": 0.0, "lock": threading.Lock()}          # odnowienia sesji Yahoo w tym uruchomieniu
+YSES_MAX = 5
+
+
+def yahoo_reset(seen):
+    """Nowe ciasteczko i klucz (crumb). Po jednej odmowie yfinance zapamiętuje zły klucz i do końca pracy dostaje „Invalid Crumb”.
+    seen = numer sesji, na której padło zapytanie: gdy inny wątek już ją odnowił, wystarczy powtórzyć. False = limit wyczerpany."""
+    with YSES["lock"]:
+        if YSES["n"] != seen:
+            return True
+        if YSES["n"] >= YSES_MAX:
+            return False
+        YSES.update(n=YSES["n"] + 1, ts=time.time())
+        from yfinance import cache
+        from yfinance.data import YfData
+        time.sleep(min(20, 2 * YSES["n"] ** 2))
+        y = YfData()
+        with y._cookie_lock:
+            cache.get_cookie_cache().store("curlCffi", None)
+            y._session.cookies.clear()
+            y._cookie = y._crumb = None
+            y._cookie_strategy = "basic"
+        print(f"  Yahoo odrzuciło klucz sesji: odnowiony ({YSES['n']}. raz).")
+        return True
+
+
+def yahoo_get(url, params):
+    """Zapytanie do Yahoo wspólnym połączeniem yfinance; po odmowie 401 odnawia sesję i próbuje jeszcze raz."""
+    from yfinance.data import YfData
+    for i in range(3):
+        seen = YSES["n"]
+        r = YfData().get(url, params=params)
+        if getattr(r, "status_code", 200) != 401 or i == 2:
+            return r
+        try:
+            if not yahoo_reset(seen):
+                return r
+        except Exception as e:
+            print(f"  ! sesja Yahoo: {e.__class__.__name__}: {str(e)[:120]}")
+            return r
+
+
 def yahoo_json(path, params, source):
     """Dane z Yahoo tym samym połączeniem co ceny (udaje przeglądarkę), bo zwykłe zapytania z serwerów GitHuba Yahoo często blokuje. Zapas: zwykłe zapytanie."""
     try:
-        from yfinance.data import YfData
-        return YfData().get("https://query2.finance.yahoo.com" + path, params=params).json()
+        return yahoo_get("https://query2.finance.yahoo.com" + path, params).json()
     except Exception:
         return get_json("https://query1.finance.yahoo.com" + path, params=params, source=source)
 
@@ -1825,9 +1866,8 @@ EXT_MOVE, EXT_WIDE, EXT_ROWS = 0.015, 300, 200     # z całego rynku dochodzą s
 
 def yahoo_quotes(syms):
     """Notowania z Yahoo (v7/quote), 200 spółek na zapytanie. Osobna funkcja, żeby dało się ją podmienić w testach."""
-    from yfinance.data import YfData
-    r = YfData().get("https://query2.finance.yahoo.com/v7/finance/quote",
-                     params={"symbols": ",".join(syms), "formatted": "false", "overnightPrice": "true"})
+    r = yahoo_get("https://query2.finance.yahoo.com/v7/finance/quote",
+                  params={"symbols": ",".join(syms), "formatted": "false", "overnightPrice": "true"})
     return r.json()["quoteResponse"]["result"]
 
 
@@ -3707,9 +3747,8 @@ FUND_MODS = "financialData,defaultKeyStatistics,earnings,summaryProfile,recommen
 
 def quote_summary(t):
     """Komplet danych o spółce z Yahoo jednym zapytaniem. Osobna funkcja, żeby dało się ją podmienić w testach."""
-    from yfinance.data import YfData
-    r = YfData().get(f"https://query2.finance.yahoo.com/v10/finance/quoteSummary/{t}",
-                     params={"modules": FUND_MODS, "corsDomain": "finance.yahoo.com", "formatted": "false", "symbol": t})
+    r = yahoo_get(f"https://query2.finance.yahoo.com/v10/finance/quoteSummary/{t}",
+                  params={"modules": FUND_MODS, "corsDomain": "finance.yahoo.com", "formatted": "false", "symbol": t})
     return r.json()["quoteSummary"]["result"][0]
 
 
@@ -4674,6 +4713,10 @@ def run_live(args, out_dir, today):
     if not metrics:
         sys.exit("Brak danych – sprawdź połączenie z internetem / yfinance.")
 
+    try:                                                   # po tysiącach cen klucz sesji bywa nieważny: sprawdzamy, zanim zapytamy o resztę
+        yahoo_quotes(["AAPL"])
+    except Exception as e:
+        print(f"  ! sesja Yahoo: {e.__class__.__name__}: {str(e)[:120]}")
     log("[3/5] Kontekst rynku, siła względna, sektory...")
     market = None
     if not getattr(args, "no_market", False):

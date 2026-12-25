@@ -162,3 +162,40 @@ def test_wykresy_calego_rynku_w_paczkach(sc, db):
     sc.EXCH["THN"] = "NYSE"
     assert sorted(sc.liquid_tickers(px)) == names
     assert sc.charts_daily_save(px, names, full=True) == 400 and len(db.get("swing/chart")) == 400
+
+
+def test_odnowienie_sesji_yahoo(sc, monkeypatch):
+    import sys
+    import threading
+    import types
+    st = types.SimpleNamespace(good=False, asked=0, stored=[], cleared=0, heal=1)
+
+    class Fake:
+        _cookie_lock, _cookie, _crumb, _cookie_strategy = threading.Lock(), "stare", "zly", "csrf"
+        _session = types.SimpleNamespace(cookies=types.SimpleNamespace(clear=lambda: setattr(st, "cleared", st.cleared + 1)))
+
+        def get(self, url, params=None):
+            st.asked += 1
+            ok = self._crumb is None and st.cleared >= st.heal
+            return types.SimpleNamespace(status_code=200 if ok else 401, json=lambda: {"quoteResponse": {"result": [{"symbol": "AAPL"}]}} if ok else {"finance": {}})
+    y, data, yf = Fake(), types.ModuleType("yfinance.data"), types.ModuleType("yfinance")
+    data.YfData = lambda: y
+    yf.cache = types.SimpleNamespace(get_cookie_cache=lambda: types.SimpleNamespace(store=lambda k, v: st.stored.append((k, v))))
+    monkeypatch.setitem(sys.modules, "yfinance", yf)
+    monkeypatch.setitem(sys.modules, "yfinance.data", data)
+    monkeypatch.setattr(sc.time, "sleep", lambda s: None)
+    sc.YSES.update(n=0)
+    try:
+        assert sc.yahoo_quotes(["AAPL"]) == [{"symbol": "AAPL"}] and st.asked == 2 and st.stored == [("curlCffi", None)] and y._cookie_strategy == "basic"
+        assert sc.yahoo_reset(0) and sc.YSES["n"] == 1                       # inny wątek już odnowił: bez drugiego odnowienia
+        st.heal = 99
+        for _ in range(9):
+            with pytest.raises(KeyError):
+                sc.yahoo_quotes(["AAPL"])
+        assert sc.YSES["n"] == sc.YSES_MAX                                   # trwała blokada: po kilku próbach dajemy spokój
+        st.asked = 0
+        with pytest.raises(KeyError):
+            sc.yahoo_quotes(["AAPL"])
+        assert st.asked == 1
+    finally:
+        sc.YSES.update(n=0)
