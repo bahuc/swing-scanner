@@ -3,7 +3,7 @@
 const http = require('http'), fs = require('fs'), path = require('path');
 const { chromium, devices } = require('playwright');
 const [root, db, shots] = process.argv.slice(2);
-const types = {'.html': 'text/html', '.js': 'text/javascript', '.webmanifest': 'application/json', '.png': 'image/png'};
+const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webmanifest': 'application/json', '.png': 'image/png'};
 
 const srv = http.createServer((q, r) => {
   const name = path.basename(q.url.split('?')[0]) || 'index.html';
@@ -29,12 +29,14 @@ srv.listen(0, '127.0.0.1', async () => {
       c: {id: 'c', t: 'AAC', sd: 'L', en: 10, st: 9, q: 100, od: '2026-11-02', xp: 9, cd: '2027-01-05', m: 1},
       d: {id: 'd', t: 'AAD', sd: 'L', en: 10, st: 9, q: 500, od: '2026-11-03', xp: 13, cd: '2026-12-20', m: 1},
       e: {id: 'e', t: 'AAE', sd: 'L', en: 10, st: 9, q: 5, od: '2026-11-01', xp: 10.5, cd: '2026-12-11', m: 1}}})));
+    await page.route('https://data.sec.gov/**', r => r.fulfill({contentType: 'application/json', headers: {'access-control-allow-origin': '*'}, body: JSON.stringify({filings: {recent: {form: ['8-K', '4', '10-Q <b>'], filingDate: ['2026-12-20', '2026-12-19', '2026-11-01'], items: ['2.02,9.01', '', ''], accessionNumber: ['0001-26-1', '0001-26-2', '0001-26-3'], primaryDocument: ['a.htm', 'b.xml', 'c.htm']}}})}));
     await page.clock.setFixedTime(new Date('2026-12-24T16:00:00Z'));
     await page.goto(`http://127.0.0.1:${srv.address().port}/`);
     await page.waitForFunction(() => DATA && DATA.results.length);
+    const openTab = async t => { const g = await page.getAttribute(`#tabs button[data-tab="${t}"]`, 'data-in'); if(t === 'pm'){ if(!await page.isVisible('#fnbar [data-go="t:pm"]')) await page.click('#grp [data-g=t]'); return page.click('#fnbar [data-go="t:pm"]'); } await page.click(`#grp [data-g=${g}]`); await page.click(`#tabs button[data-tab="${t}"]`); };
     const see = async (key, area) => {
       out.text[key] = await page.locator(area).innerText();
-      out.overflow[key] = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      out.overflow[key] = await page.evaluate(() => Math.max(innerWidth, document.documentElement.scrollWidth) - screen.width);
       await page.screenshot({path: path.join(shots, key + '.png'), fullPage: false});
     };
     // Klika każdy nagłówek dwa razy i sprawdza kolejność; oczekiwane wartości liczy niezależnie od strony.
@@ -75,7 +77,7 @@ srv.listen(0, '127.0.0.1', async () => {
       Object.assign(out.sorted, res.done); (out.badSort ||= []).push(...res.bad);
     };
     for(const [tab, area] of [['scan', '#tabScan'], ['pm', '#tabPM'], ['bt', '#tabBT'], ['j', '#tabJ'], ['rules', '#tabR'], ['tt', '#tabT'], ['mf', '#tabMF']]){
-      await page.click(`#tabs button[data-tab="${tab}"]`);
+      await openTab(tab);
       if(['bt', 'tt', 'mf'].includes(tab)) await page.waitForFunction(() => BT && BT.track);
       await see(tab, area);
       await checkTables(area);
@@ -97,7 +99,7 @@ srv.listen(0, '127.0.0.1', async () => {
     // telefon: lista „Sortuj" nad kartami
     out.cards = {};
     for(const [tab, sel, dir, js] of [['scan', '#mSort', '#mDir', 'filtered().map(r => COLS.find(c => c.k === sort.key).get(r))'], ['pm', '#pmSortSel', '#pmDir', 'pmFiltered().map(r => PMCOLS.find(c => c.k === pmSort.key).get(r))']]){
-      await page.click(`#tabs button[data-tab="${tab}"]`);
+      await openTab(tab);
       const opts = await page.locator(sel + ' option').evaluateAll(o => o.map(x => x.value));
       for(const o of opts){
         await page.selectOption(sel, o); const a = await page.evaluate(js);
@@ -109,7 +111,7 @@ srv.listen(0, '127.0.0.1', async () => {
       await page.selectOption(sel, tab === 'scan' ? 'atr' : 'gap');
       await see(tab + '_sort', tab === 'scan' ? '#tabScan' : '#tabPM');
     }
-    await page.click('#tabs button[data-tab="mf"]');
+    await openTab('mf');
     out.filtered = await page.evaluate(() => DATA.results.filter(isMF).length);
     for(const v of ['ret', 'low', 'mfe', 'd']) await page.selectOption('#mfS', v);
     // daty wyników: kolumna, sortowanie od najbliższych i filtr
@@ -306,23 +308,35 @@ srv.listen(0, '127.0.0.1', async () => {
     await page.screenshot({path: path.join(shots, 'tt_det.png')});
     await page.evaluate(() => closeDetail());
     // Top typy i Bessa: kryteria widoczne w zakładce, dwa systemy, prawdziwe wyniki, cena na żywo i stan rynku
-    await page.click('#tabs button[data-tab="tm"]'); await page.waitForFunction(() => TM && TM.q && TN && TI && TI.length, null, {timeout: 8000});
+    out.nav = await page.evaluate(() => { const r = {}, vis = () => [...document.querySelectorAll('#tabs button')].filter(b => b.offsetWidth).length; document.querySelector('#grp [data-g=t]').click(); r.tm = tab === 'tm' && !vis(); document.querySelector('#grp [data-g=o]').click(); r.o = vis(); document.querySelector('#grp [data-g=s]').click(); r.s = vis(); document.querySelector('#grp [data-g=m]').click(); r.m = vis(); r.hash = location.hash;
+      document.querySelector('[data-mylist]').click(); r.my = [tab, TW.m, QO.cur]; document.querySelector('#grp [data-g=q]').click(); r.q = document.activeElement.id; $('#tmQ').blur(); tmGo('pulpit'); return r; });
+    await page.waitForFunction(() => TM && TM.q && TN && SCR && EV && MOOD && TI && TI.length, null, {timeout: 8000});
     out.tm = await page.evaluate(async () => {
-      const r = {}, A = $('#tmArea'), Q = $('#tmQ'), n = () => A.querySelectorAll('.tmn li a').length, wait = async f => { for(let i = 0; i < 80 && !f(); i++) await new Promise(k => setTimeout(k, 50)); return !!f(); }, clean = () => !document.querySelector('#tabTM img, #tabTM .tmn b, #tmArea .kv b b');
-      renderTM(); r.tiles = A.querySelectorAll('.tmt').length; r.neg = /5,001/.test(A.querySelector('[data-k=spx]').innerText) && !!A.querySelector('[data-k=spx] .neg') && !!A.querySelector('[data-k=vix] .pos') && !!A.querySelector('[data-k=spx] svg');
-      r.heat = A.querySelectorAll('.tmmap button').length; const up = A.querySelector('.tmr .tk').textContent; A.querySelector('[data-tmv=act]').click(); r.mv = !!up && A.querySelector('[data-tmv=act]').classList.contains('pri') && A.querySelectorAll('.tmr').length === 12;
-      r.news = [n()]; for(const l of ['pl', 'en']){ A.querySelector(`[data-nfl=${l}]`).click(); r.news.push(n()); } r.news.push(JSON.parse(localStorage.getItem('swing_nf')).l === 'en' ? 1 : 0); A.querySelector('[data-nfl=""]').click();
-      const k = $('#nfK'); k.value = 'fed'; k.dispatchEvent(new Event('change', {bubbles: true})); r.topic = n(); $('#nfK').value = ''; $('#nfK').dispatchEvent(new Event('change', {bubbles: true}));
-      r.nvda = A.querySelector('.tmn [data-card]').dataset.card; let safe = clean();
-      Q.value = 'zzzq'; Q.dispatchEvent(new Event('input')); r.none = /Nie mam takiej/.test($('#tmHits').innerText);
-      Q.value = 'aaa'; Q.dispatchEvent(new Event('input')); r.hits = $('#tmHits button').dataset.card; safe = safe && !document.querySelector('#tmHits b b');
-      Q.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter'})); r.card = tmCard === 'AAA' && await wait(() => CO.AAA && CO.AAA.fund && A.querySelector('.tmq'));
-      r.facts = [A.querySelectorAll('.tmf .ok').length >= 1 ? 1 : 0, A.querySelectorAll('.tmf .no').length >= 4 ? 4 : A.querySelectorAll('.tmf .no').length]; r.q = A.querySelectorAll('.tmq tbody tr').length; r.news1 = A.querySelector('.tmn a').protocol;
-      r.web = !!A.querySelector('a[href^="javascript"]'); r.chart = await wait(() => A.querySelector('.chart svg')); r.own = !!A.querySelector('[data-open=AAA]') && !!A.querySelector('[data-gtab=j]');
-      const svg = A.querySelector('.chart svg'); renderTM(); r.keep = A.querySelector('.chart svg') === svg; r.xss = safe && clean();          // odświeżenie bez zmian nie rusza wykresu
-      const vis = () => ['.va', '.vb', '.vc'].map(x => A.querySelector(x).offsetHeight > 0 ? 1 : 0).join(''); r.seg = [vis()]; for(const k of ['b', 'c']){ A.querySelector(`[data-tms=${k}]`).click(); r.seg.push(vis()); }
-      $('#tmBack').click(); r.back = !tmCard && A.querySelectorAll('.tmt').length === 20;
-      setTab('scan'); openDetail('AAB'); const b = document.querySelector('#detail [data-card=AAB]'); b.click(); r.from = tab === 'tm' && tmCard === 'AAB' && !$('#detail').classList.contains('open'); $('#tmBack') && $('#tmBack').click(); return r; });
+      const r = {}, A = $('#tmArea'), Q = $('#tmQ'), n = () => A.querySelectorAll('.tmn li a').length, wait = async f => { for(let i = 0; i < 80 && !f(); i++) await new Promise(k => setTimeout(k, 50)); return !!f(); }, clean = () => !document.querySelector('#tabTM img, #tabTM .tmn a b, #tmArea td i b, #tmArea td i img'), inp = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', {bubbles: true})); }, chg = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', {bubbles: true})); }, key = k => Q.dispatchEvent(new KeyboardEvent('keydown', {key: k, bubbles: true}));
+      const bad = []; let safe = true, look = w => { const t = A.innerText, m = /Tego okna nie|undefined|NaN|Infinity|\[object/.exec(t); if(m) bad.push([w, m[0], t.slice(Math.max(0, m.index - 30), m.index + 30)]); { const x = Math.max(innerWidth, document.documentElement.scrollWidth); if(x > screen.width) bad.push([w, 'szerokość', x]); } safe = safe && clean(); };
+      for(const w of Object.keys(WM)){ tmGo(w); await new Promise(k => setTimeout(k, 60)); look(w); } r.errs = document.querySelectorAll('#fnbar button').length;
+      tmGo('pulpit'); r.spx = /5,001/.test(A.querySelector('.mk').innerText) && !!A.querySelector('.mk .neg'); r.heat = A.querySelectorAll('.hs button').length > 40;
+      tmGo('newsy'); r.news = [n()]; for(const l of ['pl', 'en']){ A.querySelector(`[data-set="nf.l|${l}"]`).click(); r.news.push(n()); } r.news.push(JSON.parse(localStorage.getItem('swing_nf')).l === 'en' ? 1 : 0); A.querySelector('[data-set="nf.l|"]').click(); chg(A.querySelector('[data-sel="nf.k"]'), 'fed'); r.topic = n(); chg(A.querySelector('[data-sel="nf.k"]'), ''); r.nvda = A.querySelector('.tmn [data-card]').dataset.card;
+      tmGo('filtr'); const cnt = () => +$('#fqN').textContent.replace(/,/g, '').match(/^\d+/)[0]; A.querySelector('[data-fx=clear]').click(); const all = cnt(); chg(A.querySelector('[data-sel=fqadd]'), 'si'); const fa = A.querySelector('[data-fa="1"]'); fa.focus(); inp(fa, '20'); r.filter = [all > 250, cnt() === SCR.R.filter(x => x.si >= .2).length && cnt() < all && cnt() > 0, document.activeElement === fa, JSON.parse(localStorage.getItem('swing_fq')).F.length];
+      const first = () => A.querySelector('#fqR tbody td b').textContent; A.querySelector('[data-so="fq|p"]').click(); const hiP = first(); A.querySelector('[data-so="fq|p"]').click(); const S = SCR.R.filter(x => x.si >= .2).sort((a, b) => a.p - b.p); r.sort = SX[hiP].p === S[S.length - 1].p && SX[first()].p === S[0].p; const nc = () => A.querySelectorAll('#fqR th').length, c0 = nc(); chg(A.querySelector('[data-sel=fqcol]'), 'dc'); r.col = [FQ.C[0], A.querySelector('#fqR').textContent.includes('Dni na odkup')]; A.querySelector('[data-fd="1"]').click(); r.fdel = cnt() === all;
+      { let got; const make = URL.createObjectURL; URL.createObjectURL = b => { got = b; return 'blob:x'; }; const cl = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function(){ r.file = this.download; }; A.querySelector('[data-fx=csv]').click(); const t = await got.text(); r.csv = [t.split('\r\n').length === all + 1, /^\ufeff?"Ticker";"Nazwa"/.test(t)]; URL.createObjectURL = make; HTMLAnchorElement.prototype.click = cl; }
+      tmGo('ruchy'); r.up = A.querySelector('tbody td b').textContent; A.querySelector('[data-set="mo.k|dn"]').click(); r.dn = A.querySelector('.wch .on').textContent; chg(A.querySelector('[data-sel="mo.m"]'), '0');
+      tmGo('listy'); { const pr = window.prompt, cf = window.confirm, an = ['Moja <b>', 'aaa, aab;zzz1 AAC']; window.prompt = () => an.shift(); window.confirm = () => true; A.querySelector('[data-qn]').click(); r.list = [[...A.querySelectorAll('tbody td b')].map(x => x.textContent).sort().join(), !A.querySelector('.wch button b'), QO.cur]; A.querySelector('[data-qd]').click(); r.list.push(QO.L.length); window.prompt = pr; window.confirm = cf; } A.querySelector('[data-set="ql|my"]').click(); r.mine = [...A.querySelectorAll('tbody td b')].map(x => x.textContent).sort().join();
+      tmGo('zdarz'); r.ev = [A.querySelectorAll('.wev li').length, A.querySelectorAll('.wev a[href^="https:"]').length]; inp($('#evQ'), 'aab'); r.ev.push(A.querySelectorAll('.wev li').length, document.activeElement !== $('#evQ')); inp($('#evQ'), ''); A.querySelector('[data-set="ev.k|my"]').click(); r.ev.push(A.querySelectorAll('.wev li').length); A.querySelector('[data-set="ev.k|"]').click();
+      tmGo('kal'); r.cal = !!A.querySelector('.wtk .on'); A.querySelector('[data-set="cal.w|eco"]').click(); r.eco = [...A.querySelectorAll('tbody tr')].map(x => x.cells[1].textContent + '|' + x.cells[3].textContent).join();
+      Q.focus(); inp(Q, 'zzzq'); r.none = /Nie mam takiej/.test($('#tmHits').innerText); inp(Q, 'aaa'); r.hits = $('#tmHits button').dataset.card; safe = safe && !document.querySelector('#tmHits b b, #tmHits img'); inp(Q, 'hmap'); key('Enter'); r.cmd = [TW.m, tmCard]; inp(Q, 'aab fa'); key('Enter'); r.cmd2 = [tmCard, TW.c, $('#tmHits').hidden];
+      for(const w of Object.keys(WC)){ await tmOpen('AAA', w); await wait(() => CO.AAA && CO.AAA.fund && !/Ładuję/.test(A.innerText)); if(/Ładuję/.test(A.innerText)) bad.push([w, 'ładuje bez końca']); look(w); }
+      await tmOpen('AAA'); r.facts = [A.querySelectorAll('.tmf .ok').length >= 1, A.querySelectorAll('.tmf .no').length >= 4]; r.web = !!A.querySelector('a[href^="javascript"]'); r.own = !!A.querySelector('[data-open=AAA]') && !!A.querySelector('[data-gtab=j]'); r.chart = await wait(() => A.querySelector('[data-dr=chart] svg')); const svg = A.querySelector('[data-dr=chart] svg'); renderTM(); r.keep = A.querySelector('[data-dr=chart] svg') === svg;          // odświeżenie bez zmian nie rusza wykresu
+      const go = async w => { document.querySelector(`#fnbar [data-cwin=${w}]`).click(); await new Promise(k => setTimeout(k, 40)); }; await go('cnewsy'); r.news1 = A.querySelector('.tmn a').protocol;
+      await go('finanse'); const cells = l => [...A.querySelectorAll('.fa tr')].find(x => x.cells[0].textContent === l).innerText.replace(/\s+/g, ' ').trim(); r.fa = cells('Zysk brutto'); A.querySelector('[data-set="fa.s|2"]').click(); r.fcf = cells('Wolna gotówka'); A.querySelector('[data-set="fa.k|y"]').click(); r.fy = cells('Gotówka z działalności'); A.querySelector('[data-set="fa.s|0"]').click(); A.querySelector('[data-set="fa.k|q"]').click();
+      await go('prognozy'); r.er = [...A.querySelector('.tp').rows].map(x => [...x.cells].map(c => c.textContent + (c.classList.contains('est') ? '*' : '')).join(' ')).join('|');
+      await go('beta'); r.beta = +A.querySelector('.big').textContent.replace('Beta ', ''); { const a = closes('AAA', 'd'), b = closes('SPY', 'd'), K = Object.keys(a).filter(d => b[d]).sort(), X1 = [], Y1 = []; K.slice(1).forEach((d, i) => { X1.push(b[d] / b[K[i]] - 1); Y1.push(a[d] / a[K[i]] - 1); }); const mx = X1.reduce((p, q) => p + q) / X1.length, my = Y1.reduce((p, q) => p + q) / Y1.length; r.beta = Math.abs(r.beta - X1.reduce((s, x, i) => s + (x - mx) * (Y1[i] - my), 0) / X1.reduce((s, x) => s + (x - mx) ** 2, 0)) < .006; }
+      await go('porow'); r.cmp = [...A.querySelectorAll('[data-hsd]')].map(b => b.dataset.hsd).sort().join(); const hq = $('#hsQ'); hq.value = 'aab'; hq.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})); await wait(() => A.querySelectorAll('#hsC path').length > 3); r.cmp2 = [A.querySelectorAll('[data-hsd]').length, A.querySelectorAll('#hsC path').length]; A.querySelector('[data-hsd=AAB]').click(); r.cmp2.push(A.querySelectorAll('[data-hsd]').length);
+      await go('hist'); r.hp = A.querySelectorAll('tbody tr').length === 40 && A.querySelector('tbody td').textContent === '24.12.2026';
+      await go('wykres'); await wait(() => A.querySelector('.gbig svg')); const pt = (x, y) => { const s = A.querySelector('.gbig svg'), b = s.getBoundingClientRect(); s.dispatchEvent(new PointerEvent('pointerdown', {clientX: b.left + x, clientY: b.top + y, bubbles: true})); }; A.querySelector('[data-gp="1"]').click(); pt(40, 60); pt(200, 90); r.draw = [A.querySelectorAll('.gln').length, JSON.parse(localStorage.getItem('swing_gl')).AAA.length]; A.querySelector('[data-gp="0"]').click(); r.draw.push(A.querySelectorAll('.gln').length); A.querySelector('[data-gi=rsi]').click(); r.rsi = A.querySelector('.gbig').textContent.includes('70'); A.querySelector('[data-gi=rsi]').click();
+      await go('powiaz'); r.net = [...A.querySelectorAll('#plC g')].map(g => g.dataset.card).includes('AAB'); await go('raporty'); r.cf = !!A.querySelector('a[href^="https://www.sec.gov/"]');
+      document.querySelector('#fnbar .bk').click(); r.back = !tmCard && !document.querySelector('#fnbar [data-cwin]');
+      setTab('scan'); openDetail('AAB'); const b = document.querySelector('#detail [data-card=AAB]'); b.click(); r.from = tab === 'tm' && tmCard === 'AAB' && !$('#detail').classList.contains('open'); tmGo('pulpit'); r.xss = safe; r.bad = bad; return r; });
     await page.evaluate(async () => { await topPoll(); }); out.top = await page.evaluate(() => { const r = {}, A = $('#topArea'), B = $('#bearArea'), was = [TOPD, LQ], now = Date.now() / 1000, day = n => etDay(now - n * 86400), P = (t, x) => ({t, name: t + ' <b>Inc</b>', sec: 'Technology', p: 100, n: 4, mom: .8, rsi2: 5, s200: .3, h252: .9, clen: 2.5, atrp: .03, dv: 3e8, earn: null, ...x});
       TOPD = {ts: now, d: day(1), univ: 900, mkt: {up: 1, p: 600, m200: 540, m50: 590, rsi2: 50, hi: -.02, days: 100, br: .6}, sys: {dip: [P('AAA', {earn: day(-3)}), P('ZZZ')], mom: [P('ZZY')], bl: [], bs: []},
         log: [{id: 'a', s: 'dip', t: 'ZZZ', d: day(4), p: 100, n: 4, e: 100, st: 92, lp: 101, r: .01, rs: .01, sp: .002, i: 2, ld: day(2)}, {id: 'b', s: 'dip', t: 'OLD', d: day(30), p: 50, n: 2, e: 50, st: 46, lp: 55, r: .1, rs: -.08, hit: 1, sp: .02, i: 10, ld: day(14), end: 1}, {id: 'c', s: 'dip', t: 'OLE', d: day(30), p: 50, n: 2, e: 50, st: 46, lp: 49, r: -.02, rs: -.02, sp: .02, i: 10, ld: day(14), end: 1}]};

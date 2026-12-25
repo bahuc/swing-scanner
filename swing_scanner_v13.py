@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v23.2"
+VERSION = "v24"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -4145,7 +4145,7 @@ def pro_short(day):
 # punkt raportu 8-K -> (rodzaj zdarzenia, opis)
 ITEMS = {"1.03": ("bankr", "wniosek o upadłość"), "3.01": ("giełda", "możliwe wykreślenie z giełdy"), "4.02": ("uwaga", "wcześniejsze wyniki są do poprawy"), "1.05": ("uwaga", "atak hakerski"), "5.01": ("fuzja", "zmiana właściciela kontrolującego"), "2.01": ("fuzja", "zakończone przejęcie albo sprzedaż majątku"),
          "2.05": ("uwaga", "restrukturyzacja, zwykle zwolnienia"), "2.06": ("uwaga", "odpis wartości majątku"), "3.02": ("emisja", "sprzedaż akcji poza giełdą"), "5.02": ("zarząd", "zmiana w zarządzie lub radzie"), "1.01": ("umowa", "nowa ważna umowa"), "1.02": ("umowa", "zerwana ważna umowa")}
-FORMS = {"424B5": ("emisja", "sprzedaje nowe akcje lub obligacje"), "S-3": ("emisja", "rejestruje papiery do sprzedaży"), "S-3ASR": ("emisja", "rejestruje papiery do sprzedaży"), "S-1": ("emisja", "rejestruje papiery do sprzedaży"), "25-NSE": ("giełda", "papier schodzi z giełdy"), "SC TO-T": ("fuzja", "oferta odkupu akcji"), "DEFM14A": ("fuzja", "akcjonariusze zagłosują nad fuzją"),
+FORMS = {"424B5": ("emisja", "sprzedaje nowe akcje lub obligacje"), "S-3": ("emisja", "rejestruje papiery do sprzedaży"), "S-3ASR": ("emisja", "rejestruje papiery do sprzedaży"), "S-1": ("emisja", "rejestruje papiery do sprzedaży"), "25-NSE": ("giełda", "jeden z papierów schodzi z giełdy, często obligacja"), "SC TO-T": ("fuzja", "oferta odkupu akcji"), "DEFM14A": ("fuzja", "akcjonariusze zagłosują nad fuzją"),
          "PREM14A": ("fuzja", "wstępne dokumenty fuzji"), "SCHEDULE 13D": ("udziałowiec", "nowy duży udziałowiec z planem wpływu na spółkę")}
 HALT = {"T1": "czeka na ważny komunikat", "T2": "komunikat już wyszedł", "T3": "komunikat już wyszedł, wznowienie", "T5": "gwałtowny ruch ceny", "LUDP": "gwałtowny ruch ceny", "LUDS": "gwałtowny ruch ceny", "M": "gwałtowny ruch ceny", "T6": "nietypowy handel", "T8": "nietypowy handel funduszem", "T12": "giełda czeka na wyjaśnienia spółki", "H4": "nie spełnia wymogów giełdy", "H9": "brak aktualnych raportów", "H10": "wstrzymanie przez SEC", "H11": "decyzja regulatora", "D": "wykreślona z giełdy"}
 
@@ -4205,16 +4205,16 @@ def ev_halts():
 
 
 def ev_calendars(day):
-    """Splity, debiuty i dane z gospodarki USA na najbliższe tygodnie."""
+    """Splity i debiuty na najbliższe tygodnie."""
     import yfinance as yf
     iso = lambda v: str(v)[:10] if v is not None and str(v) != "NaT" else ""
-    out, cal, eco = [], yf.Calendars(start=(day - dt.timedelta(days=5)).isoformat(), end=(day + dt.timedelta(days=28)).isoformat()), []
+    out, cal = [], yf.Calendars(start=(day - dt.timedelta(days=5)).isoformat(), end=(day + dt.timedelta(days=28)).isoformat())
     for off in (0, 100, 200, 300):
         df = cal.get_splits_calendar(limit=100, offset=off)
         for t, x in ([] if df is None else df.iterrows()):
             a, b = x.get("Old Share Worth"), x.get("Share Worth")
             if t in EXCH and t not in FUNDS and a and b:
-                out.append(["split", t, iso(x.get("Payable On")), f"łączy {a:g} akcji w {b:g}" if a > b else f"dzieli {a:g} akcję na {b:g}", ""])
+                out.append(["split", t, iso(x.get("Payable On")), f"łączy {a:g} {'akcje' if a % 10 in (2, 3, 4) and a % 100 not in (12, 13, 14) else 'akcji'} w {b:g}" if a > b else f"dzieli {a:g} akcję na {b:g}", ""])
         if df is None or len(df) < 100:
             break
     df = cal.get_ipo_info_calendar(limit=100)
@@ -4223,7 +4223,14 @@ def ev_calendars(day):
         if t and sv(x.get("Exchange")).startswith(("NYSE", "Nasdaq", "NMS", "NYQ", "NCM", "NGM", "ASE", "NYS")) and not re.search(r"\bETF\b|Fund|Acquisition|\bTrust\b", n):
             p = x.get("Price")
             out.append(["debiut", sv(t), iso(x.get("Filing Date") if not iso(x.get("Date")) else x.get("Date")), n[:50] + (f", cena {p:g} $" if isinstance(p, (int, float)) and p == p and p > 0 else ""), ""])
-    for off in (0, 100, 200, 300, 400):
+    return out
+
+
+def ev_economy(start, end):
+    """Dane z gospodarki USA. Yahoo podaje kraje razem, setkami i od końca (ok. 50 na dobę), więc trzeba przejść wszystkie strony."""
+    import yfinance as yf
+    cal, eco = yf.Calendars(start=start.isoformat(), end=end.isoformat()), []
+    for off in range(0, 1500, 100):
         df = cal.get_economic_events_calendar(limit=100, offset=off)
         for n, x in ([] if df is None else df.reset_index().iterrows()):
             if x.get("Region") == "US":
@@ -4231,14 +4238,14 @@ def ev_calendars(day):
                 eco.append([str(x.get("Event Time")).replace(" ", "T")[:16], sv(x.get("Event"))[:60], f("For")[:10], f("Actual"), f("Expected"), f("Last")])
         if df is None or len(df) < 100:
             break
-    return out, sorted(eco)[:160]
+    return eco
 
 
 def pro_events(day):
     """swing/ev: dokładamy nowe zdarzenia do zapisanych z ostatnich dwóch tygodni. Każde źródło osobno: awaria jednego nie kasuje reszty."""
     old = json.loads((fb_get("swing/ev") or {}).get("j") or "{}")
     keep, last = (day - dt.timedelta(days=14)).isoformat(), old.get("sec")
-    new = {"sec": last, "rows": [], "eco": old.get("eco") or [], "sho": old.get("sho") or []}
+    new = {"sec": last, "rows": [], "eco": old.get("eco") or [], "et": old.get("et") or 0, "sho": old.get("sho") or []}
     prev, bad = old.get("rows") or [], []
 
     def part(name, kinds, job):
@@ -4260,11 +4267,18 @@ def pro_events(day):
     part("SEC", sk, sec)
     part("wstrzymania", {"halt"}, ev_halts)
 
-    def cal():
-        rows, eco = ev_calendars(day)
-        new["eco"] = eco or new["eco"]
-        return rows
-    part("kalendarze", {"split", "debiut"}, cal)
+    part("kalendarze", {"split", "debiut"}, lambda: ev_calendars(day))
+
+    def eco():                                              # dwa razy na dobę dwa tygodnie naprzód, poza tym tylko wczoraj i dziś (po odczyty)
+        full = time.time() - new["et"] > 12 * 3600
+        a, b = day - dt.timedelta(days=1), day + dt.timedelta(days=14 if full else 2)
+        got = ev_economy(a, b)
+        if got:
+            far = max(x[0] for x in got)
+            new["eco"] = sorted([x for x in new["eco"] if not min(y[0] for y in got) <= x[0] <= far and x[0][:10] >= a.isoformat()] + got)[:400]
+            new["et"] = time.time() if full else new["et"]
+        return []
+    part("gospodarka", set(), eco)
     for i in range(1, 6):                                   # lista Reg SHO: spółki, w których sprzedający nie dostarczyli akcji na czas
         try:
             r = requests.get(f"https://www.nasdaqtrader.com/dynamic/symdir/regsho/nasdaqth{day - dt.timedelta(days=i):%Y%m%d}.txt", headers=SEC_UA, timeout=20)
@@ -4395,14 +4409,24 @@ FACTS = {
 POINT = {"as", "ca", "cash", "sti", "ar", "inv", "ppe", "gw", "li", "cl", "ap", "std", "ltd", "eq", "re"}          # stan na dzień, reszta to kwoty za okres
 
 
-def fact_series(units, point, cut=None):
+def fact_series(units, point, cut=None, avg=False):
     """(kwartały, lata) {koniec okresu: kwota} z listy zgłoszeń. Czwartego kwartału i kwartałów przepływów spółki nie podają: liczymy je z różnicy sum narastających.
+    avg: liczba akcji to średnia z okresu, a nie suma, więc kwartał wychodzi z różnicy średnich ważonych.
     cut = (dzień splitu, dzielnik): zysk na akcję z raportów sprzed splitu przeliczamy na dzisiejsze akcje."""
     D = {}
     for x in units:
         k = (x.get("start"), x["end"])
-        if (k not in D or x.get("filed", "") >= D[k][1]) and (point or x.get("start")):
-            D[k] = (x["val"] / cut[1] if cut and x.get("filed", "") < cut[0] else x["val"], x.get("filed", ""))
+        v = x["val"] / cut[1] if cut and x.get("filed", "") < cut[0] else x["val"]
+        if not point and not x.get("start"):
+            continue
+        if k in D and v and D[k][0]:                        # pomyłka spółki: ta sama kwota raz w dolarach, raz w tysiącach. Prawdziwa jest większa
+            if abs(D[k][0]) > 500 * abs(v):
+                continue
+            if abs(v) > 500 * abs(D[k][0]):
+                D[k] = (v, x.get("filed", ""))
+                continue
+        if k not in D or x.get("filed", "") >= D[k][1]:
+            D[k] = (v, x.get("filed", ""))
     if point:
         return {e: v[0] for (_, e), v in D.items()}, None
     days = lambda a, b: (dt.date.fromisoformat(b) - dt.date.fromisoformat(a)).days
@@ -4415,11 +4439,18 @@ def fact_series(units, point, cut=None):
             y[e] = v
         if n <= 385:
             chain.setdefault(a, []).append((e, v))
-    for L in chain.values():
+    for a, L in chain.items():
         L.sort()
         for (e1, v1), (e2, v2) in zip(L, L[1:]):
             if 75 <= days(e1, e2) <= 105:
+                if avg:
+                    n = round(days(a, e2) / 91)
+                    v1, v2 = v1 * (n - 1), v2 * n
                 q.setdefault(e2, v2 - v1)
+    for (a, e), (v, _) in D.items():                        # bez sum narastających: rok minus trzy znane kwartały
+        k3 = [x for x in q if a < x < e] if e in y and e not in q and 340 <= days(a, e) <= 385 else []
+        if len(k3) == 3 and 75 <= days(max(k3), e) <= 105:
+            q[e] = v * (4 if avg else 1) - sum(q[x] for x in k3)
     return q, y
 
 
@@ -4440,7 +4471,7 @@ def facts_row(j, split=None, nq=20, ny=12):
         for t in tags:
             u = ((F.get(t) or {}).get("units") or {}).get(unit)
             if u:
-                a, b = fact_series(u, k in POINT, (cut[0], cut[1] if k == "eps" else 1 / cut[1]) if cut and k in ("eps", "sh") else None)
+                a, b = fact_series(u, k in POINT, (cut[0], cut[1] if k == "eps" else 1 / cut[1]) if cut and k in ("eps", "sh") else None, k == "sh")
                 q, y = {**a, **q}, {**(b or {}), **y}
         if q or y:
             S[k] = (q, y)
@@ -4508,6 +4539,14 @@ def pro_bench():
             b = chart_daily(data[t])
             if b:
                 out[t] = b
+    for t in [t for t in BENCH if t not in out][:6]:        # yfinance gubi czasem pojedynczy ticker z paczki
+        try:
+            import yfinance as yf
+            b = chart_daily(yf.Ticker(t).history(period="1y", interval="1d", auto_adjust=False))
+            if b:
+                out[t] = b
+        except Exception as e:
+            print(f"  ! notowania {t}: {e.__class__.__name__}")
     if out:
         fb_put("swing/bench", out, critical=False, merge=True)
     return len(out)

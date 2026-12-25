@@ -42,7 +42,7 @@ class FakeYahoo:
 
     def download(self, tickers, interval="1d", **kw):
         now = pd.Timestamp(self.clock.now())
-        if interval == "1wk":
+        if interval in ("1wk", "1mo"):
             return pd.concat({t: self.daily(t, now)[::5] for t in tickers}, axis=1)
         return pd.concat({t: self.daily(t, now) if interval == "1d" else self.intraday(t, now, 12 if interval == "60m" else 5) for t in tickers}, axis=1)
 
@@ -78,7 +78,7 @@ def scanned(sc, db, clock, monkeypatch, tmp_path):
             c = float(fy.full(t)["Close"].iloc[-1]) if t in NAMES else 0
             if c:
                 out.append({"symbol": t, "longName": f"{t} <b>Inc</b>", "regularMarketPrice": 1.4 if t == "ABB" else c, "regularMarketChangePercent": 40 if t == "ABB" else 0.5,
-                            "regularMarketVolume": 9e6 if t == "ABB" else 1e6, "averageDailyVolume3Month": 1e6, "marketCap": 4e7 if t == "ABB" else 3e9, "regularMarketTime": clock.t - 30})
+                            "regularMarketVolume": 9e6 if t == "ABB" else 1e6, "averageDailyVolume3Month": 1e6, "marketCap": 4e7 if t == "ABB" else 3e9, "sharesOutstanding": 1e8, "earningsTimestamp": clock.t + 3 * 86400, "fiftyTwoWeekHigh": 2 * c, "regularMarketTime": clock.t - 30})
         return out
     monkeypatch.setattr(sc, "yahoo_quotes", quotes)
 
@@ -90,8 +90,16 @@ def scanned(sc, db, clock, monkeypatch, tmp_path):
     monkeypatch.setattr(sc, "quote_summary", lambda t: {
         "financialData": {"totalRevenue": 4e8, "revenueGrowth": 0.5, "profitMargins": -0.2, "freeCashflow": -3e6, "totalCash": 7e6, "totalDebt": 9e7, "targetLowPrice": 1, "targetMeanPrice": 2, "targetHighPrice": 3},
         "defaultKeyStatistics": {"shortPercentOfFloat": 0.3, "beta": 1.5}, "summaryProfile": {"industry": "<b>Uranium</b>", "longBusinessSummary": "<img src=x onerror=alert(1)> Makes things.", "website": "javascript:alert(1)"},
+        "earningsTrend": {"trend": [{"period": p, "endDate": d, "earningsEstimate": {"avg": v, "low": v - 1, "high": v + 1, "numberOfAnalysts": 7}, "revenueEstimate": {"avg": v * 1e8}} for p, d, v in (("0q", "2026-12-31", 4), ("0y", "2026-12-31", 13))]},
         "recommendationTrend": {"trend": [{"period": "0m", "strongBuy": 1, "buy": 2, "hold": 1}]}, "calendarEvents": {"earnings": {"earningsDate": [clock.t + 4 * 86400]}},
         "earnings": {"earningsChart": {"quarterly": [{"date": f"{k}Q2026", "actual": k, "estimate": 2.5} for k in (1, 2, 3)]}, "financialsChart": {"quarterly": [{"date": f"{k}Q2026", "revenue": k * 1e8, "earnings": -k * 1e6} for k in (1, 2, 3)]}}})
+    monkeypatch.setattr(sc, "sec_get", sec)                # Terminal Pro: SEC, FINRA, wstrzymania, kalendarze i nastrój
+    monkeypatch.setattr(sc, "pro_short", lambda d: {"d": "2026-12-15", "v": "2026-12-23", "r": {t: [1e6 * (i % 40), 2.5, .1, .4] for i, t in enumerate(NAMES)}})
+    monkeypatch.setattr(sc, "ev_sec", lambda a, b: ([["fuzja", "AAA", "2026-12-22", "oferta <b>odkupu</b>", "https://www.sec.gov/x"], ["emisja", "AAB", "2026-12-21", "nowe akcje", "javascript:alert(1)"], ["zarząd", "AAC", "2026-12-21", "zmiana", "https://www.sec.gov/y"]], True))
+    monkeypatch.setattr(sc, "ev_halts", lambda: [["halt", "ABB", "2026-12-23", "10:00: gwałtowny ruch ceny", "https://www.nasdaqtrader.com"]])
+    monkeypatch.setattr(sc, "ev_calendars", lambda d: [["split", "AAD", "2026-12-29", "łączy 10 akcji w 1", ""]])
+    monkeypatch.setattr(sc, "ev_economy", lambda a, b: [["2026-12-29T13:30", "CPI YY, NSA", "Dec", "", "3.1", "3.0"], ["2026-12-29T14:00", "Fla Orange Output", "Dec", "", "1", "1"]])
+    monkeypatch.setattr(sc, "pro_mood", lambda d: sc.fb_put("swing/mood", {"pc": .8, "pce": .6, "fg": 25, "fgh": [20, 22, 25], "fed": {"d": "2027-01-27", "r": [["Fed maintains rate", .8], ["Cut 25bps", .2]]}, "ts": clock.t}, merge=True))
     monkeypatch.setattr(sc, "google_trends", lambda ts: {t: 1.9 for t in ts[:3]})
     monkeypatch.setattr(sc, "fetch_apewisdom", lambda *a, **k: {
         t: {"mentions": m, "mentions_24h": 10, "upvotes": 5 * m, "rank": 1, "name": "<b>x</b>"} for t, m in (("AAA", 50), ("AAB", 25), ("ACC", 9))})
@@ -118,6 +126,24 @@ def scanned(sc, db, clock, monkeypatch, tmp_path):
 sc_sys = ("dip", "mom", "bl", "bs")
 
 
+def sec(url, params=None):
+    """Udaje SEC: lista spółek, sprzedaż i zyski, raport AAA (kwoty 100, 200… mln), wzmianki o firmie."""
+    who = lambda t: f"{t} <b>INC</b>  ({t})  (CIK {1000 + (NAMES.index(t) if t in NAMES else 900):010d})"
+    if "companyfacts" in url:
+        S = [("01-01", "03-31"), ("04-01", "06-30"), ("07-01", "09-30")]
+        F = lambda f: [{"start": f"{y}-{a}", "end": f"{y}-{b}", "val": f(y, i), "filed": f"{y}-11-01"} for y in (2024, 2025, 2026) for i, (a, b) in enumerate(S)] + [{"start": f"{y}-01-01", "end": f"{y}-12-31", "val": sum(f(y, i) for i in range(4)), "filed": f"{y + 1}-02-01"} for y in (2024, 2025)]
+        usd = lambda f: {"units": {"USD": F(f)}}
+        return {"facts": {"us-gaap": {"Assets": {"units": {"USD": [{"end": "2026-09-30", "val": 9e9, "filed": "2026-11-01"}]}}, "Revenues": usd(lambda y, i: (y - 2023) * 1e8 + i * 1e7), "GrossProfit": usd(lambda y, i: 5e7 + i * 1e6), "NetIncomeLoss": usd(lambda y, i: -1e7),
+                                      "NetCashProvidedByUsedInOperatingActivities": usd(lambda y, i: 3e7), "PaymentsToAcquirePropertyPlantAndEquipment": usd(lambda y, i: 1e7), "EarningsPerShareDiluted": {"units": {"USD/shares": F(lambda y, i: (y - 2023) + i / 10)}}}}}
+    if "frames" in url:
+        return {"data": [{"cik": 1000 + i, "val": 1e8 + i} for i in range(300)]} if "Revenues" in url or "NetIncome" in url else None
+    if params and params.get("q"):
+        return {"hits": {"total": {"value": 2}}, "aggregations": {"entity_filter": {"buckets": [{"key": who(t), "doc_count": 1} for t in ("AAB", "AAC", "AAA")]}}}
+    if params["from"]:
+        return {}
+    return {"hits": {"total": {"value": 300}, "hits": [{"_source": {"display_names": [who(t)], "sics": ["3674"], "biz_locations": ["Austin, TX"]}} for t in NAMES + ["Z" + t for t in NAMES]]}}
+
+
 def test_od_skanu_do_strony(scanned, tmp_path):
     meta, bt = scanned.get("swing/meta"), scanned.get("swing/backtest")
     assert meta["last_bar"] == "2026-12-23" and meta["scan_mode"] == "quick" and meta["live_ts"]
@@ -137,7 +163,10 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     top = scanned.get("swing/top")
     assert top and top["d"] == "2026-12-23" and top["mkt"]["m200"] and len(top["log"]) >= 1 and {e["s"] for e in top["log"].values()} <= set(sc_sys)
     tm = scanned.get("swing/term")
-    assert len(tm["q"]) == len(tm["sp"]) == 20 and tm["mv"]["up"] and tm["ses"] == "regular" and len(scanned.get("swing/co")) >= 290 and scanned.get("swing/fund/AAA/q")[2]["a"] == 3
+    pro = {k: json.loads(scanned.get(f"swing/{k}/j")) for k in ("scr", "scrp", "ev")}
+    assert len(pro["scr"]["c"]["t"]) == len(pro["scrp"]["t"]) >= 290 and pro["scr"]["sd"] == "2026-12-15" and len(scanned.get("swing/bench")) >= 20 and scanned.get("swing/cik/AAA") == 1000
+    assert {r[1] for r in pro["ev"]["rows"]} == {"AAA", "AAB", "AAC", "AAD", "ABB"} and json.loads(scanned.get("swing/fin/AAA"))["r"]["rev"][1] == [460, 860] and len(scanned.get("swing/men")) >= 20
+    assert len(tm["q"]) == len(tm["sp"]) == 54 and tm["mv"]["up"] and tm["ses"] == "regular" and len(scanned.get("swing/co")) >= 290 and scanned.get("swing/fund/AAA/q")[2]["a"] == 3
     assert {r["l"] for r in scanned.get("swing/tnews/r")} == {"pl", "en"} and scanned.get("swing/cnews/AAA/r")[0]["s"] == "Reuters" and len(ch) >= 290          # wykres dzienny ma każda spółka z kartą
     assert {e["k"] for e in sg.values()} >= {"ok", "buzz"} and any(e.get("day") for e in sg.values())
     s2 = scanned.get("swing/sim2")
@@ -155,9 +184,11 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     if not node or subprocess.run([node, "-e", "require('playwright')"], capture_output=True).returncode:
         pytest.skip("baza sprawdzona; test strony wymaga Node i Playwright")
     shots = os.environ.get("SHOTS", str(tmp_path))
+    Path(shots, "db.json").write_text(json.dumps(scanned.data))
     p = subprocess.run([node, str(Path(__file__).with_name("page_check.js")), str(ROOT), os.environ["FIREBASE_DB_URL"], shots],
                        capture_output=True, text=True, timeout=90)
     assert p.returncode == 0, p.stderr
+    Path(shots, "out.json").write_text(p.stdout)          # do podglądu, gdy coś się nie zgadza
     out = json.loads(p.stdout)
     assert out["errors"] == []
     t = out["text"]
@@ -170,8 +201,13 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert out["low"] == {"def": 40, "ok": True, "search": True, "all": True, "saved": "0", "back": True, "why": True, "card": True}
     assert out["buzz"] == {"rows": 3, "xss": True, "tag": True, "det": True, "live": True, "size": 0, "plan": True, "nopump": True,
                            "kind": [True, True, "flew", True], "kindOff": True, "kindSel": "flew", "kindAll": True}
-    assert out["tm"] == {"tiles": 20, "neg": True, "heat": 40, "mv": True, "news": [2, 1, 1, 1], "topic": 1, "nvda": "NVDA", "hits": "AAA", "none": True, "card": True, "facts": [1, 4], "q": 3, "news1": "https:", "xss": True, "web": False,
-                         "chart": True, "own": True, "seg": ["100", "010", "001"], "back": True, "from": True, "keep": True}
+    assert out["nav"] == {"tm": True, "o": 8, "s": 4, "m": 3, "hash": "#j", "my": ["tm", "listy", "my"], "q": "tmQ"}
+    tm = out["tm"]
+    assert tm.pop("bad") == [] and tm.pop("er") == " 2024 2025 2026|1 kw. do 03 1.00 2.00 3.00|2 kw. do 06 1.10 2.10 3.10|3 kw. do 09 1.20 2.20 3.20|4 kw. do 12 1.30 2.30 4.00*|Rok 4.60 8.60 13.00*"
+    assert tm == {"errs": 12, "spx": True, "heat": True, "news": [2, 1, 1, 1], "topic": 1, "nvda": "NVDA", "filter": [True, True, True, 2], "sort": True, "col": ["dc", True], "fdel": True, "file": "filtr-spolek.csv", "csv": [True, True],
+                  "up": "AAA", "dn": "Spadają", "list": ["AAA,AAB,AAC", True, "o0", 0], "mine": "AAA,AAB", "ev": [4, 2, 1, True, 2], "cal": True, "eco": "Inflacja CPI, rok|3.1", "none": True, "hits": "AAA", "cmd": ["mapa", None], "cmd2": ["AAB", "finanse", True],
+                  "facts": [True, True], "web": False, "own": True, "chart": True, "keep": True, "news1": "https:", "fa": "Zysk brutto 53.0 50.0 51.0 52.0", "fcf": "Wolna gotówka 20.0 20.0 20.0 20.0", "fy": "Gotówka z działalności 120.0 120.0", "beta": True,
+                  "cmp": "AAA,SPY,XLK", "cmp2": [4, 4, 3], "hp": True, "draw": [1, 1, 0], "rsi": True, "net": True, "cf": True, "back": True, "from": True, "xss": True}
     assert out["plan"] == {"calc": [2, 240, 110, 20], "frac": 0.2, "cash": 8, "def": [1000, 1000], "risk": True, "base": [1000, 1000, 800, 640, 800, 1000, 1000],
                            "lim": [3, 2, 0, 1], "box": "4.0 / 4,6.0 / 6,10.0 / 10,10.0 / 12", "loss": True, "tt": True, "merge": 7, "amt": True, "journal": "120,110", "line": True, "none": True}
     assert out["chart"] == {"daily": True, "ranges": [True] * 10, "labels": "1 min,5 min,1 godz.,1 dzień,1 tydz.,1 mies.,3 mies.,6 mies.,1 rok,5 lat", "pc": True, "hours": True, "line": True, "candles": True, "vol": True, "stop": True, "read": True, "back": True, "none": True, "saved": "5y"}
