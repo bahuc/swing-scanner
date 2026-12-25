@@ -467,9 +467,12 @@ srv.listen(0, '127.0.0.1', async () => {
     out.detail = t || 'ok';
     out.x = await page.evaluate(() => { const D = $('#detail'), hit = () => { const b = D.querySelector('[data-close=detail]').getBoundingClientRect(), e = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return !!e && !!e.closest('[data-close=detail]'); }; D.style.transition = 'none'; const at = D.scrollTop; D.scrollTop = 0; const r = [hit()]; D.scrollTop = 600; r.push(D.scrollTop > 100 && hit()); D.scrollTop = at; return r; });
     await see('detail', 'body');
-    await page.goto(`http://127.0.0.1:${srv.address().port}/#tt`);
-    await page.reload();
-    await page.waitForFunction(() => BT && BT.track);
+    out.start = [];          // telefon: po wejściu zawsze Terminal i Pulpit, a link z Telegrama otwiera „Głośno”
+    const base = `http://127.0.0.1:${srv.address().port}/`, st = async () => { await page.waitForFunction(() => BT && BT.track); out.start.push(await page.evaluate(() => `${tab} ${TW.m} ${tmCard}`)); };
+    await page.evaluate(() => { tmGo('mapa'); setTab('tt'); }); await page.reload(); await st();
+    await page.goto(base + 'icon-192.png'); await page.goto(base + '#scan'); await st(); await page.goto(base + 'icon-192.png'); await page.goto(base + '#bz'); await st(); await page.reload(); await st();
+    out.start.push(await page.evaluate(() => { const now = Date.now, hid = v => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => v}); document.dispatchEvent(new Event('visibilitychange')); }, go = (t, min) => { setTab(t); const n = now(); Date.now = () => n; hid(true); Date.now = () => n + min * 6e4; hid(false); return tab; }, r = [go('sg', 5), go('sg', 40), go('j', 40)]; Date.now = now; delete document.hidden; return r.join(); }));
+    await openTab('tt');
     await page.click('[data-ttv="hist"]');
     for(const v of ['filled', 'open', 'closed', 'pending', 'nofill', 'all']) await page.selectOption('#ttHS', v);
     await see('hist', '#tArea');

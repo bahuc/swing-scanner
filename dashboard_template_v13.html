@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v24.2</title>
+<title>Swing Scanner v24.3</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#050607">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -225,7 +225,7 @@
   footer{padding:14px 24px 30px;color:var(--muted);font-size:12px}
   svg text{fill:var(--muted);font-size:10px}
 </style>
-<link rel="stylesheet" href="terminal.css?v=24.2">
+<link rel="stylesheet" href="terminal.css?v=24.3">
 </head>
 <body data-g="t">
 <div id="cmd"><span class="pr" aria-hidden="true">&gt;</span><form id="cmdF" autocomplete="off"><input id="tmQ" type="search" placeholder="szukaj, np. NVDA" aria-label="Znajdź spółkę albo okno" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="search"><div id="tmHits" hidden></div></form><div id="cmdS"></div></div>
@@ -233,7 +233,7 @@
 <div id="fnbar" hidden></div>
 <header>
   <div>
-    <h1>Swing Scanner<small>v24.2</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v24.3</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -350,7 +350,7 @@
   To filtr do generowania pomysłów, nie rekomendacja kupna/sprzedaży ani doradztwo inwestycyjne. Dane z darmowych źródeł mogą być opóźnione lub niepełne.
 </footer>
 <script src="config.js"></script>
-<script src="terminal.js?v=24.2"></script>
+<script src="terminal.js?v=24.3"></script>
 <script>          // bez terminal.js (np. raport zapisany na dysku) reszta strony ma działać dalej
 if(typeof tmInit !== 'function'){ ['renderTM', 'tmPoll', 'tiLoad', 'tmCo', 'tmOpen', 'tmGo', 'fnBar'].forEach(k => window[k] = () => {}); Object.assign(window, {TM: null, tmCard: null, SX: {}, SETS: {ql(){}}}); }
 </script>
@@ -518,7 +518,7 @@ function setTab(n){
   document.querySelectorAll('#grp button').forEach(b => { const on = b.dataset.g === g; b.classList.toggle('on', on); if(on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   const ids = {scan:'#tabScan', tm:'#tabTM', mf:'#tabMF', bz:'#tabBZ', pd:'#tabPD', top:'#tabTop', bear:'#tabBear', sg:'#tabSG', sim:'#tabSim', sim2:'#tabSim2', pm:'#tabPM', bt:'#tabBT', j:'#tabJ', tt:'#tabT', tt2:'#tabT2', rules:'#tabR'};
   Object.keys(ids).forEach(k => { $(ids[k]).hidden = k !== n; });
-  try { history.replaceState(null, '', n === 'tm' ? location.pathname + location.search : '#' + n); } catch(e) {}
+  try { history.replaceState({own: 1}, '', n === 'tm' ? location.pathname + location.search : '#' + n); } catch(e) {}
   if(n === 'bt' || n === 'tt' || n === 'mf') loadBT(false);
   if(n === 'tm'){ tmPoll(); tiLoad(); }
   if(n === 'pm'){ pmPoll(false); pmOwn(); }
@@ -2695,7 +2695,14 @@ if(REMOTE){
 if(DB && !LIVE){ pmPoll(true); setInterval(() => pmPoll(false), 30000); bzPoll(); setInterval(bzPoll, 60000); sgPoll(); setInterval(sgPoll, 60000); const s2T = () => { if(tab === 'sim2') s2Poll(); if(tab === 'tt2') t2Poll(); if(tab === 'pd') pdPoll(); if(tab === 'tm'){ tmPoll(); if(tmCard) tmCo(tmCard); } if(tab === 'top' || tab === 'bear') topPoll(); }; s2T(); setInterval(s2T, 60000); syncNow(); setInterval(syncNow, 60000); }
 if('serviceWorker' in navigator && location.protocol.startsWith('http') && !LIVE){ navigator.serviceWorker.register('sw.js').catch(() => {}); }
 
-{ const h = location.hash.slice(1); if(['scan', 'mf', 'tm', 'top', 'bear', 'bz', 'pd', 'sg', 'sim', 'sim2', 'pm', 'bt', 'j', 'tt', 'tt2', 'rules'].includes(h)) tab = h; }
+{ const h = location.hash.slice(1); if(['scan', 'mf', 'tm', 'top', 'bear', 'bz', 'pd', 'sg', 'sim', 'sim2', 'pm', 'bt', 'j', 'tt', 'tt2', 'rules'].includes(h)) tab = h;
+  // telefon: wejście na stronę zawsze zaczyna się od Terminala i Pulpitu. Wyjątek to link do „Głośno” z Telegrama
+  const phone = matchMedia('(max-width:760px)').matches, nav = (performance.getEntriesByType('navigation')[0] || {}).type;
+  if(phone && (h !== 'bz' || (history.state || {}).own)) tab = 'tm';
+  if(typeof TW === 'object' && (phone || nav !== 'reload')) TW.m = 'pulpit';
+  let gone = 0;          // aplikacja na iPhonie zostaje w pamięci: powrót po pół godzinie to też nowe wejście (Dziennik zostaje, żeby nie zgubić wpisu)
+  document.addEventListener('visibilitychange', () => { if(document.hidden){ gone = Date.now(); return; }
+    if(phone && gone && Date.now() - gone > 18e5 && typeof tmGo === 'function' && tab !== 'j' && $('#modal').hidden){ closeDetail(true); tmGo('pulpit'); } }); }
 init();
 setTab(tab);
 if(SYNC) setSync('', '');

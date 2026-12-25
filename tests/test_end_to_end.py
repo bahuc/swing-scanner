@@ -204,6 +204,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert out["x"] == [True, True]                       # krzyżyk da się kliknąć na górze i po przewinięciu
     # litery E: trzy kwartały z prognozą i starszy z raportu 8-K, dymek po najechaniu, w Terminalu i w oknie spółki
     assert out["em"] == {"n": [3, 3], "cls": ["em dn", "em dn", "em up"], "tip": "Wyniki 28.10.2026|po sesji · kwartał do 30.09.2026|Zysk na akcję 3.00 $|Prognoza 2.50 $|Wobec prognozy lepiej o 20%|Sprzedaż 320.0 mln $|Sprzedaż rok do roku +45%|Zysk netto −10.0 mln $", "off": True, "key": True, "old": ["2025-11-05", True, None], "race": True}
+    assert out["start"] == ["tm pulpit null", "tm pulpit null", "bz pulpit null", "tm pulpit null", "sg,tm,j"]
     assert out["nav"] == {"tm": True, "o": 8, "s": 4, "m": 3, "hash": "#j", "my": ["tm", "listy", "my"], "q": "tmQ"}
     tm = out["tm"]
     assert tm.pop("bad") == [] and tm.pop("er") == " 2024 2025 2026|1 kw. do 03 1.00 2.00 3.00|2 kw. do 06 1.10 2.10 3.10|3 kw. do 09 1.20 2.20 3.20|4 kw. do 12 1.30 2.30 4.00*|Rok 4.60 8.60 13.00*"
