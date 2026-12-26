@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v24.3</title>
+<title>Swing Scanner v25</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#050607">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -225,7 +225,7 @@
   footer{padding:14px 24px 30px;color:var(--muted);font-size:12px}
   svg text{fill:var(--muted);font-size:10px}
 </style>
-<link rel="stylesheet" href="terminal.css?v=24.3">
+<link rel="stylesheet" href="terminal.css?v=25">
 </head>
 <body data-g="t">
 <div id="cmd"><span class="pr" aria-hidden="true">&gt;</span><form id="cmdF" autocomplete="off"><input id="tmQ" type="search" placeholder="szukaj, np. NVDA" aria-label="Znajdź spółkę albo okno" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="search"><div id="tmHits" hidden></div></form><div id="cmdS"></div></div>
@@ -233,7 +233,7 @@
 <div id="fnbar" hidden></div>
 <header>
   <div>
-    <h1>Swing Scanner<small>v24.3</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v25</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -350,9 +350,9 @@
   To filtr do generowania pomysłów, nie rekomendacja kupna/sprzedaży ani doradztwo inwestycyjne. Dane z darmowych źródeł mogą być opóźnione lub niepełne.
 </footer>
 <script src="config.js"></script>
-<script src="terminal.js?v=24.3"></script>
+<script src="terminal.js?v=25"></script>
 <script>          // bez terminal.js (np. raport zapisany na dysku) reszta strony ma działać dalej
-if(typeof tmInit !== 'function'){ ['renderTM', 'tmPoll', 'tiLoad', 'tmCo', 'tmOpen', 'tmGo', 'fnBar'].forEach(k => window[k] = () => {}); Object.assign(window, {TM: null, tmCard: null, SX: {}, SETS: {ql(){}}}); }
+if(typeof tmInit !== 'function'){ ['renderTM', 'tmPoll', 'tiLoad', 'tmCo', 'tmOpen', 'tmGo', 'fnBar', 'kmPoll', 'kmFlags'].forEach(k => window[k] = () => {}); window.kmList = () => []; window.kmSec = () => ''; Object.assign(window, {TM: null, tmCard: null, SX: {}, SETS: {ql(){}}}); }
 </script>
 <script>
 let DATA = /*__SCAN_DATA__*/null;
@@ -372,6 +372,7 @@ function normalize(d){
     ['flags','signals','headlines','spark_close','spark_vol'].forEach(k => { r[k] = arr(r[k]); });
     r.scores = r.scores || {};
   });
+  kmFlags(d.results);
   d.sources = d.sources || {};
   if(d.market){
     d.market.sectors = arr(d.market.sectors);
@@ -384,6 +385,7 @@ function normPM(d){
   if(!d || !d.results) return d;
   d.results = arr(d.results);
   d.results.forEach(r => { ['flags','signals','headlines'].forEach(k => { r[k] = arr(r[k]); }); r.ses = r.ses || {}; });
+  kmFlags(d.results);
   return d;
 }
 function normBT(b){
@@ -836,7 +838,7 @@ function momentSec(r){
 }
 const isMF = r => (liveOk(r) && r.mf_live != null) ? !!r.mf_live : !!r.mf;
 const liveTime = r => liveOk(r) ? new Date(r.live.ts * 1000).toLocaleTimeString('pl-PL', {hour: '2-digit', minute: '2-digit'}) : '';
-const flagHtml = f => `<span class="flag ${(f==='ryzyko pump'||f==='wysoki short')?'red':((f==='poza listą skanera'||f==='★ / pozycja')?'blue':'')}">${esc(f)}</span>`;
+const flagHtml = f => `<span class="flag ${(f==='ryzyko pump'||f==='wysoki short'||f==='wysokie ryzyko dodruku')?'red':((f==='poza listą skanera'||f==='★ / pozycja')?'blue':'')}">${esc(f)}</span>`;
 
 function sectorName(etf){
   const s = ((DATA && DATA.market && DATA.market.sectors) || []).find(x => x.etf === etf);
@@ -1053,6 +1055,7 @@ function openDetail(t){
       <div class="note">Score i sygnały liczone są z pełnych sesji dziennych. Ceny z Yahoo mogą mieć do 15 minut opóźnienia.</div></div>` : ''}
     ${H ? tthDetail(H, true) : tab === 'tt' ? ttDetail(r.ticker) : ''}
     ${momentSec(r)}
+    ${kmSec(r.ticker)}
     ${H ? chartBox(r.ticker, null, tthMarks(H)) : chartBox(r.ticker, planFor(r))}
     <div class="sec"><h3>Filary scoringu</h3>${P('Wolumen',sc.vol)}${P('Trend',sc.trend)}${P('Social',sc.social)}${P('Media',sc.media)}</div>
     ${mfSec(r)}
@@ -1494,7 +1497,7 @@ const LEG = {
   sim2: ['Tylko w Symulatorze 2', [['green', 'dziś dokupiono', 'Cena urosła o kolejne 0,5N, więc doszła następna porcja.'], ['blue', 'wybicie Żółwi', 'Wiadomość przyszła przy prawdziwym wybiciu szczytu.'], ['', 'bez wybicia Żółwi', 'Bot wysłał spółkę z innego powodu. Żółwie by jej nie kupili.']]],
   hist: ['Historia sygnałów Żółwia', [['green', 'wejście dziś', 'Cena doszła dziś do poziomu wejścia.'], ['blue', 'otwarta', 'Pozycja trwa.'], ['', 'czeka na wejście', 'Cena jeszcze nie doszła do poziomu wybicia.'], ['', 'cena nie doszła', 'Wybicia nie było, więc nie było też zakupu.'], ['red', 'zamknięta: stop', 'Spadek o 2N.'], ['green', 'zamknięta z zyskiem', 'Wyjście na minimum z 10 albo 20 dni, z zyskiem.'], ['red', 'zamknięta ze stratą', 'To samo wyjście, ale ze stratą.']]],
   t2: ['Żółw 2', [['long', '▲ LONG', 'Zakup. Zarabia, gdy cena rośnie.'], ['short', '▼ SHORT', 'Gra na spadek. Zarabia, gdy cena spada, a traci, gdy rośnie.'], ['blue', '20 dni', 'Wejście po przebiciu szczytu lub dołka z 20 dni.'], ['blue', '55 dni', 'Wejście po przebiciu szczytu lub dołka z 55 dni.'], ['red', 'stop', 'Zamknięta, bo cena poszła o 2N w złą stronę.'], ['', 'koniec trendu', 'Zamknięta, bo cena przebiła dołek (przy shorcie szczyt) z 10 albo 20 dni.']]],
-  flg: ['Flagi spółki', [['red', 'ryzyko pump', 'Gwałtowny skok podobny do sztucznego pompowania. Często szybko spada.'], ['red', 'wysoki short', 'Dużo osób gra na spadek tej spółki. Możliwe gwałtowne ruchy.'], ['blue', 'Mój filtr', 'Spełnia Twoje warunki z Finviz.'], ['', 'rozciągnięta', 'Cena za szybko odjechała od średniej.'], ['', 'niska płynność', 'Mały obrót, trudniej kupić i sprzedać po dobrej cenie.'], ['', 'pod SMA50', 'Cena jest pod średnią z 50 dni, czyli trend jest słaby.'], ['', 'wysoka zmienność', 'Cena mocno skacze każdego dnia.'], ['', 'mały float', 'Mało akcji w obrocie, więc cena łatwo skacze.'], ['', 'słabszy od rynku', 'Rośnie wolniej niż reszta giełdy.'], ['', 'słaby sektor', 'Cała branża jest słabsza od rynku.']]],
+  flg: ['Flagi spółki', [['red', 'ryzyko pump', 'Gwałtowny skok podobny do sztucznego pompowania. Często szybko spada.'], ['red', 'wysoki short', 'Dużo osób gra na spadek tej spółki. Możliwe gwałtowne ruchy.'], ['red', 'wysokie ryzyko dodruku', 'Spółka może szybko sprzedać dużo nowych akcji. Wtedy kurs zwykle spada.'], ['', 'częste emisje akcji', 'Sprzedawała nowe akcje co najmniej 3 razy w rok albo 6 razy w 3 lata.'], ['blue', 'Mój filtr', 'Spełnia Twoje warunki z Finviz.'], ['', 'rozciągnięta', 'Cena za szybko odjechała od średniej.'], ['', 'niska płynność', 'Mały obrót, trudniej kupić i sprzedać po dobrej cenie.'], ['', 'pod SMA50', 'Cena jest pod średnią z 50 dni, czyli trend jest słaby.'], ['', 'wysoka zmienność', 'Cena mocno skacze każdego dnia.'], ['', 'mały float', 'Mało akcji w obrocie, więc cena łatwo skacze.'], ['', 'słabszy od rynku', 'Rośnie wolniej niż reszta giełdy.'], ['', 'słaby sektor', 'Cała branża jest słabsza od rynku.']]],
   sl: ['Słowniczek', [[null, 'N', 'Średni dzienny ruch ceny z 20 dni. N = 3 $ znaczy, że cena zwykle rusza się o ok. 3 $ dziennie.'], [null, '2N', 'Dwa takie ruchy. Tak daleko od zakupu Żółwie stawiali stop.'], [null, 'Stop', 'Cena, po której wychodzi się ze stratą, żeby nie stracić więcej.'], [null, 'Wybicie', 'Cena przebija najwyższy (albo najniższy) poziom z ostatnich 20 lub 55 dni.'], [null, 'Porcja', 'Jeden zakup. Żółwie dokładali kolejne co 0,5N, najwyżej 4.'], [null, 'Float', 'Ile akcji jest naprawdę w obrocie. Im mniej, tym łatwiej ruszyć ceną.'], [null, 'Short', 'Jaka część tych akcji jest sprzedana na krótko, czyli gra na spadek. Od 20% to dużo.'], [null, 'Od sygnału', 'O ile procent zmieniła się cena od wysłania wiadomości.'], [null, 'vs S&P', 'Wynik w porównaniu z całym rynkiem. Plus = lepiej niż rynek.']]]};
 let legOpen = false;
 const legend = (...k) => `<details class="box leg"${legOpen ? ' open' : ''} ontoggle="legOpen = this.open"><summary>Legenda: co znaczą kolory i napisy</summary>${k.map(g => `<h4>${LEG[g][0]}</h4><dl>${LEG[g][1].map(([c, l, d]) => `<dt>${c == null ? `<b>${esc(l)}</b>` : `<span class="flag ${c}">${esc(l)}</span>`}</dt><dd>${esc(d).replace(/ \$/g, '&nbsp;$')}</dd>`).join('')}</dl>`).join('')}</details>`;
@@ -1719,7 +1722,7 @@ const PK = {vol: ['blue', 'wolumen rośnie, kurs stoi', 'Handel co najmniej 5 ra
 const PDSTAT = [['vol', 4428, 0, .47, .17, .13], ['move', 3023, -.044, .37, .21, .19], ['jump', 1213, -.13, .29, .33, .47]];
 const PDSO = {ts: ['najnowsze', e => -e.ts], up: ['największy wzrost od złapania', e => -(pdNow(e).r ?? -9)], dn: ['największy spadek od złapania', e => pdNow(e).r ?? 9], m: ['najgłośniej na Reddicie', e => -(e.m || 0)], rv: ['największy wolumen', e => -(e.rv || 0)]};
 async function pdPoll(){
-  if(!DB || LIVE || pdBusy || (PD && Date.now() - pdAt < 55000)) return;
+  kmPoll(); if(!DB || LIVE || pdBusy || (PD && Date.now() - pdAt < 55000)) return;
   pdBusy = true;
   try{
     const ts = await (await fetch(`${DB}/swing/pump/ts.json`, {cache: 'no-store'})).json(); pdAt = Date.now();
@@ -1756,7 +1759,7 @@ function pdWhy(e){
 function pdDetail(e){
   const q = encodeURIComponent('$' + e.t + ' OR ' + e.t), L = (h, t) => `<a class="btn" target="_blank" rel="noopener" href="${h}">${t}</a>`, h = (k, l) => `<div><span>${l}:</span> ${e[k] == null ? '<span class="mut">jeszcze trwa</span>' : `<b class="${cls(e[k])}">${spct(e[k])}</b>`}</div>`;
   return `<div class="box" id="pdDet"><h3>${esc(e.t)} <span class="mut" style="font-weight:400">${esc(e.name || '')}</span></h3>
-    <div style="margin:6px 0"><span class="flag ${PK[e.k][0]}">${PK[e.k][1]}</span>${e.risk === 2 ? '<span class="flag red">wysokie ryzyko</span>' : ''}</div>${pdWhy(e)}${chartBox(e.t, null, [['złapana', e.p]])}
+    <div style="margin:6px 0"><span class="flag ${PK[e.k][0]}">${PK[e.k][1]}</span>${e.risk === 2 ? '<span class="flag red">wysokie ryzyko</span>' : ''}${kmList(e.t).map(flagHtml).join('')}</div>${pdWhy(e)}${kmSec(e.t)}${chartBox(e.t, null, [['złapana', e.p]])}
     <div class="kv">${h('h1', 'Po 1 sesji')}${h('h5', 'Po 5 sesjach')}${h('h10', 'Po 10 sesjach')}<div><span>Wartość spółki:</span> ${e.mc ? money(e.mc) + ' $' : '–'}</div><div><span>Akcje w obrocie:</span> ${e.fl ? money(e.fl) : '–'}</div><div><span>Sprzedane na krótko:</span> ${e.sh != null ? pct(e.sh, 0) : '–'}</div><div><span>Newsy w Yahoo, 3 dni:</span> ${e.nw ?? '–'}</div></div>
     ${e.why.length ? `<div style="margin:8px 0"><b>Na co uważać:</b> <span class="mut">${e.why.map(esc).join(' · ')}</span></div>` : ''}
     ${e.heads.length > 1 ? `<ul class="sig">${e.heads.slice(1).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
@@ -1772,9 +1775,9 @@ function renderPD(){
   const card = e => { const x = pdNow(e), f = Math.abs(x.r) < 5e-4 ? 0 : x.r, c = f > 0 ? 'pos' : f < 0 ? 'neg' : 'mut', inf = [e.rv ? `wolumen <b>${num(e.rv, e.rv < 10 ? 1 : 0)}×</b> normy` : '', e.mc ? `warta <b>${money(e.mc)} $</b>` : '', e.fl ? `w obrocie <b>${money(e.fl)}</b> akcji` : '', e.m ? `Reddit: <b>${e.m}</b> wpisów (wczoraj ${e.mp || 0})` : ''].filter(Boolean).join(' · ');
     return `<div class="simc ${f > 0 ? 'up' : f < 0 ? 'dn' : ''}" data-pd="${esc(e.id)}"><div class="h"><div><span class="tk">${esc(e.t)}</span>${isW(e.t) ? ' ★' : ''}<div class="nm3">${esc(e.name || '')}</div></div><div><div class="pc ${c}">${f > 0 ? '▲ ' : f < 0 ? '▼ ' : ''}${spct(f)}</div><div class="simsub">od złapania</div></div></div>
       <div class="simlab" style="margin-top:8px"><div>złapana po<b>${pdP(e.p)}</b></div><div>${e.end ? 'po 10 sesjach' : 'teraz'}${x.live ? ' <span class="livedot">●</span>' : ''}<b class="${c}">${pdP(x.p)}</b></div><div>szczyt / dołek<b>${spct(x.hi, 0)} / ${spct(x.lo, 0)}</b></div></div>
-      <div style="margin-top:9px"><span class="flag ${PK[e.k][0]}">${PK[e.k][1]}</span>${e.risk === 2 ? '<span class="flag red">wysokie ryzyko</span>' : ''}${tagHtml(e)}</div>
+      <div style="margin-top:9px"><span class="flag ${PK[e.k][0]}">${PK[e.k][1]}</span>${e.risk === 2 ? '<span class="flag red">wysokie ryzyko</span>' : ''}${kmList(e.t).map(flagHtml).join('')}${tagHtml(e)}</div>
       <div class="simft">Złapana ${sgWhen(e)}${pdSes[e.ses] ? ' ' + pdSes[e.ses] : ''}${e.chg != null ? `, wtedy ${spct(e.chg)} w dniu` : ''}${inf ? '<br>' + inf : ''}</div></div>`; };
-  const line = e => { const x = pdNow(e), f = Math.abs(x.r) < 5e-4 ? 0 : x.r; return `<tr data-pd="${esc(e.id)}"><td class="l"><span class="tk">${esc(e.t)}</span>${isW(e.t) ? ' ★' : ''}<div class="nmx">${esc(e.name || '')}</div></td><td data-v="${x.r}" class="${f > 0 ? 'pos' : f < 0 ? 'neg' : 'mut'}"><b>${spct(f)}</b></td><td data-v="${x.p}">${pdP(x.p)}${x.live ? '<span class="livedot">●</span>' : ''}</td><td class="l"><span class="flag ${PK[e.k][0]}">${PK[e.k][1]}</span></td><td class="wd" data-v="${e.p}">${pdP(e.p)}</td><td class="wd" data-v="${x.hi}">${spct(x.hi, 0)} / ${spct(x.lo, 0)}</td><td class="wd" data-v="${e.rv ?? ''}">${e.rv ? num(e.rv, e.rv < 10 ? 1 : 0) + '×' : '–'}</td><td class="wd" data-v="${e.mc ?? ''}">${e.mc ? money(e.mc) + ' $' : '–'}</td><td class="wd" data-v="${e.ts}">${sgWhen(e)}</td></tr>`; };
+  const line = e => { const x = pdNow(e), f = Math.abs(x.r) < 5e-4 ? 0 : x.r; return `<tr data-pd="${esc(e.id)}"><td class="l"><span class="tk">${esc(e.t)}</span>${isW(e.t) ? ' ★' : ''}<div class="nmx">${esc(e.name || '')}</div></td><td data-v="${x.r}" class="${f > 0 ? 'pos' : f < 0 ? 'neg' : 'mut'}"><b>${spct(f)}</b></td><td data-v="${x.p}">${pdP(x.p)}${x.live ? '<span class="livedot">●</span>' : ''}</td><td class="l"><span class="flag ${PK[e.k][0]}">${PK[e.k][1]}</span>${kmList(e.t).length ? '<span class="flag red">⚠ dodruk</span>' : ''}</td><td class="wd" data-v="${e.p}">${pdP(e.p)}</td><td class="wd" data-v="${x.hi}">${spct(x.hi, 0)} / ${spct(x.lo, 0)}</td><td class="wd" data-v="${e.rv ?? ''}">${e.rv ? num(e.rv, e.rv < 10 ? 1 : 0) + '×' : '–'}</td><td class="wd" data-v="${e.mc ?? ''}">${e.mc ? money(e.mc) + ' $' : '–'}</td><td class="wd" data-v="${e.ts}">${sgWhen(e)}</td></tr>`; };
   const done = k => { const v = PD.rows.filter(e => e.k0 === k && e.h5 != null).map(e => e.h5).sort((a, b) => a - b); return v.length < 10 ? `<span class="mut">za mało (${v.length} z 10)</span>` : `<b class="${cls(v[v.length >> 1])}">${spct(v[v.length >> 1])}</b>, na plusie ${pct(v.filter(x => x > 0).length / v.length, 0)}`; };
   area.innerHTML = `${intro}<div class="cards" style="padding:4px 0 8px">${Object.keys(PK).map(k => `<div class="card clk${PF.k === k ? ' on' : ''}" data-pk="${k}" role="button" tabindex="0" aria-pressed="${PF.k === k}"><div class="k">${PK[k][1]}</div><div class="v">${cnt(k)}</div></div>`).join('')}</div>
     <div class="form"><label>Sytuacja<select id="pdKind">${opt([['', `wszystkie (${all.length})`], ...Object.keys(PK).map(k => [k, `${PK[k][1]} (${cnt(k)})`])], PF.k)}</select></label><label>Kiedy<select id="pdWhen">${opt([['', 'wszystkie dni'], ['d', 'dzisiaj'], ['3', 'ostatnie 3 dni']], PF.w)}</select></label><label>Sortuj<select id="pdSo">${opt(Object.entries(PDSO).map(([k, v]) => [k, v[0]]), PF.so)}</select></label></div>
@@ -2692,6 +2695,7 @@ if(REMOTE){
   remotePoll(true); setInterval(() => remotePoll(false), 15000);
   document.addEventListener('visibilitychange', () => { if(!document.hidden){ remotePoll(false); pmPoll(false); syncNow(); } });
 }
+kmPoll(); setInterval(kmPoll, 60000);
 if(DB && !LIVE){ pmPoll(true); setInterval(() => pmPoll(false), 30000); bzPoll(); setInterval(bzPoll, 60000); sgPoll(); setInterval(sgPoll, 60000); const s2T = () => { if(tab === 'sim2') s2Poll(); if(tab === 'tt2') t2Poll(); if(tab === 'pd') pdPoll(); if(tab === 'tm'){ tmPoll(); if(tmCard) tmCo(tmCard); } if(tab === 'top' || tab === 'bear') topPoll(); }; s2T(); setInterval(s2T, 60000); syncNow(); setInterval(syncNow, 60000); }
 if('serviceWorker' in navigator && location.protocol.startsWith('http') && !LIVE){ navigator.serviceWorker.register('sw.js').catch(() => {}); }
 

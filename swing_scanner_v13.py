@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v24.3"
+VERSION = "v25"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -4645,7 +4645,7 @@ def cap_docs(day, days, who):
     return out
 
 
-def cap_row(sub, facts, docs, day, split=None):
+def cap_row(sub, facts, docs, day, split=None, bank=False):
     """Dodruk akcji: czym spółka może sprzedawać nowe akcje, jak często to robi, ile akcji przybyło, na ile wystarczy gotówki."""
     r, F, dei = (sub.get("filings") or {}).get("recent") or {}, {**(facts.get("ifrs-full") or {}), **(facts.get("us-gaap") or {})}, facts.get("dei") or {}
     y1, y3, cik = iso_add(day, -365), iso_add(day, -1095), int(sub.get("cik") or 0)
@@ -4684,7 +4684,7 @@ def cap_row(sub, facts, docs, day, split=None):
             note = [x["d"], url(x)]
         if k == "atm":
             atm = {"d": x["d"], "u": url(x), "n": sv(x["n"]).split(",")[0]}
-        if k:
+        if k and not any(e[:2] == [x["d"], k] for e in E):
             E.append([x["d"], k, url(x)])
     if atm and not any(s["n"] == atm["n"] and s["e"] for s in shelf):
         atm = None                                          # program wygasł razem z pozwoleniem
@@ -4709,7 +4709,7 @@ def cap_row(sub, facts, docs, day, split=None):
     cash = last("cash")
     cash = cash if cash is None else cash + (last("sti") or 0)
     cfo = [v for v in ((fr.get("r") or {}).get("cfo") or [[]])[0][-4:] if v is not None]
-    burn = -sum(cfo) / len(cfo) / 3 if len(cfo) >= 2 else None
+    burn = -sum(cfo) / len(cfo) / 3 if len(cfo) >= 2 and not bank else None          # w banku ten przepływ to kredyty i lokaty klientów
     run = cash / burn if burn and burn > 0.01 and cash is not None else None
     iss = [v for v in ((fr.get("r") or {}).get("iss") or [[]])[0][-4:] if v is not None]
     n1, n3 = sum(d > y1 for d in G), len(G)
@@ -4725,9 +4725,9 @@ def cap_row(sub, facts, docs, day, split=None):
         if ok:
             why.append(code)
             p += w
-    return {"d": day, "f": 1 if any(x["f"] in ("20-F", "40-F", "6-K") for x in R[:80]) else 0, "E": E[::-1][:30], "n1": n1, "n3": n3, "oft": oft, "shf": shelf[:3], "atm": atm, "nas": note, "rs": rs,
+    return {"d": day, "f": 1 if max((x for x in R if x["f"] in ("10-K", "10-Q", "20-F", "40-F")), key=lambda x: x["d"], default={"f": ""})["f"] in ("20-F", "40-F") else 0, "E": E[::-1][:30], "n1": n1, "n3": n3, "oft": oft, "shf": shelf[:3], "atm": atm, "nas": note, "rs": rs,
             "sh": [[d, round(sh[d])] for d in D if d > iso_add(day, -1500)][-18:], "g1": r2(g1, 4), "g3": r2(g3, 4), "au": au and [au["val"], au["end"]], "pf": pf and [pf["val"], pf["end"]],
-            "cash": r2(cash, 2), "burn": r2(burn, 3), "run": r2(run, 1), "iss": r2(sum(iss), 2) if iss else None, "q": Q[-1] if Q else None, "p": p, "k": 2 if p >= 3 else 1 if p else 0, "why": why}
+            "cash": r2(cash, 2), "burn": r2(burn, 3), "run": r2(run, 1), "iss": r2(sum(iss), 2) if sum(iss) > 0 else None, "q": Q[-1] if Q else None, "p": p, "k": 2 if p >= 3 else 1 if p else 0, "why": why}
 
 
 DEBT = {"tot": ("DebtLongtermAndShorttermCombinedAmount", "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities", "LongTermDebt", "DebtInstrumentCarryingAmount", "ConvertibleNotesPayable", "NotesPayable", "Borrowings"),
@@ -4747,7 +4747,8 @@ def cap_debt(facts, day, nq=20):
     I = {k: [fact_series(cap_units(F, t, "USD"), False) for t in DEBT[k]] for k in ("int", "cap", "op")}
     tot, nc, cur, fv = (best(P, k) for k in ("tot", "nc", "cur", "fv"))
     q = {k: best({k: [x[0] for x in I[k]]}, k) for k in I}
-    ends = sorted(e for e in {*tot, *nc, *cur} if e > iso_add(day, -1900))
+    bal = {x["end"] for t in ("Assets", "StockholdersEquity", "Liabilities", "Equity") for x in cap_units(F, t, "USD") if x.get("form", "").startswith(("10-", "20-", "40-", "6-K"))}
+    ends = sorted(e for e in {*tot, *nc, *cur} if e > iso_add(day, -1900) and (not bal or e in bal))        # tylko dni bilansowe, bez dat pojedynczych umów
     recent, d = any(e > iso_add(day, -800) and nc[e] > 0 for e in nc), {}
     for e in ends:
         v = max(tot.get(e, 0), nc.get(e, 0) + cur.get(e, 0) if e in nc or not recent else 0)
@@ -4764,11 +4765,11 @@ def cap_debt(facts, day, nq=20):
         i = q["int"].get(e)
         i = None if i is None else abs(i) + max(0, q["cap"].get(e, 0))
         p = near(e)
-        avg = (d[e] + d[p]) / 2 if p else d[e]
-        c = i * 4 / avg if i and avg > 1e6 else None
+        avg = (d[e] + d[p]) / 2 if p and d[e] and d[p] else 0      # dług tylko na chwilę albo drobny: procent nic by nie znaczył
+        c = i * 4 / avg if i and avg > 2e7 else None
         f = fv.get(e)
         k = min((x for x in [d[e], *(t.get(e) for t in P["tot"])] if x and f), key=lambda x: abs(f / x - 1), default=None)
-        for n, v in zip(R, (e, r2(d[e] / 1e6, 2), None if i is None else r2(i / 1e6, 2), r2(c, 4) if c and c < .6 else None, r2(f / k, 3) if k and .2 < f / k < 1.6 and k > d[e] * .5 else None)):
+        for n, v in zip(R, (e, r2(d[e] / 1e6, 2), None if i is None else r2(i / 1e6, 2), r2(c, 4) if c and c < .25 else None, r2(f / k, 3) if k and .2 < f / k < 1.6 and k > d[e] * .5 else None)):
             R[n].append(v)
     M = {}
     for i, t in enumerate(MATUR):
@@ -4792,7 +4793,7 @@ YLD = (("LQD", "solidne (AAA do BBB)"), ("XBB", "śmieciowe, najlepsze (BB)"), (
 
 
 def pro_yields(day):
-    """swing/yld: ile kosztuje pożyczanie. Obligacje rządu USA (Departament Skarbu) i roczna wypłata funduszy obligacji firm według ocen: dywidendy z 12 miesięcy przez cenę."""
+    """swing/yld: ile kosztuje pożyczanie. Obligacje rządu USA (Departament Skarbu) i roczna wypłata funduszy obligacji firm według ocen: 12 ostatnich wypłat przez cenę."""
     import csv
     import io
     import yfinance as yf
@@ -4808,8 +4809,9 @@ def pro_yields(day):
         h = naive(yf.Ticker(t).history(period="5y", interval="1d", auto_adjust=False))
         if h.empty:
             continue
-        pay = h["Dividends"].rolling("365D").sum()
-        ok = h.index >= h.index[0] + pd.Timedelta(days=360)
+        d12 = h["Dividends"][h["Dividends"] > 0].rolling(12).sum()          # 12 ostatnich miesięcznych wypłat
+        pay = d12.reindex(h.index).ffill()
+        ok = pay.notna()
         P[t] = {str(d.date()): float(v) for d, v in (pay / h["Close"] * 100)[ok].dropna().items() if v > 0}
     days = sorted({*G, *(d for v in P.values() for d in v)})
     week = {}
@@ -4830,11 +4832,11 @@ def pro_cap(t):
         return None
     facts = (sec_get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{c[0]:010d}.json") or {}).get("facts") or {}
     day = now_eastern().date().isoformat()
-    r = cap_row({**sub, "cik": c[0]}, facts, PRO["m"].get("docs") or {}, day, ((PRO["m"].get("meta") or {}).get(t) or {}).get("s2"))
-    bank = 6000 <= (c[1] or 0) < 6300                       # w banku odsetki to zwykły koszt działalności, a nie cena długu
+    bank = 6000 <= (c[1] or 0) < 6300 and c[1] != 6199      # w banku odsetki to zwykły koszt działalności, a nie cena długu. 6199 to m.in. kopalnie bitcoina
+    r = cap_row({**sub, "cik": c[0]}, facts, PRO["m"].get("docs") or {}, day, ((PRO["m"].get("meta") or {}).get(t) or {}).get("s2"), bank)
     r["dlg"] = None if bank else cap_debt(facts, day)
     r["bank"] = 1 if bank else None
-    C = [x for x in (r["dlg"] or {}).get("c") or [] if x is not None]
+    C = [x for x in ((r["dlg"] or {}).get("c") or [])[-2:] if x is not None]
     PRO["m"].setdefault("kapm", {})[t] = [r["k"], r["oft"], r["n1"], r["n3"], r2(r["g1"], 3), r2(r["run"], 0), r2(C[-1], 4) if C else None]
     return r
 
