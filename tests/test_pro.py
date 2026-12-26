@@ -268,21 +268,26 @@ def test_blad_wyszukiwarki_nie_gubi_partii(sc, monkeypatch):
     monkeypatch.setattr(sc, "efts_all", efts)
     down = sc.nd_query(7.0, 0)                              # dwa razy błąd, za trzecim razem działa
     D, Y = sc.nd_scan("2026-11-11", "2026-12-26", {5})
-    assert D == {5: {(7.0, 0): {"1:f.htm": ("2026-12-01", "FWP", "1:f.htm")}}} and Y == {"1:f.htm": {2036}} and len(n) == len(sc.nd_rates()) + 42 and wait == [20, 60]
+    assert D == {5: {(7.0, 0): {"1:f.htm": ("2026-12-01", "FWP", "1:f.htm")}}} and Y == {"1:f.htm": {2036}} and len(n) == len(sc.nd_rates()) + 43 and wait == [20, 60]
     down = '"sales agreement"'
     n.clear()
     assert sc.cap_docs(dt.date(2026, 12, 26), 14, {5}) == {"1": "A"} and n.count(down) == 3
+    monkeypatch.setattr(sc, "efts_many", lambda Q, *a: [[{"_id": i, "_source": {"ciks": ["5"], "file_date": "2026-12-01", "file_type": "EX-99.1"}} for i in (["wyniki", "emisja"] if "7.00% notes" in q[2] else ["emisja"] if "announces pricing" in q[2] else [])] for q in Q])
+    assert set(sc.nd_scan("2026-11-11", "2026-12-26", {5})[0][5][7.0, 0]) == {"emisja"}          # obligacje wymienione w wynikach kwartalnych to nie nowa emisja
+    monkeypatch.undo()
+    monkeypatch.setattr(sc.time, "sleep", wait.append)
+    monkeypatch.setattr(sc, "efts_all", efts)
     down = "wszystko"
     n.clear()
     with pytest.raises(sc.requests.HTTPError):
         sc.nd_scan("2026-11-11", "2026-12-26", {5})
-    assert len(n) == len(sc.nd_rates()) + 40                # serwis leży: jedna runda i koniec
+    assert len(n) == len(sc.nd_rates()) + 41                # serwis leży: jedna runda i koniec
 
 
 def test_naglowki_o_dlugu(sc, monkeypatch):
     import email.utils
     now = sc.time.time()
-    T = [("Oracle bond yields hit 9% - Barron's", 1), ("Oracle opens new office - X", 1), ("CoreWeave bonds sink - X", 1), ("Oracle prices notes - Y", 90), ("Oracle 8% Bond Yield FINRA:ORCL1 - Z", 2)]
+    T = [("Oracle bond yields hit 9% - Barron's", 1), ("Oracle opens new office - X", 1), ("CoreWeave bonds sink - X", 1), ("Oracle prices notes - Y", 90), ("Oracle CEO notes demand - Q", 3), ("Oracle 8% Bond Yield FINRA:ORCL1 - Z", 2)]
     xml = "<rss><channel>" + "".join(f"<item><title>{t}</title><link>https://n.example/{i}</link><pubDate>{email.utils.formatdate(now - d * 86400)}</pubDate></item>" for i, (t, d) in enumerate(T)) + "</channel></rss>"
     monkeypatch.setitem(sc.PRO, "m", {"names": {"ORCL": "Oracle Corporation"}})
     monkeypatch.setattr(sc, "rss_get", lambda u, p=None: (200, xml.encode()))

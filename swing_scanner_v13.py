@@ -4820,6 +4820,8 @@ ND_N = ("{} notes due", "{} senior notes due", "{} senior secured notes due", "{
 ND_C = ("{} convertible senior notes due", "{} convertible notes due", "{} convertible senior secured notes due", "{} exchangeable senior notes due")
 ND_DOC = re.compile(r"^(FWP|EX-1(\.|$)|EX-4|EX-5|EX-99)")      # dokumenty samej emisji; sam raport 8-K bywa o wykupie starych obligacji
 
+ND_PR = ("announces pricing", "announced the pricing", "announced pricing", "pricing of its", "pricing of the", "has priced", "priced an", "priced its", "prices upsized", "closing of its", "completed its offering", "final terms")
+
 
 def nd_rates():
     """[(stawka, czy zamienne)]: zwykłe obligacje co 0,05 i co 1/8 punktu do 14%, zamienne co 1/8 do 8%."""
@@ -4836,10 +4838,14 @@ def nd_scan(start, end, who):
     """Nowe obligacje z dokumentów SEC: {numer CIK: {(stawka, zamienne): {dokument: (dzień, typ, plik)}}} oraz lata spłaty w dokumentach."""
     D, Y, rates, yrs = {}, {}, nd_rates(), range(int(end[:4]) + 1, int(end[:4]) + 41)
     Q = [nd_query(*k) for k in rates] + [" OR ".join(f'"{w} due {y}"' for w in ("notes", "bonds", "debentures")) for y in yrs]
+    Q.append(" OR ".join(f'"{w}"' for w in ND_PR))
     G = efts_many([(start, end, q) for q in Q], "8-K,6-K,FWP", 3000, 3)          # po trzy naraz: dalej poniżej limitu SEC
+    fresh = {h["_id"] for h in G[-1]}
     for k, H in zip(rates, G):
         for h in H:
             x = h.get("_source") or {}
+            if (x.get("file_type") or "").startswith("EX-99") and h["_id"] not in fresh:          # komunikat o wynikach wymienia stare obligacje
+                continue
             for c in {int(v) for v in x.get("ciks") or []} & who:
                 D.setdefault(c, {}).setdefault(k, {})[h["_id"]] = (x.get("file_date"), x.get("file_type") or "", h["_id"])
     for y, H in zip(yrs, G[len(rates):]):
@@ -4880,6 +4886,7 @@ def nd_rows(c, K, Y, check=None):
 
 def pro_newdebt(day, budget=240):
     """swing/nd/T: nowe obligacje spółek. Co dzień ostatnie dni, a w wolnym czasie po dwa miesiące wstecz, aż uzbiera się rok ("_" = od kiedy mamy dane)."""
+    from concurrent.futures import ThreadPoolExecutor
     M, t0, n, out = PRO["m"], time.time(), [0], set()
     new, today, stop = dict(M.get("nd") or {}), day.isoformat(), iso_add(day.isoformat(), -365)
     who, names = {}, {}
@@ -4897,9 +4904,11 @@ def pro_newdebt(day, budget=240):
 
     def scan(a, b):
         D, Y = nd_scan(a, b, set(names))
-        for c, K in D.items():
+        with ThreadPoolExecutor(3) as ex:
+            rows = list(ex.map(lambda z: nd_rows(z[0], z[1], Y, lambda c, q, d0=a, d1=b: check(c, q, d0, d1)), D.items()))
+        for c, X in zip(D, rows):
             was = [list(x) for x in new.get(str(c)) or []]
-            for x in nd_rows(c, K, Y, lambda c, q, d0=a, d1=b: check(c, q, d0, d1)):
+            for x in X:
                 w = next((w for w in was if w[1] == x[1] and w[3] == x[3] and (w[2] == x[2] or not w[2] or not x[2])), None)
                 if w is None:
                     was.append(x)
@@ -4926,7 +4935,7 @@ def pro_newdebt(day, budget=240):
     return new
 
 
-DEBT_RX = re.compile(r"\b(bonds?|yields?|notes|debt|cds|default|junk|coupon|credit rating|convertible|borrow\w*|loan)\b", re.I)
+DEBT_RX = re.compile(r"\b(bonds?|yields?|debt|cds|default|junk|coupon|credit rating|convertible|borrow\w*|loan)\b|\b(senior|secured|convertible|%|prices?d?|upsized|billion|million) (senior |secured )?notes\b|\bnotes (offering|due)\b", re.I)
 
 
 def debt_news(t):
