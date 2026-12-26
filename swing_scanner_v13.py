@@ -5158,6 +5158,52 @@ def pro_reports(names, full, limit=500):
     return len(new)
 
 
+def any_of(*L):
+    return " OR ".join(f'"{x}"' for x in L)
+
+
+# Ryzyka z raportów rocznych: zdania, które spółka pisze, gdy kłopot naprawdę jest. Omijamy formułki typu „oceniamy, czy istnieją wątpliwości”, bo te mają wszyscy.
+AN_Q = {"A": any_of(*(f"{v} substantial doubt about {w} ability to continue as a going concern" for v in ("raises", "these factors raise", "these conditions raise", "these matters raise", "these events raise") for w in ("our", "the Company's", "its")),
+                    "that raise substantial doubt about its ability to continue as a going concern"),
+        "B": any_of("internal control over financial reporting was not effective", "internal controls over financial reporting were not effective", "did not maintain effective internal control over financial reporting", "has not maintained effective internal control over financial reporting"),
+        "C": any_of("restatement of our previously issued", "restated our previously issued", "restatement of the Company's previously issued", "should no longer be relied upon"),
+        "D": any_of("received a letter from the Listing Qualifications", "received a notice from the Listing Qualifications", "received written notice from the Listing Qualifications", "received a deficiency letter from", "received a letter from Nasdaq", "received a notice from Nasdaq", "received written notice from Nasdaq", "received notice from the NYSE", "received a notice from the NYSE", "received written notice from the NYSE"),
+        "E": any_of("received a subpoena from", "received subpoenas from", "received a Wells notice", "received a civil investigative demand from", "received a grand jury subpoena"),
+        "F": any_of("one customer accounted for approximately", "two customers accounted for", "three customers accounted for", "our largest customer accounted for", "one customer represented approximately", "two customers represented"),
+        "G": any_of("we rely on a single supplier", "we depend on a single supplier", "sole source suppliers", "single source suppliers", "we depend on a limited number of suppliers", "we rely on a limited number of suppliers"),
+        "H": any_of("we will need to raise additional capital", "we will need substantial additional funding", "we will require substantial additional funding", "we will need to raise substantial additional", "we will need to raise additional funds", "we will require additional capital to"),
+        "I": any_of("we have a history of losses", "we have a history of net losses", "we have a history of operating losses", "we have incurred significant losses since our inception", "we have incurred net losses since our inception", "we have incurred significant losses since inception"),
+        "J": any_of("we experienced a cybersecurity incident", "we identified a cybersecurity incident", "we detected a cybersecurity incident", "we experienced a ransomware attack", "the Company experienced a cybersecurity incident", "the Company identified a cybersecurity incident"),
+        "K": any_of("recorded a goodwill impairment charge", "recognized a goodwill impairment charge", "recorded a non-cash goodwill impairment", "recorded goodwill impairment charges", "recognized goodwill impairment charges", "recognized a non-cash goodwill impairment"),
+        "L": '"export controls" "China"',
+        "M": any_of("controlled company within the meaning of", "controlled company exemption", "controlled company exemptions"),
+        "O": any_of("not in compliance with certain financial covenants", "not in compliance with the financial covenants", "not in compliance with certain covenants", "not in compliance with our financial covenants", "obtained a waiver from the lenders", "obtained a waiver from our lenders", "obtained waivers from our lenders")}
+AN_BASE = '"annual report pursuant to section 13"'                 # zdanie z okładki: ma je każdy raport roczny
+AN_FORMS = "10-K,20-F"
+
+
+def an_scan(start, end, who, step=31):
+    """Raporty roczne z okresu: {numer: [cik, dzień, koniec roku, plik, litery ryzyk]}."""
+    W, a = [], start
+    while a <= end:
+        W.append((a, min(end, iso_add(a, step - 1))))
+        a = iso_add(a, step)
+    asks = [(k, w) for w in W for k in ("", *AN_Q)]
+    got = efts_many([(*w, AN_Q.get(k, AN_BASE)) for k, w in asks], AN_FORMS, 9900, 3)
+    D, hit = {}, {}
+    for (k, _), H in zip(asks, got):
+        for h in H:
+            z, (acc, f) = h["_source"], h["_id"].split(":", 1)
+            c, ty = next((int(x) for x in z.get("ciks") or [] if int(x) in who), None), str(z.get("file_type"))
+            if c is None or not re.match(r"10-K|20-F|EX-13", ty) or ty.endswith("/A"):
+                continue
+            if k:
+                hit.setdefault(acc, set()).add(k)
+            if not ty.startswith("EX"):
+                D[acc] = [c, z.get("file_date"), z.get("period_ending"), f]
+    return {a: [*v, "".join(sorted(hit.get(a, ())))] for a, v in D.items()}
+
+
 def pro_update(mode):
     """Dane do okien Terminala Pro. Tabela rynku co przebieg, reszta według PRO_EVERY; po awarii ponowna próba za godzinę."""
     now, day, out = time.time(), now_eastern().date(), []
