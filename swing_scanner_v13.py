@@ -4822,6 +4822,8 @@ ND_DOC = re.compile(r"^(FWP|EX-1(\.|$)|EX-4|EX-5|EX-99)")      # dokumenty samej
 
 ND_PR = ("announces pricing", "announced the pricing", "announced pricing", "pricing of its", "pricing of the", "has priced", "priced an", "priced its", "prices upsized", "closing of its", "completed its offering", "final terms")
 
+ND_OF = ("notes offering", "offering of senior notes", "offering of convertible", "offering of senior secured notes", "offering of notes")
+
 
 def nd_rates():
     """[(stawka, czy zamienne)]: zwykłe obligacje co 0,05 i co 1/8 punktu do 14%, zamienne co 1/8 do 8%."""
@@ -4838,16 +4840,17 @@ def nd_scan(start, end, who):
     """Nowe obligacje z dokumentów SEC: {numer CIK: {(stawka, zamienne): {dokument: (dzień, typ, plik)}}} oraz lata spłaty w dokumentach."""
     D, Y, rates, yrs = {}, {}, nd_rates(), range(int(end[:4]) + 1, int(end[:4]) + 41)
     Q = [nd_query(*k) for k in rates] + [" OR ".join(f'"{w} due {y}"' for w in ("notes", "bonds", "debentures")) for y in yrs]
-    Q.append(" OR ".join(f'"{w}"' for w in ND_PR))
+    Q += [" OR ".join(f'"{w}"' for w in L) for L in (ND_OF, ND_PR)]
     G = efts_many([(start, end, q) for q in Q], "8-K,6-K,FWP", 3000, 3)          # po trzy naraz: dalej poniżej limitu SEC
     fresh = {h["_id"] for h in G[-1]}
+    sale = fresh & {h["_id"] for h in G[-2]}                # komunikaty o sprzedaży obligacji: gwiazdka przy typie
     for k, H in zip(rates, G):
         for h in H:
             x = h.get("_source") or {}
             if (x.get("file_type") or "").startswith("EX-99") and h["_id"] not in fresh:          # komunikat o wynikach wymienia stare obligacje
                 continue
             for c in {int(v) for v in x.get("ciks") or []} & who:
-                D.setdefault(c, {}).setdefault(k, {})[h["_id"]] = (x.get("file_date"), x.get("file_type") or "", h["_id"])
+                D.setdefault(c, {}).setdefault(k, {})[h["_id"]] = (x.get("file_date"), (x.get("file_type") or "") + ("*" if h["_id"] in sale else ""), h["_id"])
     for y, H in zip(yrs, G[len(rates):]):
         for h in H:
             Y.setdefault(h["_id"], set()).add(y)
@@ -4880,7 +4883,12 @@ def nd_rows(c, K, Y, check=None):
                     p[2] = y
                     break
     if check:                                               # komunikat o wynikach też wymienia obligacje, ale te sprzed lat: pytamy, czy były w starszych dokumentach
-        P = [p for p in P if p[6] or not check(c, nd_query(p[1], p[3]).replace(' due"', f' due {p[2]}"' if p[2] else ' due"'), "2001-01-01", iso_add(p[0], -46))]
+        A, P = P, [p for p in P if p[6] or not check(c, nd_query(p[1], p[3]).replace(' due"', f' due {p[2]}"' if p[2] else ' due"'), "2001-01-01", iso_add(p[0], -46))]
+        for i in {v[2] for docs in K.values() for v in docs.values() if v[1].endswith("*")}:          # dosprzedaż na tych samych warunkach: komunikat o sprzedaży musi mówić o czymś nowym
+            C = [p for p in A if i in p[5]]
+            if C and not any(p in P for p in C):
+                p = max(C, key=lambda p: (p[2], p[0]))
+                P.append([*p[:2], p[2] or max(Y.get(i) or [0]), *p[3:]])
     return sorted((p[:5] for p in P), key=lambda p: (p[0], p[2], p[1]), reverse=True)
 
 
@@ -4909,7 +4917,7 @@ def pro_newdebt(day, budget=240):
         for c, X in zip(D, rows):
             was = [list(x) for x in new.get(str(c)) or []]
             for x in X:
-                w = next((w for w in was if w[1] == x[1] and w[3] == x[3] and (w[2] == x[2] or not w[2] or not x[2])), None)
+                w = next((w for w in was if w[1] == x[1] and w[3] == x[3] and (w[2] == x[2] or not w[2] or not x[2]) and abs(iso_gap(w[0], x[0])) <= 100), None)
                 if w is None:
                     was.append(x)
                 elif x[0] < w[0]:                           # te same obligacje we wcześniejszym dokumencie: liczy się pierwszy dzień

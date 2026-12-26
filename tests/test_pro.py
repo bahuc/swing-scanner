@@ -236,6 +236,15 @@ def test_nowy_dlug_wybor_emisji(sc):
     assert sc.nd_rows(5, K, Y, check) == [["2026-11-02", 8.65, 2046, 0, "a:f.htm"], ["2026-11-02", 7.0, 2029, 0, "a:f.htm"], ["2026-05-11", 1.0, 2033, 1, "e:p.htm"]]
 
 
+def test_nowy_dlug_dosprzedaz(sc):
+    K = {(1.0, 1): nd_docs(("2026-05-11", "EX-99.1*", "a:p.htm")), (.25, 1): nd_docs(("2026-05-11", "EX-99.1*", "a:p.htm"), ("2026-06-01", "EX-99.1", "b:w.htm"))}
+    Y = {"a:p.htm": {2032, 2033}}
+    year = lambda q: ("1.00%" in q and "2033" in q) or ("0.25%" in q and "2032" in q)
+    assert sc.nd_rows(5, K, Y, lambda c, q, a="", b="": year(q)) == [["2026-05-11", 1.0, 2033, 1, "a:p.htm"]]          # obie serie znane, ale komunikat jest o sprzedaży: liczy się dłuższa
+    K = {k: {i: (d, t.strip("*"), n) for i, (d, t, n) in v.items()} for k, v in K.items()}
+    assert sc.nd_rows(5, K, Y, lambda c, q, a="", b="": year(q)) == []
+
+
 def test_nowy_dlug_zapis_i_brak_powtorek(sc, db, monkeypatch):
     monkeypatch.setattr(sc, "nd_scan", lambda a, b, who: ({5: {(7.0, 0): nd_docs(("2026-11-02", "FWP", "0001-26-1:f.htm")), (8.0, 0): nd_docs(("2026-12-20", "FWP", "0001-26-2:g.htm"))}}, {"0001-26-1:f.htm": {2029}, "0001-26-2:g.htm": {2037}}) if who == {5} else ({}, {}))
     monkeypatch.setitem(sc.PRO, "m", {"cik": {"AAA": [5, 7372, ""], "AAA-B": [5, 7372, ""], "BNK": [6, 6021, ""]}, "nd": {"5": [["2026-10-30", 7.0, 2029, 0, "0001-26-0:e.htm"]], "7": [["2026-01-01", 5, 0, 0, "x:y"]], "_": "2025-12-01"}})
@@ -268,7 +277,7 @@ def test_blad_wyszukiwarki_nie_gubi_partii(sc, monkeypatch):
     monkeypatch.setattr(sc, "efts_all", efts)
     down = sc.nd_query(7.0, 0)                              # dwa razy błąd, za trzecim razem działa
     D, Y = sc.nd_scan("2026-11-11", "2026-12-26", {5})
-    assert D == {5: {(7.0, 0): {"1:f.htm": ("2026-12-01", "FWP", "1:f.htm")}}} and Y == {"1:f.htm": {2036}} and len(n) == len(sc.nd_rates()) + 43 and wait == [20, 60]
+    assert D == {5: {(7.0, 0): {"1:f.htm": ("2026-12-01", "FWP", "1:f.htm")}}} and Y == {"1:f.htm": {2036}} and len(n) == len(sc.nd_rates()) + 44 and wait == [20, 60]
     down = '"sales agreement"'
     n.clear()
     assert sc.cap_docs(dt.date(2026, 12, 26), 14, {5}) == {"1": "A"} and n.count(down) == 3
@@ -281,7 +290,7 @@ def test_blad_wyszukiwarki_nie_gubi_partii(sc, monkeypatch):
     n.clear()
     with pytest.raises(sc.requests.HTTPError):
         sc.nd_scan("2026-11-11", "2026-12-26", {5})
-    assert len(n) == len(sc.nd_rates()) + 41                # serwis leży: jedna runda i koniec
+    assert len(n) == len(sc.nd_rates()) + 42                # serwis leży: jedna runda i koniec
 
 
 def test_naglowki_o_dlugu(sc, monkeypatch):

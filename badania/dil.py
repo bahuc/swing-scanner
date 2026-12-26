@@ -9,10 +9,16 @@ def put(p, v, critical=True, merge=False): OUT.setdefault(p, {}).update(v); retu
 sc.fb_put = put; sc.fb_get = get
 W = "ORCL CRWV IREN CIFR GDDY WMT GOOGL APG WULF META NBIS SNOW XYL MSTR FOXA RGEN TEL MARA PLUG RIVN T NVDA UUUU RGTI".split(); C = {t: C[t] for t in W if t in C}
 sc.PRO["m"] = {"cik": C, "names": get("term_idx")}
-r = sc.pro_newdebt(sc.now_eastern().date(), budget=int(sys.argv[1]) if len(sys.argv) > 1 else 1000)
-print("CZAS firm", len(r), r["_"], "rows", sum(len(v) for k, v in r.items() if k != "_"))
-nd = {t: json.loads(j) for t, j in OUT.get("swing/nd", {}).items()}
-for t in W: print("WYNIK", t, [x[:4] + [x[4][-24:]] for x in nd.get(t, [])])
+names = {v[0]: t for t, v in C.items()}; nd = {}
+def chk(c, q, a, b):
+    try: h = sc.sec_get(sc.EFTS, {"q": q, "ciks": f"{c:010d}", "dateRange": "custom", "startdt": a, "enddt": b})
+    except Exception: return False
+    return (((h or {}).get("hits") or {}).get("total") or {}).get("value", 0) > 0
+for a, b in (("2026-05-01", "2026-05-31"), ("2026-09-25", "2026-10-20")):
+    D, Y = sc.nd_scan(a, b, set(names))
+    for c, K in D.items():
+        nd.setdefault(names[c], []).extend(sc.nd_rows(c, K, Y, lambda c, q, d0=a, d1=b: chk(c, q, d0, d1)))
+for t in W: print("WYNIK", t, nd.get(t, [])[:8])
 N = {}
 for t in ("ORCL", "CRWV", "IREN", "T", "PLUG", "RIVN"):
     try: N[t] = sc.debt_news(t); print("NEWS", t, len(N[t]), [x["t"][:80] for x in N[t][:5]])
