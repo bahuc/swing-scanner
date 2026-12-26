@@ -222,6 +222,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert rap.pop("db")[:3] == ["2026-10-28", "2026-09-30", 72] and rap.pop("say") == ["✓ Zysk na akcję wyższy od prognozy (3.00 $, zakładano 2.50 $).", "✓ Sprzedaż w rok wzrosła 2.5 raza i rośnie coraz szybciej.",
         "✓ Z każdych 100 $ sprzedaży zostaje 20 $ zysku z działalności, więcej niż rok temu.", "✗ Przez ostatni rok wydała więcej gotówki, niż zarobiła, razem z inwestycjami.", "✗ Akcji przybyło o 6% w rok, więc zysk dzieli się na więcej kawałków."]
     assert rap == {"head": "5 Bardzo dobry raport 74 na 100 punktów, skala ocen 1–6", "rows": 7, "prev": 3, "loss": "✗ Strata większa od prognozy (-0.30 $ na akcję, zakładano -0.20 $). ✗ Sprzedaż w", "list": "AAA5,AAB1", "bad": 1, "go": "rap", "opis": True, "col": 74, "none": "–"}
+    assert out["szer"] == []                               # nic nie wystaje poza okna przy 1100–1600 px
     assert out["mig"] == {"start": ["", ""], "ruch": ["up", "dn", "", "dn"], "tlo": "pfu", "trwa": "up", "sort": 0, "grosz": "", "tab": "", "scan": "dn"}          # rosnący VIX jest czerwony jak wszędzie
     assert out["mk"] == {"path": True, "kv": "W wybranym okresie +93.8% Szczyt z roku 4,040 Dołek z roku 2,000 Wobec średniej z 200 dni +24.7%", "news": "Gold hits record|Ropa tanieje",          # surowce i waluty
                          "has": [True, False], "top": "Złoto", "en": False, "h": "ROPA WTI $ za baryłkę", "oil": ["ROPA WTI $ za baryłkę", False], "conv": "500.00 PLN", "conv2": "52.50 PLN", "bad": "Wpisz kwotę, np. 100.", "usd": "10.00 USD",

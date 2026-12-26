@@ -72,3 +72,8 @@ table.tp td.wr .tkb{white-space:normal;text-align:left} .odp .rks{margin:0;displ
 .wx{scroll-margin-top:52px} @media(min-width:1100px){.wx{scroll-margin-top:112px}}
 /* mignięcie ceny przy odświeżeniu: zielone w górę, czerwone w dół */
 pf-x{border-radius:2px} pf-x.up,pf-x.dn{animation:pfu 1.3s ease-out both} pf-x.dn{animation-name:pfd} @keyframes pfu{0%,25%{background:#1f9d63;box-shadow:0 0 0 3px #1f9d63;color:#fff} 100%{background:transparent;box-shadow:0 0 0 3px transparent}} @keyframes pfd{0%,25%{background:#c93a41;box-shadow:0 0 0 3px #c93a41;color:#fff} 100%{background:transparent;box-shadow:0 0 0 3px transparent}}
+/* tabele dopasowują się do szerokości swojego okna, a nie ekranu: najpierw znikają kolumny k1, potem k2, a w wąskich oknach Pulpitu nazwy firm i 30 sesji */
+.wb{container-type:inline-size} table.tp td i{max-width:min(clamp(90px,24vw,270px),31cqw)} .wgrid table.tp td i{max-width:9.5vw}
+@container (max-width:829px){table.tp .k1{display:none}} @container (max-width:669px){table.tp .k2{display:none}}
+@container (max-width:365px){.wgrid .wkv{grid-template-columns:minmax(0,1fr)} .wgrid table.tp th,.wgrid table.tp td{padding-left:6px} .wgrid table.tp th:first-child,.wgrid table.tp td:first-child{padding-left:0} .wgrid table.mk td.l{white-space:normal} .wgrid table.tp td i{max-width:6vw}}
+@container (max-width:290px){.wgrid table.tp td i{display:none} .wgrid table.mk tr:not(.sec)>:last-child,.wgrid table.qm tr>:nth-child(2){display:none}}
