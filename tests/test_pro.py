@@ -360,3 +360,25 @@ def test_oceny_tylko_zmienione(sc, db, monkeypatch):
     monkeypatch.setitem(sc.PRO, "m", {})
     assert sc.pro_reports({"AAA": "A", "BBB": "B"}, True) == 1 and json.loads(db.get("swing/rapm/j"))["AAA"][8] == .1          # pełny skan dopisuje reakcję kursu
     assert sc.pro_reports({"AAA": "A"}, False) == 0 and set(json.loads(db.get("swing/rapm/j"))) == {"AAA"}          # spółka zniknęła z giełdy
+
+
+def test_ryzyka_z_raportow_rocznych(sc, db, monkeypatch):
+    H = lambda acc, c, ty, d, end, f="r.htm": {"_id": f"{acc}:{f}", "_source": {"ciks": [f"{c:010d}"], "file_type": ty, "file_date": d, "period_ending": end}}
+    old, new, ex = H("1-25-1", 5, "10-K", "2025-02-20", "2024-12-31"), H("1-26-1", 5, "10-K", "2026-02-20", "2025-12-31"), H("1-26-1", 5, "EX-13.1", "2026-02-20", "2025-12-31", "e.htm")
+    base = [old, new, H("1-26-2", 6, "10-K", "2026-03-01", "2025-12-31"), H("1-26-3", 99, "10-K", "2026-03-01", "2025-12-31"), H("1-26-4", 6, "10-K/A", "2026-04-01", "2025-12-31")]
+    got, asked = {"": base, "A": [ex, H("1-26-9", 5, "EX-10.1", "2026-02-20", "2025-12-31")], "F": [old, new], "I": [old]}, []
+
+    def many(asks, forms, cap, threads=1):
+        asked.append((asks[0][0], asks[-1][1]))
+        name = {**{q: k for k, q in sc.AN_Q.items()}, sc.AN_BASE: ""}
+        return [[h for h in got.get(name[q], []) if a <= h["_source"]["file_date"] <= b] for a, b, q in asks]
+    monkeypatch.setattr(sc, "efts_many", many)
+    monkeypatch.setitem(sc.PRO, "m", {"cik": {"AAA": [5, 0, ""], "BBB": [6, 0, ""]}})
+    D = sc.pro_annual(dt.date(2026, 12, 26))
+    R = json.loads(db.get("swing/ryz/j"))
+    assert R == {"AAA": ["2026-02-20", "2025-12-31", "https://www.sec.gov/Archives/edgar/data/5/1261/r.htm", "AF", "FI"], "BBB": ["2026-03-01", "2025-12-31", "https://www.sec.gov/Archives/edgar/data/6/1262/r.htm", "", None]}
+    assert asked[0] == ("2024-10-17", "2026-12-26")                          # pierwszy raz: ponad dwa lata
+    monkeypatch.setitem(sc.PRO["m"], "an", D)
+    got.clear()
+    assert set(sc.pro_annual(dt.date(2026, 12, 27))) == set(D) and asked[1] == ("2026-02-23", "2026-12-27")          # potem dopytujemy od ostatniego raportu
+    assert sc.an_rows(D, {5: "AAA"}, "2028-01-01") == {}                     # bardzo stary raport nic już nie mówi

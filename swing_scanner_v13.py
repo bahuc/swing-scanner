@@ -3989,7 +3989,7 @@ def term_safe(mode):
 SEC_UA = {"User-Agent": "swing-scanner hobby project", "Accept-Encoding": "gzip, deflate"}
 EFTS, FRAMES = "https://efts.sec.gov/LATEST/search-index", "https://data.sec.gov/api/xbrl/frames/us-gaap/{}/USD/{}.json"
 PRO = {"m": None, "ts": {}}
-PRO_EVERY = {"ev": 3600, "mood": 3600, "short": 12 * 3600, "fin": 20 * 3600, "bench": 20 * 3600, "cik": 7 * 86400, "docs": 20 * 3600, "nd": 20 * 3600, "yld": 20 * 3600}
+PRO_EVERY = {"ev": 3600, "mood": 3600, "short": 12 * 3600, "fin": 20 * 3600, "bench": 20 * 3600, "cik": 7 * 86400, "docs": 20 * 3600, "nd": 20 * 3600, "an": 20 * 3600, "yld": 20 * 3600}
 US_ST = set("AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR".split())
 # kod branży SEC (SIC) -> (sektor, branża) nazwami Yahoo; pierwszy pasujący przedział wygrywa
 SIC = ((1000, 1099, "Basic Materials", "Other Industrial Metals & Mining"), (1200, 1299, "Energy", "Thermal Coal"), (1311, 1311, "Energy", "Oil & Gas E&P"), (1381, 1389, "Energy", "Oil & Gas Equipment & Services"), (1400, 1499, "Basic Materials", "Building Materials"),
@@ -5174,8 +5174,8 @@ AN_Q = {"A": any_of(*(f"{v} substantial doubt about {w} ability to continue as a
         "H": any_of("we will need to raise additional capital", "we will need substantial additional funding", "we will require substantial additional funding", "we will need to raise substantial additional", "we will need to raise additional funds", "we will require additional capital to"),
         "I": any_of("we have a history of losses", "we have a history of net losses", "we have a history of operating losses", "we have incurred significant losses since our inception", "we have incurred net losses since our inception", "we have incurred significant losses since inception"),
         "J": any_of("we experienced a cybersecurity incident", "we identified a cybersecurity incident", "we detected a cybersecurity incident", "we experienced a ransomware attack", "the Company experienced a cybersecurity incident", "the Company identified a cybersecurity incident"),
-        "K": any_of("recorded a goodwill impairment charge", "recognized a goodwill impairment charge", "recorded a non-cash goodwill impairment", "recorded goodwill impairment charges", "recognized goodwill impairment charges", "recognized a non-cash goodwill impairment"),
-        "L": '"export controls" "China"',
+        "K": any_of(*(f"{w} {v} {x}" for w in ("we", "the Company") for v in ("recorded", "recognized") for x in ("a goodwill impairment charge", "a non-cash goodwill impairment", "goodwill impairment charges", "a goodwill impairment of", "goodwill impairment of"))),
+        "L": any_of("exports to China", "export controls on China", "restrictions on sales to China", "shipments to China", "sell our products in China", "license to export to China"),
         "M": any_of("controlled company within the meaning of", "controlled company exemption", "controlled company exemptions"),
         "O": any_of("not in compliance with certain financial covenants", "not in compliance with the financial covenants", "not in compliance with certain covenants", "not in compliance with our financial covenants", "obtained a waiver from the lenders", "obtained a waiver from our lenders", "obtained waivers from our lenders")}
 AN_BASE = '"annual report pursuant to section 13"'                 # zdanie z okładki: ma je każdy raport roczny
@@ -5204,6 +5204,34 @@ def an_scan(start, end, who, step=31):
     return {a: [*v, "".join(sorted(hit.get(a, ())))] for a, v in D.items()}
 
 
+def an_rows(D, who, day):
+    """Skrót dla strony: {ticker: [dzień raportu, koniec roku, link, ryzyka, ryzyka rok wcześniej albo None]}."""
+    by, out = {}, {}
+    for acc, v in D.items():
+        by.setdefault(v[0], []).append((v[1], v[2] or v[1], acc, v[3], v[4]))
+    for c, L in by.items():
+        d, end, acc, f, k = max(L)
+        if c not in who or iso_gap(day, d) > 480:
+            continue
+        old = [x for x in L if 330 <= iso_gap(end, x[1]) <= 400]
+        out[who[c]] = [d, end, f"https://www.sec.gov/Archives/edgar/data/{c}/{acc.replace('-', '')}/{f}", k, max(old)[4] if old else None]
+    return out
+
+
+def pro_annual(day):
+    """Ryzyka z raportów rocznych: za pierwszym razem dwa lata, potem tylko ostatnie dni."""
+    cik, D, today = PRO["m"].get("cik") or {}, dict(PRO["m"].get("an") or {}), day.isoformat()
+    who = {v[0]: t for t, v in cik.items()}
+    if not who:
+        return None
+    D.update(an_scan(iso_add(max(v[1] for v in D.values()), -6) if D else iso_add(today, -800), today, who))
+    D = {a: v for a, v in D.items() if iso_gap(today, v[1]) <= 860}
+    rows = an_rows(D, who, today)
+    if rows:
+        fb_put("swing/ryz", {"ts": time.time(), "j": json.dumps(rows, separators=(",", ":"))}, critical=False)
+    return D
+
+
 def pro_update(mode):
     """Dane do okien Terminala Pro. Tabela rynku co przebieg, reszta według PRO_EVERY; po awarii ponowna próba za godzinę."""
     now, day, out = time.time(), now_eastern().date(), []
@@ -5215,7 +5243,7 @@ def pro_update(mode):
             return
     if PRO["m"] is None:
         z = fb_get("swing/pro") or {}
-        PRO["m"] = {k: json.loads(z[k]) for k in ("cik", "fin", "short", "docs", "nd") if z.get(k)}
+        PRO["m"] = {k: json.loads(z[k]) for k in ("cik", "fin", "short", "docs", "nd", "an") if z.get(k)}
         PRO["ts"].update({k: v for k, v in (z.get("ts") or {}).items() if v > PRO["ts"].get(k, 0)})
         PRO["m"]["meta"] = fb_get("swing/meta") or {}
         if not PRO["m"]["meta"]:                            # pierwsze uruchomienie: skrót z kart zebranych wcześniej
@@ -5251,6 +5279,7 @@ def pro_update(mode):
     if mode in ("closed", "full", "ext"):
         job("docs", lambda: pro_docs(day))
     if mode in ("closed", "full"):
+        job("an", lambda: pro_annual(day))
         job("nd", lambda: pro_newdebt(day))
         if (PRO["m"].get("nd") or {}).get("_", "") > iso_add(day.isoformat(), -365):          # brakuje jeszcze starszych: dalszy ciąg za pół godziny
             PRO["ts"]["nd"] = min(PRO["ts"].get("nd", 0), now - PRO_EVERY["nd"] + 1800)
