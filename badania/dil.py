@@ -1,30 +1,30 @@
-"""Jednorazowe badanie: jakie dokumenty i liczby o emisjach daje SEC. Nic nie zapisuje do bazy."""
+"""Jednorazowe badanie: jak odróżnić emisję akcji od obligacji i policzyć przyrost akcji mimo splitów. Nic nie zapisuje do bazy."""
 import base64, gzip, json, sys, time
 sys.path.insert(0, ".")
 import requests
 import swing_scanner_v13 as sc
 DB = "https://skaner-dc6ea-default-rtdb.firebaseio.com/swing/"
-T = "CNSP RIME AMPG FLUX GPRO UUUU PLUG SOUN NVDA MU IONQ BBAI RGTI HOLO JPM LAES TLRY ABAT CRML MP MARA AGLT EOSE JUNS AAPL OPEN CMRC HUT NVAX XNDU".split()
+T = "CNSP RIME AMPG FLUX GPRO UUUU PLUG SOUN NVDA MU IONQ BBAI RGTI HOLO JPM LAES TLRY ABAT CRML MP MARA AGLT EOSE JUNS AAPL OPEN CMRC HUT NVAX XNDU IREN RIVN XOM F T PFE SMCI MSTR LUNR ACHR".split()
 cik = requests.get(DB + "cik.json", timeout=60).json()
-FORM = ("S-3", "F-3", "S-1", "F-1", "424B", "EFFECT", "RW", "POS AM", "S-8", "FWP", "D", "PRE 14A", "DEF 14A", "10-K", "10-Q", "20-F", "40-F", "1-A", "N-2", "PRER14A")
-out = {}
+Q = {"ntbv": '"net tangible book value"', "atm": '"at the market offering"', "agr": '"sales agreement"', "eda": '"distribution agreement"', "upto": '"aggregate offering price of up to"', "agent": '"placement agent"', "uw": '"underwriting discounts"', "notes": '"notes due"', "sell": '"selling stockholders"', "sell2": '"selling shareholders"', "cs": '"shares of common stock offered"', "atmamt": '"through or to"'}
+TAGS = ("EntityCommonStockSharesOutstanding", "CommonStockSharesOutstanding", "SharesOutstanding", "CommonStockSharesAuthorized", "EntityPublicFloat", "WeightedAverageNumberOfSharesOutstandingBasic", "WeightedAverageNumberOfShareOutstandingBasicAndDiluted", "WeightedAverageNumberOfDilutedSharesOutstanding", "WeightedAverageShares", "StockholdersEquityNoteStockSplitConversionRatio1", "ClassOfWarrantOrRightOutstanding")
+out, t0 = {}, time.time()
 for t in T:
     if t not in cik:
         print("BRAK CIK", t); continue
     try:
         j = sc.sec_get(f"https://data.sec.gov/submissions/CIK{cik[t]:010d}.json"); r = j["filings"]["recent"]
-        k = [i for i, f in enumerate(r["form"]) if f.startswith(FORM) or (f == "8-K" and any(x in r["items"][i] for x in ("3.02", "1.01", "8.01", "5.03", "3.01")))]
-        f = sc.sec_get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik[t]:010d}.json") or {}
-        fx = f.get("facts") or {}
-        W = {n: [(x["end"], x["val"], x.get("form"), x.get("filed")) for u in v["units"].values() for x in u][-8:] for ns in fx for n, v in fx[ns].items() if any(w in n for w in ("SharesAuthorized", "SharesOutstanding", "PublicFloat", "WarrantOrRight", "SharesIssued", "ProceedsFromIssuance", "SharesReserved", "StockIssuedDuringPeriodShares", "ProceedsFromWarrant", "SubstantialDoubt"))}
-        out[t] = {"sic": j.get("sic"), "cat": j.get("category"), "n": len(r["form"]), "first": r["filingDate"][-1], "F": [[r["form"][i], r["filingDate"][i], r["items"][i], r.get("primaryDocDescription", [""] * len(r["form"]))[i], r.get("fileNumber", [""] * len(r["form"]))[i], r["accessionNumber"][i], r["primaryDocument"][i]] for i in k], "W": W}
+        k = [i for i, d in enumerate(r["filingDate"]) if d >= "2023-06-01" and not (r["form"][i].startswith(("424B2", "FWP")) and t == "JPM") and r["form"][i] not in ("4", "3", "144", "SC 13G", "SC 13G/A", "UPLOAD", "CORRESP")]
+        fx = (sc.sec_get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik[t]:010d}.json") or {}).get("facts") or {}
+        W = {ns: {n: {"units": {u: [x for x in L if x.get("filed", "") >= "2022-06-01"] for u, L in v["units"].items()}} for n, v in fx[ns].items() if n in TAGS} for ns in fx}
         h = {}
-        for n, q in (("atm", '"at the market offering"'), ("agr", '"sales agreement"'), ("doubt", '"substantial doubt"'), ("baby", '"General Instruction I.B.6"')):
-            z = sc.sec_get(sc.EFTS, {"q": q, "ciks": f"{cik[t]:010d}", "dateRange": "custom", "startdt": "2023-12-26", "enddt": "2026-12-26"}) or {}
-            h[n] = [[x["_source"].get("form"), x["_source"].get("file_date"), x["_id"]] for x in (z.get("hits") or {}).get("hits") or []][:40]
-        out[t]["h"] = h
-        print(t, len(k), len(W), {n: len(v) for n, v in h.items()})
+        if t != "JPM":
+            for n, q in Q.items():
+                z = sc.sec_get(sc.EFTS, {"q": q, "forms": "424B5,424B4,424B3,424B1,424B7,S-3,S-3ASR,F-3,F-3ASR,S-1,F-1", "ciks": f"{cik[t]:010d}", "dateRange": "custom", "startdt": "2023-12-26", "enddt": "2026-12-26"}) or {}
+                h[n] = sorted({x["_id"].split(":")[0] for x in (z.get("hits") or {}).get("hits") or []})
+        out[t] = {"cik": cik[t], "R": {c: [r[c][i] for i in k] for c in ("form", "filingDate", "items", "fileNumber", "accessionNumber", "primaryDocument")}, "W": W, "h": h}
     except Exception as e:
         print("BLAD", t, e.__class__.__name__, str(e)[:150])
+print("CZAS", round(time.time() - t0), len(out))
 x = base64.b64encode(gzip.compress(json.dumps(out).encode())).decode(); print("PACZKA", len(x) // 1024)
 for i in range(0, len(x), 6000): print("B64:" + x[i:i + 6000])
