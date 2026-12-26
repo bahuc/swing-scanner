@@ -381,4 +381,5 @@ def test_ryzyka_z_raportow_rocznych(sc, db, monkeypatch):
     monkeypatch.setitem(sc.PRO["m"], "an", D)
     got.clear()
     assert set(sc.pro_annual(dt.date(2026, 12, 27))) == set(D) and asked[1] == ("2026-02-23", "2026-12-27")          # potem dopytujemy od ostatniego raportu
-    assert sc.an_rows(D, {5: "AAA"}, "2028-01-01") == {}                     # bardzo stary raport nic już nie mówi
+    assert set(sc.an_rows(D, {"AAA": 5, "AAA-P": 5}, "2026-12-27")) == {"AAA", "AAA-P"}      # akcje zwykłe i uprzywilejowane tej samej firmy
+    assert sc.an_rows(D, {"AAA": 5}, "2028-01-01") == {}                     # bardzo stary raport nic już nie mówi

@@ -100,6 +100,7 @@ def scanned(sc, db, clock, monkeypatch, tmp_path):
     monkeypatch.setattr(sc, "ev_calendars", lambda d: [["split", "AAD", "2026-12-29", "łączy 10 akcji w 1", ""]])
     monkeypatch.setattr(sc, "ev_economy", lambda a, b: [["2026-12-29T13:30", "CPI YY, NSA", "Dec", "", "3.1", "3.0"], ["2026-12-29T14:00", "Fla Orange Output", "Dec", "", "1", "1"]])
     monkeypatch.setattr(sc, "pro_mood", lambda d: sc.fb_put("swing/mood", {"pc": .8, "pce": .6, "fg": 25, "fgh": [20, 22, 25], "fed": {"d": "2027-01-27", "r": [["Fed maintains rate", .8], ["Cut 25bps", .2]]}, "ts": clock.t}, merge=True))
+    monkeypatch.setattr(sc, "an_scan", lambda a, b, who, **k: {"1-26-1": [c, "2026-02-20", "2025-12-31", "r.htm", "DFG"] for c, t in who.items() if t == "AAA"} | {"1-25-1": [c, "2025-02-20", "2024-12-31", "o.htm", "AF"] for c, t in who.items() if t == "AAA"})
     monkeypatch.setattr(sc, "pro_newdebt", lambda d: sc.fb_put("swing/nd", {"AAA": json.dumps([["2026-11-02", 9.5, 2036, 0, "https://www.sec.gov/Archives/edgar/data/1000/1/f.htm"], ["2026-11-02", 9.0, 2031, 0, "https://www.sec.gov/Archives/edgar/data/1000/1/f.htm"], ["2026-05-11", 1.0, 2033, 1, "javascript:alert(1)"]])}, merge=True) and {"1000": [["2026-11-02", 9.5, 2036, 0, "1:f"]]})
     monkeypatch.setattr(sc, "debt_news", lambda t: [{"t": "AAA bonds <b>sink</b>", "u": "https://news.example/b", "s": "X", "ts": round(clock.t) - 86400}])
     monkeypatch.setattr(sc, "cap_docs", lambda day, days, who: {"0001-26-000002": "AU"})          # dodruk akcji i koszt pożyczania
@@ -221,6 +222,8 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert rap.pop("db")[:3] == ["2026-10-28", "2026-09-30", 72] and rap.pop("say") == ["✓ Zysk na akcję wyższy od prognozy (3.00 $, zakładano 2.50 $).", "✓ Sprzedaż w rok wzrosła 2.5 raza i rośnie coraz szybciej.",
         "✓ Z każdych 100 $ sprzedaży zostaje 20 $ zysku z działalności, więcej niż rok temu.", "✗ Przez ostatni rok wydała więcej gotówki, niż zarobiła, razem z inwestycjami.", "✗ Akcji przybyło o 6% w rok, więc zysk dzieli się na więcej kawałków."]
     assert rap == {"head": "5 Bardzo dobry raport 74 na 100 punktów, skala ocen 1–6", "rows": 7, "prev": 3, "loss": "✗ Strata większa od prognozy (-0.30 $ na akcję, zakładano -0.20 $). ✗ Sprzedaż w", "list": "AAA5,AAB1", "bad": 1, "go": "rap", "opis": True, "col": 74, "none": "–"}
+    assert out["ryz"] == {"db": ["2026-02-20", "2025-12-31", "https://www.sec.gov/Archives/edgar/data/1000/1261/r.htm", "DFG", "AF"], "sev": ["poważne Pismo z giełdy nowe w tym roku", "uwaga Zależy od kilku klientów", "informacja Zależy od kilku dostawców nowe w tym roku"],
+        "link": "https:", "year": 3, "diff": [True, True], "none": True, "opis": True, "col": [1, None]}
     assert out["kap"] == {"km": ["2,1,4,4,1", 0.08, 2, 0], "warn": "⚠ Uwaga: częste emisje akcj", "big": "🔴 wysokie", "em": "Akcje,Prywatna,Prywatna,ATM", "atm": True, "sh": "30.09.2026 akcji 40.0 mln", "bars": 9, "move": True,
                           "nd": ["9.5%", "9%", "1%"], "say": True, "dots": [3, 1], "ndr": True, "nh": ["AAA bonds <b>sink</b>", False], "cost": "8.0%", "lines": 2, "debt": "30.09.2026 dług 500.0 mln $ odsetki 10.0 mln $", "calm": [False, "🟡 średnie"], "mk": ["kredyt", 5, True], "rng": True, "card": [True, True, True], "go": ["tm", "AAA", "dodruk"], "pd": [2, True, ""]}
     tm = out["tm"]

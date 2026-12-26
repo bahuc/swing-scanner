@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.2"
+VERSION = "v25.3"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -5204,18 +5204,18 @@ def an_scan(start, end, who, step=31):
     return {a: [*v, "".join(sorted(hit.get(a, ())))] for a, v in D.items()}
 
 
-def an_rows(D, who, day):
+def an_rows(D, cik, day):
     """Skrót dla strony: {ticker: [dzień raportu, koniec roku, link, ryzyka, ryzyka rok wcześniej albo None]}."""
     by, out = {}, {}
     for acc, v in D.items():
         by.setdefault(v[0], []).append((v[1], v[2] or v[1], acc, v[3], v[4]))
     for c, L in by.items():
         d, end, acc, f, k = max(L)
-        if c not in who or iso_gap(day, d) > 480:
+        if iso_gap(day, d) > 480:
             continue
         old = [x for x in L if 330 <= iso_gap(end, x[1]) <= 400]
-        out[who[c]] = [d, end, f"https://www.sec.gov/Archives/edgar/data/{c}/{acc.replace('-', '')}/{f}", k, max(old)[4] if old else None]
-    return out
+        out[c] = [d, end, f"https://www.sec.gov/Archives/edgar/data/{c}/{acc.replace('-', '')}/{f}", k, max(old)[4] if old else None]
+    return {t: out[c] for t, c in cik.items() if c in out}        # jedna firma może mieć kilka symboli, np. GOOG i GOOGL
 
 
 def pro_annual(day):
@@ -5226,7 +5226,8 @@ def pro_annual(day):
         return None
     D.update(an_scan(iso_add(max(v[1] for v in D.values()), -6) if D else iso_add(today, -800), today, who))
     D = {a: v for a, v in D.items() if iso_gap(today, v[1]) <= 860}
-    rows = an_rows(D, who, today)
+    ours = PRO["m"].get("meta") or {}
+    rows = an_rows(D, {t: v[0] for t, v in cik.items() if t in ours or not ours}, today)
     if rows:
         fb_put("swing/ryz", {"ts": time.time(), "j": json.dumps(rows, separators=(",", ":"))}, critical=False)
     return D
