@@ -51,7 +51,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.8"
+VERSION = "v25.9"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -5329,7 +5329,7 @@ def pro_growing(names, day):
     for t in todo:
         if F.get(t):
             rows[t] = [idx[t], *(grow_row(json.loads(F[t])) or [])]
-    rank = grow_rank(rows, RAWQ["q"], day)
+    rank = grow_rank(rows, RAWQ["q"] or market_quotes(max_age=1800), day)          # w weekend kursów w tym miejscu jeszcze nie ma
     if not rank:
         return None
     fb_put("swing/gro", {"ts": time.time(), "j": json.dumps({t: [v, *rows[t][1:2], *rows[t][3:6], 1 if (rows[t][2] or 0) > 0 else 0] for t, v in rank.items()}, separators=(",", ":"))}, critical=False)

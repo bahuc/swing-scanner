@@ -489,6 +489,20 @@ def test_rosnaca_firma(sc, db, monkeypatch):
     assert not [p for p in seen if p.startswith("swing/fin/")] and list(db.get("swing/grh")) == ["2026-12-26"]          # nic nowego: bez czytania sprawozdań i bez drugiej listy w tym samym tygodniu
 
 
+def test_rosnace_firmy_w_weekend_same_biora_kursy(sc, db, monkeypatch):
+    names = {f"T{i:03d}": "" for i in range(130)}
+    for i, t in enumerate(names):
+        x = _fin9()
+        x["r"]["rev"][0][-1], x["r"]["ni"][0][-1] = 110 + i, 15 + i / 10
+        db.put(f"swing/fin/{t}", json.dumps(x))
+    db.put("swing/fin_idx", {t: "2026-12-01" for t in names})
+    monkeypatch.setattr(sc, "RAWQ", {"ts": 0, "q": {}})
+    monkeypatch.setattr(sc, "EXCH", {t: "NYSE" for t in names})
+    monkeypatch.setattr(sc, "yahoo_quotes", lambda ts: [{"symbol": t, "regularMarketPrice": 20, "averageDailyVolume3Month": 1e6} for t in ts])
+    monkeypatch.setattr(sc, "PRO", {"m": {}, "ts": {}})
+    assert len(sc.pro_growing(names, dt.date(2026, 12, 26))) == 130 and len(json.loads(db.get("swing/gro/j"))) == 130
+
+
 def test_sprawdzian_rosnacych_tylko_z_wczesniejszych_list(sc):
     P = _ceny()
     meta = {t: {"s": f"S{i % 6}"} for i, t in enumerate(P)}
