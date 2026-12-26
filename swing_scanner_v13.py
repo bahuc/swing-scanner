@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.3"
+VERSION = "v25.4"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -3847,7 +3847,7 @@ def fund_update(tickers, budget_s, limit=100):
         time.sleep(1.5)
         if ok and fb_put("swing/fund", ok, critical=False, merge=True):
             new = {t: [r["d"], dt.datetime.fromtimestamp(r["ne"]["d"], dt.timezone.utc).date().isoformat() if r.get("ne") else "", FUND_VER] for t, r in ok.items()}
-            fb_put("swing/meta", {t: fund_meta(r) for t, r in ok.items()}, critical=False, merge=True)
+            fb_put("swing/fmeta", {t: fund_meta(r) for t, r in ok.items()}, critical=False, merge=True)
             fb_put("swing/fund_idx", new, critical=False, merge=True)
             idx.update(new)
             done += len(ok)
@@ -5228,7 +5228,9 @@ def pro_annual(day):
     D = {a: v for a, v in D.items() if iso_gap(today, v[1]) <= 860}
     ours = PRO["m"].get("meta") or {}
     rows = an_rows(D, {t: v[0] for t, v in cik.items() if t in ours or not ours}, today)
-    if rows:
+    if not rows:
+        print(f"  ! ryzyka: żaden z {len(D)} raportów rocznych nie pasuje do {len(ours)} spółek z tabeli")
+    else:
         fb_put("swing/ryz", {"ts": time.time(), "j": json.dumps(rows, separators=(",", ":"))}, critical=False)
     return D
 
@@ -5246,10 +5248,13 @@ def pro_update(mode):
         z = fb_get("swing/pro") or {}
         PRO["m"] = {k: json.loads(z[k]) for k in ("cik", "fin", "short", "docs", "nd", "an") if z.get(k)}
         PRO["ts"].update({k: v for k, v in (z.get("ts") or {}).items() if v > PRO["ts"].get(k, 0)})
-        PRO["m"]["meta"] = fb_get("swing/meta") or {}
-        if not PRO["m"]["meta"]:                            # pierwsze uruchomienie: skrót z kart zebranych wcześniej
-            PRO["m"]["meta"] = {t: fund_meta(r) for t, r in (fb_get("swing/fund") or {}).items()}
-            fb_put("swing/meta", PRO["m"]["meta"], critical=False, merge=True)
+        PRO["m"]["meta"] = fb_get("swing/fmeta") or {}      # nie swing/meta: tam jest znacznik skanu, który po każdym skanie nadpisuje całość
+        if len(PRO["m"]["meta"]) < len(fb_get("swing/fund_idx") or {}) * .9:                  # brakuje spółek: skrót z kart zebranych wcześniej
+            PRO["m"]["meta"].update({t: fund_meta(r) for t, r in (fb_get("swing/fund") or {}).items()})
+            if PRO["m"]["meta"]:
+                fb_put("swing/fmeta", PRO["m"]["meta"], critical=False, merge=True)
+        if PRO["m"].get("an") and not fb_get("swing/ryz/ts"):                                 # raporty roczne już są, brakuje listy dla strony
+            PRO["ts"]["an"] = 0
     if not EXCH:
         load_universe()
     due = lambda k: now - PRO["ts"].get(k, 0) > PRO_EVERY[k] - 60
@@ -5309,7 +5314,7 @@ def pro_update(mode):
     if mode in ("quick", "full", "ext") or (mode == "closed" and out):
         q = market_quotes(max_age=1800)
         if q:
-            PRO["m"]["meta"] = {**(PRO["m"].get("meta") or {}), **(fb_get("swing/meta") or {})}
+            PRO["m"]["meta"] = {**(PRO["m"].get("meta") or {}), **(fb_get("swing/fmeta") or {})}
             out.append(f"tabela rynku {pro_table(q)}")
             pro_prices(q)
     if out:

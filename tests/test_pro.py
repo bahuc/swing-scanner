@@ -383,3 +383,23 @@ def test_ryzyka_z_raportow_rocznych(sc, db, monkeypatch):
     assert set(sc.pro_annual(dt.date(2026, 12, 27))) == set(D) and asked[1] == ("2026-02-23", "2026-12-27")          # potem dopytujemy od ostatniego raportu
     assert set(sc.an_rows(D, {"AAA": 5, "AAA-P": 5}, "2026-12-27")) == {"AAA", "AAA-P"}      # akcje zwykłe i uprzywilejowane tej samej firmy
     assert sc.an_rows(D, {"AAA": 5}, "2028-01-01") == {}                     # bardzo stary raport nic już nie mówi
+
+
+def test_skrot_spolek_przezywa_znacznik_skanu(sc, db, clock, monkeypatch):
+    """Znacznik skanu i skrót danych o spółkach miały ten sam adres: po każdym skanie znikały ryzyka, beta i dzień dywidendy."""
+    clock.set(2026, 12, 26, 12, 0)
+    monkeypatch.setattr(sc, "load_universe", lambda: None)
+    monkeypatch.setattr(sc, "market_quotes", lambda **k: {})
+    monkeypatch.setattr(sc, "PRO", {"m": None, "ts": {k: clock.t for k in sc.PRO_EVERY}})
+    monkeypatch.setattr(sc, "an_scan", lambda *a: {})
+    for f in ("pro_batch", "pro_capital", "pro_reports", "pro_hist", "pro_docs", "pro_newdebt"):
+        monkeypatch.setattr(sc, f, lambda *a, **k: 0)
+    db.put("swing/fund", {"AAA": {"sec": "Energy", "land": "Canada", "beta": 1.3, "xd": "2027-01-05"}})
+    db.put("swing/fund_idx", {"AAA": ["2026-12-20", "", 1]})
+    db.put("swing/pro", {"cik": json.dumps({"AAA": [5, 1311, "CA"]}), "an": json.dumps({"0000000005-26-000001": [5, "2026-03-01", "2025-12-31", "a.htm", "AB"]}), "ts": {"an": clock.t}})
+    sc.fb_upload({"generated_ts": 1, "results": [], "scan_mode": "full"})
+    sc.pro_update("full")
+    assert set(json.loads(db.get("swing/ryz/j"))) == {"AAA"} and json.loads(db.get("swing/ryz/j"))["AAA"][3] == "AB"       # lista powstaje od razu, choć raporty zebrał poprzedni skan
+    assert db.get("swing/fmeta/AAA/b") == 1.3 and db.get("swing/fmeta/AAA/l") == "Canada"
+    sc.fb_upload({"generated_ts": 2, "results": [], "scan_mode": "full"})
+    assert db.get("swing/fmeta/AAA/b") == 1.3 and set(db.get("swing/meta")) & {"AAA"} == set()
