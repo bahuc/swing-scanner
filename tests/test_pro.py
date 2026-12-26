@@ -510,9 +510,9 @@ def test_surowce_i_waluty_rok_wstecz(sc, db, monkeypatch):
 
     def bars(syms, period, interval):
         seen.append((len(syms), period, interval))
-        return pd.concat({s: pd.DataFrame({"Close": ok if s == "USDPLN=X" else step.iloc[:10] if s == "KC=F" else step}) for s in syms if s != "CC=F"}, axis=1)
+        return pd.concat({s: pd.DataFrame({"Close": ok if s == "USDPLN=X" else step.iloc[:10] if s == "KC=F" else step}) for s in syms if s != "CC=F"}, axis=1) if syms != ["CC=F"] else pd.DataFrame()
     monkeypatch.setattr(sc, "yf_download_bars", bars)
-    assert sc.pro_markets() == len(sc.MK_KEYS) - 2 and seen == [(len(sc.MK_KEYS), "1y", "1d")]
+    assert sc.pro_markets() == len(sc.MK_KEYS) - 2 and seen == [(len(sc.MK_KEYS), "1y", "1d")] + [(1, "1y", "1d")] * 2          # zgubione symbole pyta jeszcze raz, pojedynczo
     j = json.loads(db.get("swing/mk/j"))
     assert "cocoa" not in j["k"] and "coffee" not in j["k"] and all(len(v) == len(j["d"]) for v in j["k"].values()) and j["k"]["usdpln"][j["d"].index("2026-01-21")] is None
     assert j["d"] == sorted(j["d"]) and set(sc.MK_KEYS) <= set(sc.TERM_SYMS)

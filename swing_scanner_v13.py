@@ -4614,6 +4614,10 @@ def pro_markets():
     have = set(data.columns.get_level_values(0)) if data is not None and not data.empty else set()
     for k in MK_KEYS:
         r = mk_row(data[TERM_SYMS[k]]["Close"], k in MK_FX) if TERM_SYMS[k] in have else {}
+        if len(r) < 30 and have:                           # yfinance gubi czasem pojedynczy symbol z paczki
+            one = yf_download_bars([TERM_SYMS[k]], "1y", "1d")
+            if one is not None and not one.empty and TERM_SYMS[k] in one.columns.get_level_values(0):
+                r = mk_row(one[TERM_SYMS[k]]["Close"], k in MK_FX)
         if len(r) >= 30:
             R[k] = r
     if len(R) < len(MK_KEYS) * .6:                         # awaria Yahoo: zostają wczorajsze dane
