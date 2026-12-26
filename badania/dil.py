@@ -7,12 +7,12 @@ DB = "https://skaner-dc6ea-default-rtdb.firebaseio.com/swing/"; get = lambda p: 
 C = json.loads(get("pro/cik")); OUT = {}
 def put(p, v, critical=True, merge=False): OUT.setdefault(p, {}).update(v); return True
 sc.fb_put = put; sc.fb_get = get
+W = "ORCL CRWV IREN CIFR GDDY WMT GOOGL APG WULF META NBIS SNOW XYL MSTR FOXA RGEN TEL MARA PLUG RIVN T NVDA UUUU RGTI".split(); C = {t: C[t] for t in W if t in C}
 sc.PRO["m"] = {"cik": C, "names": get("term_idx")}
-r = sc.pro_newdebt(sc.now_eastern().date(), budget=int(sys.argv[1]) if len(sys.argv) > 1 else 330)
+r = sc.pro_newdebt(sc.now_eastern().date(), budget=int(sys.argv[1]) if len(sys.argv) > 1 else 1000)
 print("CZAS firm", len(r), r["_"], "rows", sum(len(v) for k, v in r.items() if k != "_"))
 nd = {t: json.loads(j) for t, j in OUT.get("swing/nd", {}).items()}
-for t in "ORCL CRWV IREN CIFR GDDY WMT GOOGL APG WULF META NBIS SNOW XYL MSTR FOXA RGEN TEL".split(): print("WYNIK", t, [x[:4] for x in nd.get(t, [])])
-for t in list(nd)[::12][:25]: print("WYNIK", t, [x[:4] + [x[4][-30:]] for x in nd[t][:5]])
+for t in W: print("WYNIK", t, [x[:4] + [x[4][-24:]] for x in nd.get(t, [])])
 N = {}
 for t in ("ORCL", "CRWV", "IREN", "T", "PLUG", "RIVN"):
     try: N[t] = sc.debt_news(t); print("NEWS", t, len(N[t]), [x["t"][:80] for x in N[t][:5]])
