@@ -51,7 +51,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.5"
+VERSION = "v25.6"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -4002,7 +4002,7 @@ def term_safe(mode):
 SEC_UA = {"User-Agent": "swing-scanner hobby project", "Accept-Encoding": "gzip, deflate"}
 EFTS, FRAMES = "https://efts.sec.gov/LATEST/search-index", "https://data.sec.gov/api/xbrl/frames/us-gaap/{}/USD/{}.json"
 PRO = {"m": None, "ts": {}}
-PRO_EVERY = {"ev": 3600, "mood": 3600, "short": 12 * 3600, "fin": 20 * 3600, "bench": 20 * 3600, "cik": 7 * 86400, "docs": 20 * 3600, "nd": 20 * 3600, "an": 20 * 3600, "yld": 20 * 3600, "zak": 20 * 3600, "proba": 156 * 3600}
+PRO_EVERY = {"ev": 3600, "mood": 3600, "short": 12 * 3600, "fin": 20 * 3600, "bench": 20 * 3600, "cik": 7 * 86400, "docs": 20 * 3600, "nd": 20 * 3600, "an": 20 * 3600, "yld": 20 * 3600, "zak": 20 * 3600, "gro": 20 * 3600, "proba": 156 * 3600}
 US_ST = set("AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR".split())
 # kod branży SEC (SIC) -> (sektor, branża) nazwami Yahoo; pierwszy pasujący przedział wygrywa
 SIC = ((1000, 1099, "Basic Materials", "Other Industrial Metals & Mining"), (1200, 1299, "Energy", "Thermal Coal"), (1311, 1311, "Energy", "Oil & Gas E&P"), (1381, 1389, "Energy", "Oil & Gas Equipment & Services"), (1400, 1499, "Basic Materials", "Building Materials"),
@@ -5257,6 +5257,58 @@ def pro_insiders(day):
     return len(rows)
 
 
+def grow_row(f):
+    """Czy firma rośnie, rok do roku: [koniec kwartału, zmiana zysku w mln, sprzedaż, marża z 12 mies., liczba akcji, akcje w mln].
+    Te same wzory co w badaniu z 26.12.2026 (PLANY.md)."""
+    q = [dt.date.fromisoformat(x) for x in (f or {}).get("q") or []]
+    if len(q) < 9 or f.get("cur") != "USD" or not 350 < (q[-1] - q[-5]).days < 380:
+        return None
+    S = {k: ((f["r"].get(k) or [None])[0] or [None] * len(q)) for k in ("rev", "ni", "sh")}
+    year = lambda k, a: sum(S[k][a:a + 4]) if None not in S[k][a:a + 4] else None
+    n, (rev, ni, sh) = len(q), (S["rev"], S["ni"], S["sh"])
+    s1, s0, n1, n0 = year("rev", n - 4), year("rev", n - 8), year("ni", n - 4), year("ni", n - 8)
+    return [q[-1].isoformat(), r2(ni[-1] - ni[-5], 3) if None not in (ni[-1], ni[-5]) else None, r2(rev[-1] / rev[-5] - 1, 4) if rev[-1] is not None and (rev[-5] or 0) > 0 else None,
+            r2(n1 / s1 - n0 / s0, 4) if None not in (n1, n0) and (s1 or 0) > 0 and (s0 or 0) > 0 else None, r2(sh[-1] / sh[-5] - 1, 4) if (sh[-1] or 0) > 0 and (sh[-5] or 0) > 0 else None, sh[-1]]
+
+
+def grow_rank(rows, quotes, day):
+    """Miejsce spółki 0-100 na tle rynku: średnia z miejsc w zysku (do wartości firmy), sprzedaży, marży i odwrotnie w nowych akcjach."""
+    old, V = iso_add(day.isoformat(), -190), {}
+    for t, r in rows.items():
+        x = quotes.get(t) or {}
+        p, vol = x.get("regularMarketPrice") or 0, x.get("averageDailyVolume3Month") or 0
+        if r and len(r) > 6 and r[1] >= old and p >= 3 and p * vol >= 3e6:                         # tak jak w badaniu: cena od 3 $, obrót od 3 mln $ dziennie
+            mc = (r[6] or 0) * p
+            V[t] = [r[2] / mc if r[2] is not None and 20 < mc < 1e7 else None, r[3], r[4], -r[5] if r[5] is not None else None]
+    if len(V) < 100:
+        return {}
+    R = pd.DataFrame.from_dict(V, orient="index", dtype=float)
+    m = R.rank(pct=True).mean(axis=1)[R[[0, 1, 2]].notna().sum(axis=1) >= 2].rank(pct=True)
+    return {t: int(min(99, v * 100)) for t, v in m.items()}
+
+
+def pro_growing(names, day):
+    """swing/gro: miejsce każdej spółki. swing/grh: co tydzień lista najlepszych 20%, żeby sprawdzian widział tylko to, co było wiadomo wcześniej."""
+    from concurrent.futures import ThreadPoolExecutor
+    idx, rows = fb_get("swing/fin_idx") or {}, {t: r for t, r in (PRO["m"].get("gro") or {}).items() if t in names}
+    todo = [t for t in names if t in idx and (rows.get(t) or [""])[0] != idx[t]]
+    if len(todo) > 500:
+        F = fb_get("swing/fin") or {}
+    else:
+        with ThreadPoolExecutor(6) as ex:
+            F = dict(zip(todo, ex.map(lambda t: fb_get(f"swing/fin/{t}"), todo)))
+    for t in todo:
+        if F.get(t):
+            rows[t] = [idx[t], *(grow_row(json.loads(F[t])) or [])]
+    rank = grow_rank(rows, RAWQ["q"], day)
+    if not rank:
+        return None
+    fb_put("swing/gro", {"ts": time.time(), "j": json.dumps({t: [v, *rows[t][1:2], *rows[t][3:6], 1 if (rows[t][2] or 0) > 0 else 0] for t, v in rank.items()}, separators=(",", ":"))}, critical=False)
+    if max(fb_get("swing/grh") or {"": 0}) <= iso_add(day.isoformat(), -7):
+        fb_put(f"swing/grh/{day.isoformat()}", " ".join(sorted(t for t, v in rank.items() if v >= 80)), critical=False)
+    return rows
+
+
 def pro_base(prices, names):
     """swing/baza: zamknięcia sprzed 5, 21 i 63 sesji. Strona dzieli przez nie bieżący kurs, więc siła branż jest zawsze aktualna."""
     C = {t: prices[t]["Close"].astype(float).dropna() for t in sorted(names) if prices.get(t) is not None}
@@ -5274,7 +5326,7 @@ def pro_base(prices, names):
 PROBA_MIN = 60                                              # mniej wybić to za mało, żeby cokolwiek powiedzieć
 
 
-def proba_rows(prices, meta, cik, an, rapm):
+def proba_rows(prices, meta, cik, an, rapm, snaps=None):
     """Wybicia Żółwi (20 i 55 dni) z ostatniego roku, każde z tym, co było wiadomo PRZED sesją wybicia.
     Zakup po cenie wybicia, stop 2N, wyjście na dołku z 10 lub 20 dni. Wynik w R: 1 R to kwota ryzykowana do stopu."""
     P = {t: df for t, df in prices.items() if t in meta and df is not None and len(df) >= 120}
@@ -5293,7 +5345,8 @@ def proba_rows(prices, meta, cik, an, rapm):
     by = {}
     for v in an.values():
         by.setdefault(v[0], []).append((v[1], v[4]))
-    out = []
+    out, snaps = [], {k: set(v.split()) for k, v in (snaps or {}).items()}
+    sk = sorted(snaps)
     for t in names:
         h, lo, c, o, m, g = H[t], L[t], C[t], O[t], meta[t], rapm.get(t)
         if not (np.isfinite(h[:21]).all() and np.isfinite(c[:21]).all()):
@@ -5340,6 +5393,9 @@ def proba_rows(prices, meta, cik, an, rapm):
                         F += ["r+"] * (gm[2] > .05) + ["r-"] * (gm[2] < -.05)
                 if rm:
                     F += ["rs"] * any(x in rm[1] for x in "ABCDO") + ["rk"] * any(x in rm[1] for x in "AHI")
+                k0 = bisect.bisect_left(sk, d) - 1                                                      # ostatnia lista sprzed wybicia, najwyżej sprzed trzech tygodni
+                if k0 >= 0 and sk[k0] >= iso_add(d, -21):
+                    F += ["gr"] * (t in snaps[sk[k0]])
                 F += ["z1"] * (len(who) >= 1) + ["z2"] * (len(who) >= 2)
                 if sr == sr:
                     F += ["b+"] * (sr >= len(S) - 3) + ["b-"] * (sr < 3)
@@ -5351,7 +5407,7 @@ def proba_rows(prices, meta, cik, an, rapm):
 def pro_proba(prices):
     """swing/proba: czy oceny, ryzyka, zakupy zarządu i siła branży poprawiały wynik wybić. Raz w tygodniu, w pełnym skanie."""
     M = PRO["m"]
-    rows = proba_rows(prices, M.get("meta") or {}, M.get("cik") or {}, M.get("an") or {}, M.get("rapm") or json.loads((fb_get("swing/rapm") or {}).get("j") or "{}"))
+    rows = proba_rows(prices, M.get("meta") or {}, M.get("cik") or {}, M.get("an") or {}, M.get("rapm") or json.loads((fb_get("swing/rapm") or {}).get("j") or "{}"), fb_get("swing/grh"))
     if len(rows) < 500:
         return None
     week = [dt.date.fromisoformat(x[1]).isocalendar()[:2] for x in rows]
@@ -5362,8 +5418,11 @@ def pro_proba(prices):
     ex, wi = np.array([x[2] - base[x[0], w] for x, w in zip(rows, week)]), np.array([W[w] for w in week])
     win, R, mid = np.array([x[3] > 0 for x in rows]), np.array([x[2] for x in rows]), sorted(x[1] for x in rows)[len(rows) // 2]
     first, B, out = np.array([x[1] < mid for x in rows]), np.random.default_rng(1).integers(0, len(W), (2000, len(W))), {}
-    for k in ("g6", "g1", "r+", "r-", "rs", "rk", "z1", "z2", "b+", "b-"):
+    for k in ("g6", "g1", "r+", "r-", "rs", "rk", "z1", "z2", "b+", "b-", "gr"):
         m = np.array([k in x[4] for x in rows])
+        if k == "gr" and m.any():                           # listy zbieramy od niedawna, więc połowy liczymy z ich własnego okresu
+            own = sorted(x[1] for x, y in zip(rows, m) if y)
+            first = np.array([x[1] < own[len(own) // 2] for x in rows])
         if m.sum() < PROBA_MIN or not (m & first).any() or not (m & ~first).any():
             out[k] = [int(m.sum())]
             continue
@@ -5387,7 +5446,7 @@ def pro_update(mode):
             return
     if PRO["m"] is None:
         z = fb_get("swing/pro") or {}
-        PRO["m"] = {k: json.loads(z[k]) for k in ("cik", "fin", "short", "docs", "nd", "an") if z.get(k)}
+        PRO["m"] = {k: json.loads(z[k]) for k in ("cik", "fin", "short", "docs", "nd", "an", "gro") if z.get(k)}
         PRO["ts"].update({k: v for k, v in (z.get("ts") or {}).items() if v > PRO["ts"].get(k, 0)})
         PRO["m"]["meta"] = fb_get("swing/fmeta") or {}      # nie swing/meta: tam jest znacznik skanu, który po każdym skanie nadpisuje całość
         if len(PRO["m"]["meta"]) < len(fb_get("swing/fund_idx") or {}) * .9 or not any(v.get("z") for v in PRO["m"]["meta"].values()):          # brakuje spółek albo zakupów zarządu: skrót z kart zebranych wcześniej
@@ -5450,6 +5509,7 @@ def pro_update(mode):
             print(f"  ! oceny raportów: {e.__class__.__name__}: {str(e)[:140]}")
         PRO["m"]["names"], nd = names, PRO["m"].get("nd") or {}
         job("zak", lambda: pro_insiders(day), save=False)
+        job("gro", lambda: pro_growing(names, day))
         px = EXTRA.get("prices") or {}
         if mode == "full" and px:
             try:

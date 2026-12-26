@@ -456,3 +456,42 @@ def test_sprawdzian_nie_zaglada_w_przyszlosc(sc, db, monkeypatch):
     assert sc.pro_proba(P) == len(R)
     g = json.loads(db.get("swing/proba/j"))["g"]
     assert g["z2"] == [0] and len(g["z1"]) == 6 and all(v[5] == 0 for v in g.values() if len(v) > 1)
+
+
+def _fin9(rev=1.1, ni=5.0, sh=1.0):
+    q = [(dt.date(2024, 9, 30) + dt.timedelta(days=round(91.31 * i))).isoformat() for i in range(9)]
+    return {"cur": "USD", "q": q, "r": {"rev": [[100.0] * 4 + [100 * rev] * 5, []], "ni": [[10.0] * 4 + [10 + ni] * 5, []], "sh": [[50.0] * 4 + [50 * sh] * 5, []]}}
+
+
+def test_rosnaca_firma(sc, db, monkeypatch):
+    r = sc.grow_row(_fin9(1.2, 6, 1.1))
+    assert r[:5] == ["2026-09-30", 0.0, 0.0, 0.0238, 0.0] and round(r[5], 6) == 55          # rok temu był już ten sam poziom, urosła tylko marża: 64/480 wobec 46/420
+    f = _fin9()
+    f["r"]["rev"][0][-1], f["r"]["ni"][0][-1], f["r"]["sh"][0][-1] = 220.0, 30.0, 60.0
+    assert sc.grow_row(f)[1:3] == [15.0, 1.0] and sc.grow_row(f)[4] == .2
+    assert sc.grow_row({**f, "cur": "CNY"}) is None and sc.grow_row({**f, "q": f["q"][:8]}) is None and sc.grow_row(None) is None
+    names, day = {f"T{i:03d}": "" for i in range(130)}, dt.date(2026, 12, 26)
+    for i, t in enumerate(names):
+        x = _fin9()
+        x["r"]["rev"][0][-1], x["r"]["ni"][0][-1], x["r"]["sh"][0][-1] = 110 + i, 15 + i / 10, 60 - i / 10
+        db.put(f"swing/fin/{t}", json.dumps(x))
+    db.put("swing/fin_idx", {t: "2026-12-01" for t in names})
+    monkeypatch.setattr(sc, "RAWQ", {"ts": 1, "q": {t: {"regularMarketPrice": 2 if t == "T129" else 20, "averageDailyVolume3Month": 1e6} for t in names}})
+    monkeypatch.setattr(sc, "PRO", {"m": {}, "ts": {}})
+    raw = sc.pro_growing(names, day)
+    g = json.loads(db.get("swing/gro/j"))
+    assert len(raw) == 130 and "T129" not in g and g["T128"][0] == 99 and g["T000"][0] < 5 and g["T128"][5] == 1          # za tania spółka bez oceny
+    top = db.get("swing/grh/2026-12-26").split()
+    assert "T128" in top and "T050" not in top and 24 <= len(top) <= 28
+    sc.PRO["m"]["gro"], seen = raw, []
+    monkeypatch.setattr(sc, "fb_get", lambda p, real=sc.fb_get: seen.append(p) or real(p))
+    sc.pro_growing(names, day + dt.timedelta(days=3))
+    assert not [p for p in seen if p.startswith("swing/fin/")] and list(db.get("swing/grh")) == ["2026-12-26"]          # nic nowego: bez czytania sprawozdań i bez drugiej listy w tym samym tygodniu
+
+
+def test_sprawdzian_rosnacych_tylko_z_wczesniejszych_list(sc):
+    P = _ceny()
+    meta = {t: {"s": f"S{i % 6}"} for i, t in enumerate(P)}
+    R = sc.proba_rows(P, meta, {}, {}, {}, {"2026-09-01": " ".join(list(P)[:60])})
+    D = [d for _, d, _, _, f in R if "gr" in f]
+    assert D and min(D) > "2026-09-01" and max(D) <= "2026-09-22"

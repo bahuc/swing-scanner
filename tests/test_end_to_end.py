@@ -223,7 +223,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
         "✓ Z każdych 100 $ sprzedaży zostaje 20 $ zysku z działalności, więcej niż rok temu.", "✗ Przez ostatni rok wydała więcej gotówki, niż zarobiła, razem z inwestycjami.", "✗ Akcji przybyło o 6% w rok, więc zysk dzieli się na więcej kawałków."]
     assert rap == {"head": "5 Bardzo dobry raport 74 na 100 punktów, skala ocen 1–6", "rows": 7, "prev": 3, "loss": "✗ Strata większa od prognozy (-0.30 $ na akcję, zakładano -0.20 $). ✗ Sprzedaż w", "list": "AAA5,AAB1", "bad": 1, "go": "rap", "opis": True, "col": 74, "none": "–"}
     assert out["nowe"] == {"month": True, "week": True, "co": True, "hint": True, "pick": True, "zk": ["T3", "T3,U1", "T3", "T4"], "xss": True, "zcol": [3, 0],
-        "pr": ["pomagało", "szkodziło", "nie widać różnicy"] + ["za mało danych"] * 7, "odp": [True, True, True], "zero": ["0.0%", "0%", "-2.0%"]}
+        "pr": ["lepiej, ale tylko w tym roku", "gorzej, ale tylko w tym roku", "nie widać różnicy"] + ["za mało danych"] * 8, "p5": [6, "obiecujące, ale słabnie"], "gr": [91, 12, True, "", 1, 0, True], "odp": [True, True, True], "zero": ["0.0%", "0%", "-2.0%"]}
     assert out["ryz"] == {"db": ["2026-02-20", "2025-12-31", "https://www.sec.gov/Archives/edgar/data/1000/1261/r.htm", "DFG", "AF"], "sev": ["poważne Pismo z giełdy nowe w tym roku", "uwaga Zależy od kilku klientów", "informacja Zależy od kilku dostawców nowe w tym roku"],
         "link": "https:", "year": 3, "diff": [True, True], "none": True, "opis": True, "col": [1, None]}
     assert out["kap"] == {"km": ["2,1,4,4,1", 0.08, 2, 0], "warn": "⚠ Uwaga: częste emisje akcj", "big": "🔴 wysokie", "em": "Akcje,Prywatna,Prywatna,ATM", "atm": True, "sh": "30.09.2026 akcji 40.0 mln", "bars": 9, "move": True,

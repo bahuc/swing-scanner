@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v25.5</title>
+<title>Swing Scanner v25.6</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#050607">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -225,7 +225,7 @@
   footer{padding:14px 24px 30px;color:var(--muted);font-size:12px}
   svg text{fill:var(--muted);font-size:10px}
 </style>
-<link rel="stylesheet" href="terminal.css?v=25.5">
+<link rel="stylesheet" href="terminal.css?v=25.6">
 </head>
 <body data-g="t">
 <div id="cmd"><span class="pr" aria-hidden="true">&gt;</span><form id="cmdF" autocomplete="off"><input id="tmQ" type="search" placeholder="szukaj, np. NVDA" aria-label="Znajdź spółkę albo okno" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="search"><div id="tmHits" hidden></div></form><div id="cmdS"></div></div>
@@ -233,7 +233,7 @@
 <div id="fnbar" hidden></div>
 <header>
   <div>
-    <h1>Swing Scanner<small>v25.5</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v25.6</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -350,9 +350,9 @@
   To filtr do generowania pomysłów, nie rekomendacja kupna/sprzedaży ani doradztwo inwestycyjne. Dane z darmowych źródeł mogą być opóźnione lub niepełne.
 </footer>
 <script src="config.js"></script>
-<script src="terminal.js?v=25.5"></script>
+<script src="terminal.js?v=25.6"></script>
 <script>          // bez terminal.js (np. raport zapisany na dysku) reszta strony ma działać dalej
-if(typeof tmInit !== 'function'){ ['renderTM', 'tmPoll', 'tiLoad', 'tmCo', 'tmOpen', 'tmGo', 'fnBar', 'kmPoll', 'kmFlags'].forEach(k => window[k] = () => {}); window.kmList = () => []; window.kmSec = () => ''; Object.assign(window, {TM: null, tmCard: null, SX: {}, SETS: {ql(){}}}); }
+if(typeof tmInit !== 'function'){ ['renderTM', 'tmPoll', 'tiLoad', 'tmCo', 'tmOpen', 'tmGo', 'fnBar', 'kmPoll', 'kmFlags'].forEach(k => window[k] = () => {}); window.kmList = () => []; window.gfTag = () => ''; window.kmSec = () => ''; Object.assign(window, {TM: null, tmCard: null, SX: {}, SETS: {ql(){}}}); }
 </script>
 <script>
 let DATA = /*__SCAN_DATA__*/null;
@@ -1462,7 +1462,7 @@ const sgState = (e, x) => x.stop ? ['red', 'spadła do stopu'] : e.hit === 'up' 
 function sgDetail(e){
   const x = sgNow(e), s = sgState(e, x), r = DATA && DATA.results.find(z => z.ticker === e.t);
   return `<div class="box"><h3>${esc(e.t)} <span class="mut" style="font-weight:400">${esc(e.name || '')}</span></h3>
-    <div style="margin:6px 0"><span class="flag ${SK[e.k][0]}">${SK[e.k][1]}</span> <span class="flag ${s[0]}">${s[1]}</span></div>
+    <div style="margin:6px 0"><span class="flag ${SK[e.k][0]}">${SK[e.k][1]}</span> <span class="flag ${s[0]}">${s[1]}</span> ${gfTag(e.t)}</div>
     <div class="kv"><div><span>Wysłano:</span> ${sgWhen(e)}</div><div><span>Cena sygnału:</span> <b>${num(e.p, e.p < 1 ? 4 : 2)}</b>${e.a ? ' (przybliżona)' : ''}</div>
       <div><span>${e.end ? 'Na koniec' : 'Teraz'}:</span> <b>${num(x.p, x.p < 1 ? 4 : 2)}</b> <b class="${cls(x.r)}">${spct(x.r)}</b></div><div><span>Stop loss (2N):</span> ${e.stop ? num(e.stop, e.p < 1 ? 4 : 2) : '–'}</div>
       <div><span>Najwyżej / najniżej:</span> <b class="${cls(x.hi)}">${spct(x.hi)}</b> / <b class="${cls(x.lo)}">${spct(x.lo)}</b></div><div><span>Wobec S&amp;P 500:</span> ${e.x != null ? `<b class="${cls(e.x)}">${spct(e.x)}</b>` : '–'}</div>
@@ -1480,7 +1480,7 @@ function renderSG(){
     <div class="cards" style="padding:4px 0 8px">${[['Sygnały', n], ['Na plusie', val.length ? `${up} z ${val.length}` : '–'], ['Średnio', avg == null ? '–' : `<span class="${cls(avg)}">${spct(avg)}</span>`], ['Doszło do stopu', rows.filter(z => z.x.stop).length]].map(([k, v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('')}</div>
     <div id="sgDet">${sel ? sgDetail(sel.e) : ''}</div>
     <div class="box"><div class="tablewrap"><table class="narrow" data-s="sg" style="min-width:860px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Od sygnału</th><th class="ns">Cena sygnału</th><th class="ns">Teraz</th><th class="l ns">Stan</th><th class="l ns">Sygnał</th><th class="ns">Wysłano</th><th class="ns">Dzień</th><th class="ns">Najwyżej</th><th class="ns">Najniżej</th><th class="ns">vs S&amp;P</th></tr></thead><tbody>
-      ${rows.map(({e, x}) => { const s = sgState(e, x), d = e.p < 1 ? 4 : 2; return `<tr data-sg="${esc(e.id)}" class="${sgSel === e.id ? 'sel' : ''}" style="cursor:pointer"><td class="l"><span class="tk">${esc(e.t)}</span>${isW(e.t) ? ' ★' : ''}<div class="mut" style="font-size:11px">${esc((e.name || '').slice(0, 24))}</div></td>
+      ${rows.map(({e, x}) => { const s = sgState(e, x), d = e.p < 1 ? 4 : 2; return `<tr data-sg="${esc(e.id)}" class="${sgSel === e.id ? 'sel' : ''}" style="cursor:pointer"><td class="l"><span class="tk">${esc(e.t)}</span>${isW(e.t) ? ' ★' : ''}<div class="mut" style="font-size:11px">${esc((e.name || '').slice(0, 24))}</div>${gfTag(e.t)}</td>
         <td data-v="${x.none ? '' : x.r}">${x.none ? '<span class="mut">czeka na sesję</span>' : `<b class="${cls(x.r)}">${spct(x.r)}</b>`}</td><td data-v="${e.p}">${num(e.p, d)}${e.a ? '*' : ''}</td><td data-v="${x.p}">${num(x.p, d)}${x.live ? '<span class="livedot">●</span>' : ''}</td><td class="l"><span class="flag ${s[0]}">${s[1]}</span></td><td class="l"><span class="flag ${SK[e.k][0]}">${SK[e.k][1]}</span></td>
         <td data-v="${e.ts}">${sgWhen(e)}</td><td data-v="${e.day || 0}">${e.end ? 'koniec' : `${e.day || 0} z ${SGD}`}</td><td class="pos" data-v="${x.hi}">${spct(x.hi)}</td><td class="neg" data-v="${x.lo}">${spct(x.lo)}</td><td data-v="${e.x ?? ''}" class="${cls(e.x)}">${spct(e.x)}</td></tr>`; }).join('')}
     </tbody></table></div><div class="note">Dotknij spółki, żeby zobaczyć wykres od sygnału. Ceny w sesji co minutę, a „Dzień”, „Najwyżej”, „Najniżej” i „vs S&amp;P” po wieczornym skanie.${rows.some(z => z.e.a) ? ' * Cena przybliżona: alert sprzed powstania tej zakładki.' : ''} Alertów o ★ i Twoich pozycjach tu nie ma, bo baza jest publiczna. Wnioski z sygnałów są w zakładce Backtest.</div></div>${legend('stan', 'msg', 'kol', 'sl')}`;
