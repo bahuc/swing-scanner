@@ -100,6 +100,8 @@ def scanned(sc, db, clock, monkeypatch, tmp_path):
     monkeypatch.setattr(sc, "ev_calendars", lambda d: [["split", "AAD", "2026-12-29", "łączy 10 akcji w 1", ""]])
     monkeypatch.setattr(sc, "ev_economy", lambda a, b: [["2026-12-29T13:30", "CPI YY, NSA", "Dec", "", "3.1", "3.0"], ["2026-12-29T14:00", "Fla Orange Output", "Dec", "", "1", "1"]])
     monkeypatch.setattr(sc, "pro_mood", lambda d: sc.fb_put("swing/mood", {"pc": .8, "pce": .6, "fg": 25, "fgh": [20, 22, 25], "fed": {"d": "2027-01-27", "r": [["Fed maintains rate", .8], ["Cut 25bps", .2]]}, "ts": clock.t}, merge=True))
+    monkeypatch.setattr(sc, "pro_newdebt", lambda d: sc.fb_put("swing/nd", {"AAA": json.dumps([["2026-11-02", 9.5, 2036, 0, "https://www.sec.gov/Archives/edgar/data/1000/1/f.htm"], ["2026-11-02", 9.0, 2031, 0, "https://www.sec.gov/Archives/edgar/data/1000/1/f.htm"], ["2026-05-11", 1.0, 2033, 1, "javascript:alert(1)"]])}, merge=True) and {"1000": [["2026-11-02", 9.5, 2036, 0, "1:f"]]})
+    monkeypatch.setattr(sc, "debt_news", lambda t: [{"t": "AAA bonds <b>sink</b>", "u": "https://news.example/b", "s": "X", "ts": round(clock.t) - 86400}])
     monkeypatch.setattr(sc, "cap_docs", lambda day, days, who: {"0001-26-000002": "AU"})          # dodruk akcji i koszt pożyczania
     monkeypatch.setattr(sc, "pro_yields", lambda d: sc.fb_put("swing/yld", {"ts": clock.t, "j": json.dumps({"d": [(d - datetime.timedelta(days=7 * i)).isoformat() for i in range(259, -1, -1)], "g": [2 + i / 100 for i in range(260)],
                         "f": [[k, k, [None] * 60 + [v + i / 200 for i in range(200)]] for k, v in (("LQD", 4), ("XBB", 5), ("XB", 7), ("XCCC", 11))]})}))
@@ -216,7 +218,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert out["start"] == ["tm pulpit null", "tm pulpit null", "bz pulpit null", "tm pulpit null", "sg,tm,j"]
     assert out["nav"] == {"tm": True, "o": 8, "s": 4, "m": 3, "hash": "#j", "my": ["tm", "listy", "my"], "q": "tmQ"}
     assert out["kap"] == {"km": ["2,1,4,4,1", 0.08, 2, 0], "warn": "⚠ Uwaga: częste emisje akcj", "big": "🔴 wysokie", "em": "Akcje,Prywatna,Prywatna,ATM", "atm": True, "sh": "30.09.2026 akcji 40.0 mln", "bars": 9, "move": True,
-                          "cost": "8.0%", "lines": 2, "debt": "30.09.2026 dług 500.0 mln $ odsetki 10.0 mln $", "calm": [False, "🟡 średnie"], "mk": ["kredyt", 5, True], "rng": True, "card": [True, True, True], "go": ["tm", "AAA", "dodruk"], "pd": [2, True, ""]}
+                          "nd": ["9.5%", "9%", "1%"], "say": True, "dots": [3, 1], "ndr": True, "nh": ["AAA bonds <b>sink</b>", False], "cost": "8.0%", "lines": 2, "debt": "30.09.2026 dług 500.0 mln $ odsetki 10.0 mln $", "calm": [False, "🟡 średnie"], "mk": ["kredyt", 5, True], "rng": True, "card": [True, True, True], "go": ["tm", "AAA", "dodruk"], "pd": [2, True, ""]}
     tm = out["tm"]
     assert tm.pop("bad") == [] and tm.pop("er") == " 2024 2025 2026|1 kw. do 03 1.00 2.00 3.00|2 kw. do 06 1.10 2.10 3.10|3 kw. do 09 1.20 2.20 3.20|4 kw. do 12 1.30 2.30 4.00*|Rok 4.60 8.60 13.00*"
     assert tm == {"errs": 13, "spx": True, "heat": True, "news": [2, 1, 1, 1], "topic": 1, "nvda": "NVDA", "filter": [True, True, True, 2], "sort": True, "col": ["dc", True], "fdel": True, "file": "filtr-spolek.csv", "csv": [True, True],

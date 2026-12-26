@@ -3984,7 +3984,7 @@ def term_safe(mode):
 SEC_UA = {"User-Agent": "swing-scanner hobby project", "Accept-Encoding": "gzip, deflate"}
 EFTS, FRAMES = "https://efts.sec.gov/LATEST/search-index", "https://data.sec.gov/api/xbrl/frames/us-gaap/{}/USD/{}.json"
 PRO = {"m": None, "ts": {}}
-PRO_EVERY = {"ev": 3600, "mood": 3600, "short": 12 * 3600, "fin": 20 * 3600, "bench": 20 * 3600, "cik": 7 * 86400, "docs": 20 * 3600, "yld": 20 * 3600}
+PRO_EVERY = {"ev": 3600, "mood": 3600, "short": 12 * 3600, "fin": 20 * 3600, "bench": 20 * 3600, "cik": 7 * 86400, "docs": 20 * 3600, "nd": 20 * 3600, "yld": 20 * 3600}
 US_ST = set("AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR".split())
 # kod branży SEC (SIC) -> (sektor, branża) nazwami Yahoo; pierwszy pasujący przedział wygrywa
 SIC = ((1000, 1099, "Basic Materials", "Other Industrial Metals & Mining"), (1200, 1299, "Energy", "Thermal Coal"), (1311, 1311, "Energy", "Oil & Gas E&P"), (1381, 1389, "Energy", "Oil & Gas Equipment & Services"), (1400, 1499, "Basic Materials", "Building Materials"),
@@ -4809,8 +4809,16 @@ def nd_query(r, conv):
 def nd_scan(start, end, who):
     """Nowe obligacje z dokumentów SEC: {numer CIK: {(stawka, zamienne): {dokument: (dzień, typ, plik)}}} oraz lata spłaty w dokumentach."""
     from concurrent.futures import ThreadPoolExecutor
-    D, Y = {}, {}
-    ask = lambda q: efts_all("8-K,6-K,FWP", start, end, 3000, q)
+    D, Y, bad = {}, {}, []
+
+    def ask(q):
+        try:
+            return efts_all("8-K,6-K,FWP", start, end, 3000, q)
+        except requests.RequestException as e:              # pojedynczy błąd wyszukiwarki nie przekreśla całości
+            bad.append(1)
+            if len(bad) > 15:
+                raise RuntimeError("wyszukiwarka SEC nie odpowiada") from e
+            return []
     y0 = int(end[:4])
     with ThreadPoolExecutor(3) as ex:                       # po trzy naraz: dalej poniżej limitu SEC
         for (r, conv), H in zip(nd_rates(), ex.map(lambda k: ask(nd_query(*k)), nd_rates())):
@@ -4819,10 +4827,108 @@ def nd_scan(start, end, who):
                 for c in {int(v) for v in x.get("ciks") or []} & who:
                     D.setdefault(c, {}).setdefault((r, conv), {})[h["_id"]] = (x.get("file_date"), x.get("file_type") or "", h["_id"])
         yrs = range(y0 + 1, y0 + 41)
-        for y, H in zip(yrs, ex.map(lambda y: ask(" OR ".join(f'"{w} due {m}{y}"' for w in ("notes", "bonds", "debentures") for m in ("",))), yrs)):
+        for y, H in zip(yrs, ex.map(lambda y: ask(" OR ".join(f'"{w} due {y}"' for w in ("notes", "bonds", "debentures"))), yrs)):
             for h in H:
                 Y.setdefault(h["_id"], set()).add(y)
     return D, Y
+
+
+def nd_rows(c, K, Y, check=None):
+    """Emisje jednej spółki: [[dzień, stawka, rok spłaty albo 0, zamienne, dokument]], najnowsze pierwsze.
+    check(numer CIK, fraza, od, do) dopytuje wyszukiwarkę: o rok, gdy w dokumencie jest kilka stawek i lat, oraz czy te obligacje nie są stare."""
+    P = []
+    for (r, conv), docs in K.items():
+        L = sorted(v for v in docs.values() if v[0])
+        good = [v for v in L if ND_DOC.match(v[1])]
+        if not good or (not conv and (r, 1) in K and {v[2] for v in L} <= set(K[r, 1])):
+            continue
+        d = good[0][0]
+        L = [v for v in L if abs(iso_gap(v[0], d)) <= 45]   # późniejsze wzmianki o tych samych obligacjach pomijamy
+        P.append([d, r, 0, conv, min((v for v in L if ND_DOC.match(v[1])), key=lambda v: (not v[1].startswith(("FWP", "EX-99")), v[0]))[2], {v[2] for v in L}, any(v[1].startswith("FWP") for v in L)])
+    for p in P:
+        S = [Y[i] for i in p[5] if Y.get(i)]
+        one = [next(iter(y)) for y in S if len(y) == 1]
+        if one:
+            p[2] = max(set(one), key=one.count)
+        elif S:
+            yrs = sorted(set.intersection(*S) or min(S, key=len))
+            same = sorted(q[1] for q in P if q[3] == p[3] and q[5] & p[5])
+            i = min(len(yrs) - 1, same.index(p[1])) if yrs else 0           # w jednej emisji dłuższy termin ma zwykle wyższą stawkę: od niego zaczynamy
+            for y in sorted(yrs, key=lambda y: abs(yrs.index(y) - i))[:6] if check else []:
+                if check(c, nd_query(p[1], p[3]).replace(' due"', f' due {y}"')):
+                    p[2] = y
+                    break
+    if check:                                               # komunikat o wynikach też wymienia obligacje, ale te sprzed lat: pytamy, czy były w starszych dokumentach
+        P = [p for p in P if p[6] or not check(c, nd_query(p[1], p[3]).replace(' due"', f' due {p[2]}"' if p[2] else ' due"'), "2001-01-01", iso_add(p[0], -46))]
+    return sorted((p[:5] for p in P), key=lambda p: (p[0], p[2], p[1]), reverse=True)
+
+
+def pro_newdebt(day, budget=240):
+    """swing/nd/T: nowe obligacje spółek. Co dzień ostatnie dni, a w wolnym czasie po dwa miesiące wstecz, aż uzbiera się rok ("_" = od kiedy mamy dane)."""
+    M, t0, n, out = PRO["m"], time.time(), [0], set()
+    new, today, stop = dict(M.get("nd") or {}), day.isoformat(), iso_add(day.isoformat(), -365)
+    who, names = {}, {}
+    for t, v in (M.get("cik") or {}).items():
+        if not (6000 <= (v[1] or 0) < 6300 and v[1] != 6199):          # bez banków: ich obligacje to zwykle produkty dla klientów
+            names.setdefault(v[0], []).append(t)
+
+    def check(c, q, d0, d1):
+        n[0] += 1
+        try:
+            h = (sec_get(EFTS, {"q": q, "ciks": f"{c:010d}", "dateRange": "custom", "startdt": d0, "enddt": d1}) or {}).get("hits") or {}
+        except requests.RequestException:
+            return False
+        return ((h.get("total") or {}).get("value") or 0) > 0
+
+    def scan(a, b):
+        D, Y = nd_scan(a, b, set(names))
+        for c, K in D.items():
+            was = [list(x) for x in new.get(str(c)) or []]
+            for x in nd_rows(c, K, Y, lambda c, q, d0=a, d1=b: check(c, q, d0, d1)):
+                w = next((w for w in was if w[1] == x[1] and w[3] == x[3] and (w[2] == x[2] or not w[2] or not x[2])), None)
+                if w is None:
+                    was.append(x)
+                elif x[0] < w[0]:                           # te same obligacje we wcześniejszym dokumencie: liczy się pierwszy dzień
+                    w[:] = [x[0], x[1], x[2] or w[2], x[3], x[4]]
+            was = sorted((x for x in was if x[0] > iso_add(today, -760)), key=lambda x: (x[0], x[2], x[1]), reverse=True)[:40]
+            if was and was != new.get(str(c)):
+                new[str(c)] = was
+                out.add(c)
+    first = new.get("_")
+    scan(iso_add(today, -12 if first else -45), today)
+    new["_"] = first = first or iso_add(today, -45)
+    while first > stop and time.time() - t0 < budget:
+        a = max(stop, iso_add(first, -60))
+        scan(a, first)
+        new["_"] = first = a
+    J = {}
+    for c in out:
+        j = json.dumps([[*x[:4], f"https://www.sec.gov/Archives/edgar/data/{c}/{x[4].split(':')[0].replace('-', '')}/{x[4].split(':')[1]}"] for x in new[str(c)]], separators=(",", ":"))
+        J.update({t: j for t in names[c]})
+    for i in range(0, len(L := sorted(J)), 200):
+        fb_put("swing/nd", {t: J[t] for t in L[i:i + 200]}, critical=False, merge=True)
+    print(f"  Nowy dług: dane od {first}, zmiany w {len(out)} spółkach, {n[0]} dopytań ({time.time() - t0:.0f} s).")
+    return new
+
+
+DEBT_RX = re.compile(r"\b(bonds?|yields?|notes|debt|cds|default|junk|coupon|credit rating|convertible|borrow\w*|loan)\b", re.I)
+
+
+def debt_news(t):
+    """Nagłówki o długu spółki z 60 dni: [{t, u, s, ts}]."""
+    name = (fb_get(f"swing/term_idx/{t}") or t) if not PRO["m"].get("names") else PRO["m"]["names"].get(t, t)
+    code, raw = rss_get(GNEWS, {"q": f'"{co_name(name) or t}" (bond OR bonds OR notes OR debt) when:60d', "hl": "en-US", "gl": "US", "ceid": "US:en"})
+    if code != 200:
+        raise RuntimeError(f"HTTP {code}")
+    rows, seen, now = [], set(), time.time()
+    for title, link, ts, src in sorted(rss_items(raw, 100), key=lambda z: -z[2]):
+        title, src = google_split(title, src)
+        k = news_key(title)
+        if k in seen or not now - 61 * 86400 < ts < now + 900 or not DEBT_RX.search(title) or not about_company(title, t, name) or "FINRA" in title:
+            continue
+        seen.add(k)
+        rows.append({"t": title, "u": link, "s": src[:30], "ts": round(ts)})
+    return rows[:10]
 
 
 YLD = (("LQD", "solidne (AAA do BBB)"), ("XBB", "śmieciowe, najlepsze (BB)"), ("XB", "śmieciowe, średnie (B)"), ("XCCC", "śmieciowe, najgorsze (CCC)"))
@@ -4906,7 +5012,7 @@ def pro_update(mode):
             return
     if PRO["m"] is None:
         z = fb_get("swing/pro") or {}
-        PRO["m"] = {k: json.loads(z[k]) for k in ("cik", "fin", "short", "docs") if z.get(k)}
+        PRO["m"] = {k: json.loads(z[k]) for k in ("cik", "fin", "short", "docs", "nd") if z.get(k)}
         PRO["ts"].update({k: v for k, v in (z.get("ts") or {}).items() if v > PRO["ts"].get(k, 0)})
         PRO["m"]["meta"] = fb_get("swing/meta") or {}
         if not PRO["m"]["meta"]:                            # pierwsze uruchomienie: skrót z kart zebranych wcześniej
@@ -4941,6 +5047,10 @@ def pro_update(mode):
         job("yld", lambda: pro_yields(day), save=False)
     if mode in ("closed", "full", "ext"):
         job("docs", lambda: pro_docs(day))
+    if mode in ("closed", "full"):
+        job("nd", lambda: pro_newdebt(day))
+        if (PRO["m"].get("nd") or {}).get("_", "") > iso_add(day.isoformat(), -365):          # brakuje jeszcze starszych: dalszy ciąg za pół godziny
+            PRO["ts"]["nd"] = min(PRO["ts"].get("nd", 0), now - PRO_EVERY["nd"] + 1800)
     job("ev", lambda: pro_events(day), save=False)
     job("mood", lambda: pro_mood(day), save=False)
     if mode == "closed":
@@ -4955,6 +5065,10 @@ def pro_update(mode):
         out.append(f"sprawozdania {pro_batch('fin', order, pro_facts, 30, k)}, powiązania {pro_batch('men', order, lambda t: pro_mentions(t, names[t]), 90, k // 3, 90)}")
         pump = [r["t"] for r in sorted((fb_get("swing/pump/rows") or {}).values(), key=lambda r: r.get("d") or "", reverse=True) if r.get("t")]
         out.append(f"dodruk i dług {pro_capital([t for t in dict.fromkeys([*pump, *order]) if t in (PRO['m'].get('cik') or {})])}")
+        PRO["m"]["names"], nd = names, PRO["m"].get("nd") or {}
+        cost = lambda t: ((PRO["m"].get("kapm") or {}).get(t) or [None] * 7)[6] or 0
+        D = [t for t in dict.fromkeys([*pump, *order]) if str(((PRO["m"].get("cik") or {}).get(t) or [0])[0]) in nd]
+        out.append(f"newsy o długu {pro_batch('nh', sorted(D[:400], key=lambda t: cost(t) < .07), debt_news, 3, 40, 60)}")
     if mode in ("quick", "full", "ext") or (mode == "closed" and out):
         q = market_quotes(max_age=1800)
         if q:

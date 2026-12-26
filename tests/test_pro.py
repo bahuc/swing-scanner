@@ -4,6 +4,7 @@ import json
 import types
 
 import pandas as pd
+import pytest
 
 
 def per(a, b, v, filed="2026-01-01"):
@@ -210,3 +211,76 @@ def test_dodruk_najpierw_swieze_emisje(sc, db, monkeypatch):
     assert m["BBB"][:5] == [1, 0, 0, 0, 3] and set(m) == {"BBB", "CCC"} and json.loads(db.get("swing/kap/CCC"))["bank"] == 1
     monkeypatch.setitem(sc.PRO, "m", {"cik": {}})
     assert sc.pro_capital(["AAA"]) == 0                                   # bez listy prospektów nie zgadujemy
+
+
+def nd_docs(*L):
+    return {i: (d, k, i) for d, k, i in L}
+
+
+def test_nowy_dlug_stawki(sc):
+    R = sc.nd_rates()
+    assert len(R) == len(set(R)) and {(5.25, 0), (5.35, 0), (8.65, 0), (4.875, 0), (0.0, 1), (.25, 1), (9.75, 0)} <= set(R)
+    assert '"5.25% senior notes due"' in sc.nd_query(5.25, 0) and '"5.250% notes due"' in sc.nd_query(5.25, 0) and "convertible" not in sc.nd_query(5.25, 0)
+    assert '"4.875% notes due"' in sc.nd_query(4.875, 0) and '"4.88%' not in sc.nd_query(4.875, 0) and '"0.00% convertible senior notes due"' in sc.nd_query(0, 1)
+
+
+def test_nowy_dlug_wybor_emisji(sc):
+    K = {(7.0, 0): nd_docs(("2026-11-02", "FWP", "a:f.htm"), ("2026-11-04", "EX-4.1", "b:x.htm")), (8.65, 0): nd_docs(("2026-11-02", "FWP", "a:f.htm")),
+         (5.5, 0): nd_docs(("2026-10-20", "EX-99.1", "c:pr.htm")),          # stare obligacje wymienione w komunikacie o wynikach
+         (6.0, 0): nd_docs(("2026-09-01", "8-K", "d:k.htm")),               # sam raport 8-K, np. o wykupie
+         (1.0, 1): nd_docs(("2026-05-11", "EX-99.1", "e:p.htm")), (1.0, 0): nd_docs(("2026-05-11", "EX-99.1", "e:p.htm"))}
+    Y = {"a:f.htm": {2029, 2046}, "b:x.htm": {2029, 2046}, "c:pr.htm": {2030}, "e:p.htm": {2033}}
+
+    def check(c, q, a="", b=""):
+        return "5.50%" in q if a else ("7.00%" in q and "2029" in q) or ("8.65%" in q and "2046" in q)
+    assert sc.nd_rows(5, K, Y, check) == [["2026-11-02", 8.65, 2046, 0, "a:f.htm"], ["2026-11-02", 7.0, 2029, 0, "a:f.htm"], ["2026-05-11", 1.0, 2033, 1, "e:p.htm"]]
+
+
+def test_nowy_dlug_zapis_i_brak_powtorek(sc, db, monkeypatch):
+    monkeypatch.setattr(sc, "nd_scan", lambda a, b, who: ({5: {(7.0, 0): nd_docs(("2026-11-02", "FWP", "0001-26-1:f.htm")), (8.0, 0): nd_docs(("2026-12-20", "FWP", "0001-26-2:g.htm"))}}, {"0001-26-1:f.htm": {2029}, "0001-26-2:g.htm": {2037}}) if who == {5} else ({}, {}))
+    monkeypatch.setitem(sc.PRO, "m", {"cik": {"AAA": [5, 7372, ""], "AAA-B": [5, 7372, ""], "BNK": [6, 6021, ""]}, "nd": {"5": [["2026-10-30", 7.0, 2029, 0, "0001-26-0:e.htm"]], "7": [["2026-01-01", 5, 0, 0, "x:y"]], "_": "2025-12-01"}})
+    r = sc.pro_newdebt(dt.date(2026, 12, 26))
+    assert [x[:3] for x in r["5"]] == [["2026-12-20", 8.0, 2037], ["2026-10-30", 7.0, 2029]] and "7" in r and r["_"] == "2025-12-01"          # bank pominięty, znane obligacje nie wracają
+    assert json.loads(db.get("swing/nd/AAA"))[0] == ["2026-12-20", 8.0, 2037, 0, "https://www.sec.gov/Archives/edgar/data/5/0001262/g.htm"] and db.get("swing/nd/AAA-B")
+
+
+def test_nowy_dlug_kawalkami(sc, db, monkeypatch):
+    W = []
+    monkeypatch.setattr(sc, "nd_scan", lambda a, b, who: W.append((a, b)) or ({5: {(7.0, 0): nd_docs((b, "FWP", b + ":f.htm"))}} if len(W) < 3 else {}, {}))
+    monkeypatch.setitem(sc.PRO, "m", {"cik": {"AAA": [5, 7372, ""]}})
+    r = sc.pro_newdebt(dt.date(2026, 12, 26))
+    assert W[0] == ("2026-11-11", "2026-12-26") and W[-1][0] == r["_"] == "2025-12-26" and all(x[0] == y[1] for x, y in zip(W, W[1:]))
+    assert [x[0] for x in r["5"]] == ["2026-11-11"]                       # ta sama emisja w dwóch kawałkach: jeden wiersz z wcześniejszą datą
+    W.clear()
+    monkeypatch.setitem(sc.PRO, "m", {"cik": {"AAA": [5, 7372, ""]}})
+    assert sc.pro_newdebt(dt.date(2026, 12, 26), budget=-1)["_"] == "2026-11-11" and len(W) == 1
+
+
+def test_nowy_dlug_blad_wyszukiwarki(sc, monkeypatch):
+    n = []
+
+    def efts(f, a, b, cap=0, q=None):
+        n.append(q)
+        if "5.25%" in q or bad == "wszystko":
+            raise sc.requests.HTTPError("500")
+        return [{"_id": "1:f.htm", "_source": {"ciks": ["0000000005"], "file_date": "2026-12-01", "file_type": "FWP"}}] if "7.00% notes" in q or "notes due 2036" in q else []
+    monkeypatch.setattr(sc, "efts_all", efts)
+    bad = ""
+    D, Y = sc.nd_scan("2026-11-11", "2026-12-26", {5})
+    assert D == {5: {(7.0, 0): {"1:f.htm": ("2026-12-01", "FWP", "1:f.htm")}}} and Y == {"1:f.htm": {2036}} and len(n) == len(sc.nd_rates()) + 40
+    bad = "wszystko"
+    with pytest.raises(RuntimeError):
+        sc.nd_scan("2026-11-11", "2026-12-26", {5})
+
+
+def test_naglowki_o_dlugu(sc, monkeypatch):
+    import email.utils
+    now = sc.time.time()
+    T = [("Oracle bond yields hit 9% - Barron's", 1), ("Oracle opens new office - X", 1), ("CoreWeave bonds sink - X", 1), ("Oracle prices notes - Y", 90), ("Oracle 8% Bond Yield FINRA:ORCL1 - Z", 2)]
+    xml = "<rss><channel>" + "".join(f"<item><title>{t}</title><link>https://n.example/{i}</link><pubDate>{email.utils.formatdate(now - d * 86400)}</pubDate></item>" for i, (t, d) in enumerate(T)) + "</channel></rss>"
+    monkeypatch.setitem(sc.PRO, "m", {"names": {"ORCL": "Oracle Corporation"}})
+    monkeypatch.setattr(sc, "rss_get", lambda u, p=None: (200, xml.encode()))
+    assert [(r["t"], r["s"]) for r in sc.debt_news("ORCL")] == [("Oracle bond yields hit 9%", "Barron's")]
+    monkeypatch.setattr(sc, "rss_get", lambda u, p=None: (429, b""))
+    with pytest.raises(RuntimeError):
+        sc.debt_news("ORCL")

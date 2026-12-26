@@ -1,21 +1,21 @@
-"""Jednorazowa próba: nowe obligacje z całego rynku. Nic nie zapisuje do bazy."""
+"""Jednorazowa próba: nowe obligacje i nagłówki. Nic nie zapisuje do bazy."""
 import base64, gzip, json, sys, time
 sys.path.insert(0, ".")
 import requests
 import swing_scanner_v13 as sc
-P = requests.get("https://skaner-dc6ea-default-rtdb.firebaseio.com/swing/pro/cik.json", timeout=60).json(); C = json.loads(P); inv = {}
-for t, v in C.items(): inv.setdefault(v[0], []).append(t)
-who = {v[0] for v in C.values() if not (6000 <= (v[1] or 0) < 6300 and v[1] != 6199)}
-n = [0]; g = sc.sec_get
-def cnt(*a, **k): n[0] += 1; return g(*a, **k)
-sc.sec_get = cnt
-print("STAWEK", len(sc.nd_rates()), sc.nd_query(5.25, 0)[:200])
-for a in (sys.argv[1:] or ["2026-12-12", "2026-06-26"]):
-    t0 = time.time(); n[0] = 0; D, Y = sc.nd_scan(a, "2026-12-26", who)
-    print("CZAS", a, round(time.time() - t0), "s, zapytań", n[0], "firm", len(D), "par", sum(map(len, D.values())))
-for t in ("ORCL", "CRWV", "IREN", "CIFR", "GDDY", "WMT", "GOOGL", "APG", "WULF", "META", "NBIS", "SNOW", "XYL", "MSTR"):
-    c = C.get(t, [0])[0]
-    for k, d in sorted(D.get(c, {}).items()):
-        L = sorted(d.values()); print("WYNIK", t, k, [(x[0], x[1], sorted(Y.get(x[2], []))) for x in L[:5]], len(L))
-x = base64.b64encode(gzip.compress(json.dumps({inv[c][0]: [[r, v, sorted(d.values())[:12]] for (r, v), d in K.items()] for c, K in D.items()} | {"_Y": {k: sorted(v) for k, v in Y.items()}}).encode())).decode(); print("PACZKA", len(x) // 1024)
+DB = "https://skaner-dc6ea-default-rtdb.firebaseio.com/swing/"; get = lambda p: requests.get(f"{DB}{p}.json", timeout=60).json()
+C = json.loads(get("pro/cik")); OUT = {}
+def put(p, v, critical=True, merge=False): OUT.setdefault(p, {}).update(v); return True
+sc.fb_put = put; sc.fb_get = get
+sc.PRO["m"] = {"cik": C, "names": get("term_idx")}
+r = sc.pro_newdebt(sc.now_eastern().date(), budget=int(sys.argv[1]) if len(sys.argv) > 1 else 200)
+print("CZAS firm", len(r), r["_"], "rows", sum(len(v) for k, v in r.items() if k != "_"))
+nd = {t: json.loads(j) for t, j in OUT.get("swing/nd", {}).items()}
+for t in "ORCL CRWV IREN CIFR GDDY WMT GOOGL APG WULF META NBIS SNOW XYL MSTR FOXA RGEN TEL".split(): print("WYNIK", t, [x[:4] for x in nd.get(t, [])])
+for t in list(nd)[::12][:25]: print("WYNIK", t, [x[:4] + [x[4][-30:]] for x in nd[t][:5]])
+N = {}
+for t in ("ORCL", "CRWV", "IREN", "T", "PLUG", "RIVN"):
+    try: N[t] = sc.debt_news(t); print("NEWS", t, len(N[t]), [x["t"][:80] for x in N[t][:5]])
+    except Exception as e: print("NEWS", t, repr(e)[:200])
+x = base64.b64encode(gzip.compress(json.dumps({"nd": nd, "nh": N}).encode())).decode(); print("PACZKA", len(x) // 1024)
 for i in range(0, len(x), 6000): print("B64:" + x[i:i + 6000])
