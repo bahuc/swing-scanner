@@ -176,9 +176,9 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert top and top["d"] == "2026-12-23" and top["mkt"]["m200"] and len(top["log"]) >= 1 and {e["s"] for e in top["log"].values()} <= set(sc_sys)
     tm = scanned.get("swing/term")
     pro = {k: json.loads(scanned.get(f"swing/{k}/j")) for k in ("scr", "scrp", "ev")}
-    assert len(pro["scr"]["c"]["t"]) == len(pro["scrp"]["t"]) >= 290 and pro["scr"]["sd"] == "2026-12-15" and len(scanned.get("swing/bench")) >= 20 and scanned.get("swing/cik/AAA") == 1000
+    assert len(pro["scr"]["c"]["t"]) == len(pro["scrp"]["t"]) >= 290 and pro["scr"]["sd"] == "2026-12-15" and len(scanned.get("swing/bench")) >= 20 and len(json.loads(scanned.get("swing/mk/j"))["k"]) >= 30 and scanned.get("swing/cik/AAA") == 1000
     assert {r[1] for r in pro["ev"]["rows"]} == {"AAA", "AAB", "AAC", "AAD", "ABB"} and json.loads(scanned.get("swing/fin/AAA"))["r"]["rev"][1] == [460, 860] and len(scanned.get("swing/men")) >= 20
-    assert len(tm["q"]) == len(tm["sp"]) == 54 and tm["mv"]["up"] and tm["ses"] == "regular" and len(scanned.get("swing/co")) >= 290 and scanned.get("swing/fund/AAA/q")[2]["a"] == 3
+    assert len(tm["q"]) == len(tm["sp"]) == 63 and tm["mv"]["up"] and tm["ses"] == "regular" and len(scanned.get("swing/co")) >= 290 and scanned.get("swing/fund/AAA/q")[2]["a"] == 3
     assert {r["l"] for r in scanned.get("swing/tnews/r")} == {"pl", "en"} and scanned.get("swing/cnews/AAA/r")[0]["s"] == "Reuters" and len(ch) >= 290          # wykres dzienny ma każda spółka z kartą
     assert {e["k"] for e in sg.values()} >= {"ok", "buzz"} and any(e.get("day") for e in sg.values())
     s2 = scanned.get("swing/sim2")
@@ -222,6 +222,9 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert rap.pop("db")[:3] == ["2026-10-28", "2026-09-30", 72] and rap.pop("say") == ["✓ Zysk na akcję wyższy od prognozy (3.00 $, zakładano 2.50 $).", "✓ Sprzedaż w rok wzrosła 2.5 raza i rośnie coraz szybciej.",
         "✓ Z każdych 100 $ sprzedaży zostaje 20 $ zysku z działalności, więcej niż rok temu.", "✗ Przez ostatni rok wydała więcej gotówki, niż zarobiła, razem z inwestycjami.", "✗ Akcji przybyło o 6% w rok, więc zysk dzieli się na więcej kawałków."]
     assert rap == {"head": "5 Bardzo dobry raport 74 na 100 punktów, skala ocen 1–6", "rows": 7, "prev": 3, "loss": "✗ Strata większa od prognozy (-0.30 $ na akcję, zakładano -0.20 $). ✗ Sprzedaż w", "list": "AAA5,AAB1", "bad": 1, "go": "rap", "opis": True, "col": 74, "none": "–"}
+    assert out["mk"] == {"path": True, "kv": "W wybranym okresie +93.8% Szczyt z roku 4,040 Dołek z roku 2,000 Wobec średniej z 200 dni +24.7%", "news": "Gold hits record|Ropa tanieje",          # surowce i waluty
+                         "has": [True, False], "top": "Złoto", "en": False, "h": "ROPA WTI $ za baryłkę", "oil": ["ROPA WTI $ za baryłkę", False], "conv": "500.00 PLN", "conv2": "52.50 PLN", "bad": "Wpisz kwotę, np. 100.", "usd": "10.00 USD",
+                         "nf": "Złoty słabszy wobec euro", "fx": "Co to znaczy dla akcji z USA: akcja, która w dolarach stała w miejscu, licząc w funtach dała -19.4%, a w złotych dała -19.5%. Okres: rok.", "none": True, "esc": True}
     assert out["nowe"] == {"month": True, "week": True, "co": True, "hint": True, "pick": True, "zk": ["T3", "T3,U1", "T3", "T4"], "xss": True, "zcol": [3, 0],
         "pr": ["lepiej, ale tylko w tym roku", "gorzej, ale tylko w tym roku", "nie widać różnicy"] + ["za mało danych"] * 8, "p5": [6, "obiecujące, ale słabnie"], "gr": [91, 12, True, "", 1, 0, True], "odp": [True, True, True], "zero": ["0.0%", "0%", "-2.0%"]}
     assert out["ryz"] == {"db": ["2026-02-20", "2025-12-31", "https://www.sec.gov/Archives/edgar/data/1000/1261/r.htm", "DFG", "AF"], "sev": ["poważne Pismo z giełdy nowe w tym roku", "uwaga Zależy od kilku klientów", "informacja Zależy od kilku dostawców nowe w tym roku"],
@@ -230,7 +233,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
                           "nd": ["9.5%", "9%", "1%"], "say": True, "dots": [3, 1], "ndr": True, "nh": ["AAA bonds <b>sink</b>", False], "cost": "8.0%", "lines": 2, "debt": "30.09.2026 dług 500.0 mln $ odsetki 10.0 mln $", "calm": [False, "🟡 średnie"], "mk": ["kredyt", 5, True], "rng": True, "card": [True, True, True], "go": ["tm", "AAA", "dodruk"], "pd": [2, True, ""]}
     tm = out["tm"]
     assert tm.pop("bad") == [] and tm.pop("er") == " 2024 2025 2026|1 kw. do 03 1.00 2.00 3.00|2 kw. do 06 1.10 2.10 3.10|3 kw. do 09 1.20 2.20 3.20|4 kw. do 12 1.30 2.30 4.00*|Rok 4.60 8.60 13.00*"
-    assert tm == {"errs": 17, "spx": True, "heat": True, "news": [2, 1, 1, 1], "topic": 1, "nvda": "NVDA", "filter": [True, True, True, 2], "sort": True, "col": ["dc", True], "fdel": True, "file": "filtr-spolek.csv", "csv": [True, True],
+    assert tm == {"errs": 19, "spx": True, "heat": True, "news": [2, 1, 1, 1], "topic": 1, "nvda": "NVDA", "filter": [True, True, True, 2], "sort": True, "col": ["dc", True], "fdel": True, "file": "filtr-spolek.csv", "csv": [True, True],
                   "up": "AAA", "dn": "Spadają", "list": ["AAA,AAB,AAC", True, "o0", 0], "mine": "AAA,AAB", "ev": [4, 2, 1, True, 2], "cal": True, "eco": "Inflacja CPI, rok|3.1", "none": True, "hits": "AAA", "cmd": ["mapa", None], "cmd2": ["AAB", "finanse", True],
                   "facts": [True, True], "web": False, "own": True, "chart": True, "keep": True, "news1": "https:", "fa": "Zysk brutto 53.0 50.0 51.0 52.0", "fcf": "Wolna gotówka 20.0 20.0 20.0 20.0", "fy": "Gotówka z działalności 120.0 120.0", "beta": True,
                   "cmp": "AAA,SPY,XLK", "cmp2": [4, 4, 3], "hp": True, "draw": [1, 1, 0], "rsi": True, "net": True, "cf": True, "back": True, "from": True, "xss": True}

@@ -51,7 +51,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.6"
+VERSION = "v25.7"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -3547,9 +3547,11 @@ def live_extra():
 # na spółkę: swing/co = notowanie, swing/fund = wyniki i analitycy, swing/cnews = newsy. Dodatek: awaria nie psuje skanu.
 # --------------------------------------------------------------------------- #
 TERM_SYMS = {"spx": "^GSPC", "ndq": "^IXIC", "dow": "^DJI", "rut": "^RUT", "vix": "^VIX", "vix9": "^VIX9D", "vvix": "^VVIX", "skew": "^SKEW", "es": "ES=F", "nq": "NQ=F", "tnx": "^TNX",
-             "oil": "CL=F", "gas": "NG=F", "gold": "GC=F", "silver": "SI=F", "copper": "HG=F", "brent": "BZ=F", "gasoline": "RB=F", "heating": "HO=F", "platinum": "PL=F", "palladium": "PA=F", "corn": "ZC=F", "wheat": "ZW=F", "soy": "ZS=F", "coffee": "KC=F", "cocoa": "CC=F", "sugar": "SB=F", "cotton": "CT=F", "cattle": "LE=F", "hogs": "HE=F",
+             "oil": "CL=F", "gas": "NG=F", "gold": "GC=F", "silver": "SI=F", "copper": "HG=F", "brent": "BZ=F", "gasoline": "RB=F", "heating": "HO=F", "platinum": "PL=F", "palladium": "PA=F", "corn": "ZC=F", "wheat": "ZW=F", "soy": "ZS=F", "coffee": "KC=F", "cocoa": "CC=F", "sugar": "SB=F", "cotton": "CT=F", "cattle": "LE=F", "hogs": "HE=F", "alum": "ALI=F", "oj": "OJ=F", "lumber": "LBR=F",
              "irx": "^IRX", "fvx": "^FVX", "tyx": "^TYX", "ftse": "^FTSE", "dax": "^GDAXI", "cac": "^FCHI", "stoxx": "^STOXX50E", "wig20": "WIG20.WA", "nikkei": "^N225", "hsi": "^HSI", "china": "000001.SS", "kospi": "^KS11", "india": "^NSEI", "brazil": "^BVSP",
-             "dxy": "DX-Y.NYB", "eurusd": "EURUSD=X", "gbpusd": "GBPUSD=X", "usdpln": "USDPLN=X", "gbppln": "GBPPLN=X", "jpy": "JPY=X", "eurpln": "EURPLN=X", "btc": "BTC-USD", "eth": "ETH-USD", "sol": "SOL-USD"}
+             "dxy": "DX-Y.NYB", "eurusd": "EURUSD=X", "gbpusd": "GBPUSD=X", "usdpln": "USDPLN=X", "gbppln": "GBPPLN=X", "jpy": "JPY=X", "eurpln": "EURPLN=X", "chfpln": "CHFPLN=X", "eurgbp": "EURGBP=X", "chf": "CHF=X", "cad": "CAD=X", "aud": "AUDUSD=X", "cny": "CNY=X", "btc": "BTC-USD", "eth": "ETH-USD", "sol": "SOL-USD"}
+MK_FX = "dxy eurusd gbpusd usdpln gbppln jpy eurpln chfpln eurgbp chf cad aud cny".split()          # waluty; w bazie obok nich surowce i krypto (swing/mk)
+MK_KEYS = "oil brent gas gasoline heating gold silver copper platinum palladium alum corn wheat soy coffee cocoa sugar cotton cattle hogs oj lumber btc eth sol".split() + MK_FX
 GNEWS = "https://news.google.com/rss/search"
 # (nazwa, język, adres). Tylko kanały RSS, które serwisy same udostępniają; bierzemy tytuł, link i godzinę.
 NEWS_FEEDS = (
@@ -4002,7 +4004,7 @@ def term_safe(mode):
 SEC_UA = {"User-Agent": "swing-scanner hobby project", "Accept-Encoding": "gzip, deflate"}
 EFTS, FRAMES = "https://efts.sec.gov/LATEST/search-index", "https://data.sec.gov/api/xbrl/frames/us-gaap/{}/USD/{}.json"
 PRO = {"m": None, "ts": {}}
-PRO_EVERY = {"ev": 3600, "mood": 3600, "short": 12 * 3600, "fin": 20 * 3600, "bench": 20 * 3600, "cik": 7 * 86400, "docs": 20 * 3600, "nd": 20 * 3600, "an": 20 * 3600, "yld": 20 * 3600, "zak": 20 * 3600, "gro": 20 * 3600, "proba": 156 * 3600}
+PRO_EVERY = {"ev": 3600, "mood": 3600, "short": 12 * 3600, "fin": 20 * 3600, "bench": 20 * 3600, "mk": 20 * 3600, "cik": 7 * 86400, "docs": 20 * 3600, "nd": 20 * 3600, "an": 20 * 3600, "yld": 20 * 3600, "zak": 20 * 3600, "gro": 20 * 3600, "proba": 156 * 3600}
 US_ST = set("AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR".split())
 # kod branży SEC (SIC) -> (sektor, branża) nazwami Yahoo; pierwszy pasujący przedział wygrywa
 SIC = ((1000, 1099, "Basic Materials", "Other Industrial Metals & Mining"), (1200, 1299, "Energy", "Thermal Coal"), (1311, 1311, "Energy", "Oil & Gas E&P"), (1381, 1389, "Energy", "Oil & Gas Equipment & Services"), (1400, 1499, "Basic Materials", "Building Materials"),
@@ -4596,6 +4598,29 @@ def pro_bench():
     if out:
         fb_put("swing/bench", out, critical=False, merge=True)
     return len(out)
+
+
+def mk_row(c, fx):
+    """{dzień: zamknięcie} bez weekendów. W walutach Yahoo gubi czasem jeden dzień (kurs z kosmosu): taki dzień pomijamy."""
+    v = [(d.date().isoformat() if hasattr(d, "date") else str(d)[:10], float(x)) for d, x in c.dropna().items() if x > 0 and d.weekday() < 5]
+    far = lambda a, b: abs(a / b - 1) > .08
+    return {d: float(f"{x:.6g}") for i, (d, x) in enumerate(v)
+            if not (fx and 0 < i < len(v) - 1 and far(x, v[i - 1][1]) and far(x, v[i + 1][1]) and not far(v[i - 1][1], v[i + 1][1]))}
+
+
+def pro_markets():
+    """swing/mk: rok dziennych zamknięć surowców, walut i krypto do okien „Surowce” i „Waluty”. {d: [dni], k: {klucz: [cena albo null]}}"""
+    data, R = yf_download_bars([TERM_SYMS[k] for k in MK_KEYS], "1y", "1d"), {}
+    have = set(data.columns.get_level_values(0)) if data is not None and not data.empty else set()
+    for k in MK_KEYS:
+        r = mk_row(data[TERM_SYMS[k]]["Close"], k in MK_FX) if TERM_SYMS[k] in have else {}
+        if len(r) >= 30:
+            R[k] = r
+    if len(R) < len(MK_KEYS) * .6:                         # awaria Yahoo: zostają wczorajsze dane
+        return None
+    D = sorted({d for r in R.values() for d in r})
+    fb_put("swing/mk", {"ts": time.time(), "j": json.dumps({"d": D, "k": {k: [r.get(d) for d in D] for k, r in R.items()}}, separators=(",", ":"))}, critical=False)
+    return len(R)
 
 
 # ---------- KAPITAŁ: DODRUK AKCJI I DŁUG (SEC) ----------
@@ -5481,6 +5506,7 @@ def pro_update(mode):
         job("fin", lambda: {str(c): v for c, v in pro_fin(day).items() if c in {x[0] for x in (PRO["m"].get("cik") or {}).values()}})
         job("short", lambda: (lambda z: z if z["r"] else None)(pro_short(day)))
         job("bench", pro_bench, save=False)
+        job("mk", pro_markets, save=False)
         job("yld", lambda: pro_yields(day), save=False)
     if mode in ("closed", "full", "ext"):
         job("docs", lambda: pro_docs(day))

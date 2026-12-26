@@ -495,3 +495,27 @@ def test_sprawdzian_rosnacych_tylko_z_wczesniejszych_list(sc):
     R = sc.proba_rows(P, meta, {}, {}, {}, {"2026-09-01": " ".join(list(P)[:60])})
     D = [d for _, d, _, _, f in R if "gr" in f]
     assert D and min(D) > "2026-09-01" and max(D) <= "2026-09-22"
+
+
+def test_surowce_i_waluty_rok_wstecz(sc, db, monkeypatch):
+    idx = pd.date_range("2026-01-01", periods=80, freq="D")
+    ok = pd.Series([4.0] * 80, idx)
+    ok.iloc[[20, 40]] = [40.0, np.nan]                      # 21 stycznia (środa) zgubiony kurs, 10 lutego brak notowania
+    r = sc.mk_row(ok, True)
+    assert "2026-01-21" not in r and "2026-02-10" not in r and "2026-01-03" not in r and r["2026-01-22"] == 4.0
+    assert sc.mk_row(ok, False)["2026-01-21"] == 40.0       # surowiec może naprawdę skoczyć: nie poprawiamy
+    step = pd.Series([4.0] * 40 + [5.0] * 40, idx)
+    assert len(sc.mk_row(step, True)) == len([d for d in idx if d.weekday() < 5])          # trwała zmiana kursu zostaje
+    seen = []
+
+    def bars(syms, period, interval):
+        seen.append((len(syms), period, interval))
+        return pd.concat({s: pd.DataFrame({"Close": ok if s == "USDPLN=X" else step.iloc[:10] if s == "KC=F" else step}) for s in syms if s != "CC=F"}, axis=1)
+    monkeypatch.setattr(sc, "yf_download_bars", bars)
+    assert sc.pro_markets() == len(sc.MK_KEYS) - 2 and seen == [(len(sc.MK_KEYS), "1y", "1d")]
+    j = json.loads(db.get("swing/mk/j"))
+    assert "cocoa" not in j["k"] and "coffee" not in j["k"] and all(len(v) == len(j["d"]) for v in j["k"].values()) and j["k"]["usdpln"][j["d"].index("2026-01-21")] is None
+    assert j["d"] == sorted(j["d"]) and set(sc.MK_KEYS) <= set(sc.TERM_SYMS)
+    old = db.get("swing/mk/j")
+    monkeypatch.setattr(sc, "yf_download_bars", lambda *a: None)
+    assert sc.pro_markets() is None and db.get("swing/mk/j") == old          # awaria: zostają poprzednie dane
