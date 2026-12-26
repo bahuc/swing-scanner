@@ -256,21 +256,27 @@ def test_nowy_dlug_kawalkami(sc, db, monkeypatch):
     assert sc.pro_newdebt(dt.date(2026, 12, 26), budget=-1)["_"] == "2026-11-11" and len(W) == 1
 
 
-def test_nowy_dlug_blad_wyszukiwarki(sc, monkeypatch):
-    n = []
+def test_blad_wyszukiwarki_nie_gubi_partii(sc, monkeypatch):
+    n, wait = [], []
+    monkeypatch.setattr(sc.time, "sleep", wait.append)
 
     def efts(f, a, b, cap=0, q=None):
         n.append(q)
-        if "5.25%" in q or bad == "wszystko":
+        if down == "wszystko" or (q == down and n.count(q) < 3):
             raise sc.requests.HTTPError("500")
-        return [{"_id": "1:f.htm", "_source": {"ciks": ["0000000005"], "file_date": "2026-12-01", "file_type": "FWP"}}] if "7.00% notes" in q or "notes due 2036" in q else []
+        return [{"_id": "1:f.htm", "_source": {"ciks": ["0000000005"], "file_date": "2026-12-01", "file_type": "FWP"}}] if "7.00% notes" in q or "notes due 2036" in q or q == '"sales agreement"' else []
     monkeypatch.setattr(sc, "efts_all", efts)
-    bad = ""
+    down = sc.nd_query(7.0, 0)                              # dwa razy błąd, za trzecim razem działa
     D, Y = sc.nd_scan("2026-11-11", "2026-12-26", {5})
-    assert D == {5: {(7.0, 0): {"1:f.htm": ("2026-12-01", "FWP", "1:f.htm")}}} and Y == {"1:f.htm": {2036}} and len(n) == len(sc.nd_rates()) + 40
-    bad = "wszystko"
-    with pytest.raises(RuntimeError):
+    assert D == {5: {(7.0, 0): {"1:f.htm": ("2026-12-01", "FWP", "1:f.htm")}}} and Y == {"1:f.htm": {2036}} and len(n) == len(sc.nd_rates()) + 42 and wait == [20, 60]
+    down = '"sales agreement"'
+    n.clear()
+    assert sc.cap_docs(dt.date(2026, 12, 26), 14, {5}) == {"1": "A"} and n.count(down) == 3
+    down = "wszystko"
+    n.clear()
+    with pytest.raises(sc.requests.HTTPError):
         sc.nd_scan("2026-11-11", "2026-12-26", {5})
+    assert len(n) == len(sc.nd_rates()) + 40                # serwis leży: jedna runda i koniec
 
 
 def test_naglowki_o_dlugu(sc, monkeypatch):

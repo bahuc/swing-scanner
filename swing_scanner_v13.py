@@ -4023,6 +4023,32 @@ def efts_all(forms, start, end, cap=2000, q=None):
     return out
 
 
+def efts_many(asks, forms, cap, threads=1):
+    """Wiele pytań do wyszukiwarki SEC: [(od, do, zapytanie)] -> wyniki w tej samej kolejności. Nieudane ponawiamy na końcu, po przerwie,
+    żeby jeden chwilowy błąd serwera nie przekreślił całej partii. Gdy dalej nie działa, wyjątek: lepiej spróbować później niż zapisać dane z dziurą."""
+    from concurrent.futures import ThreadPoolExecutor
+    out, todo = {}, list(range(len(asks)))
+
+    def one(i):
+        a, b, q = asks[i]
+        try:
+            return i, efts_all(forms, a, b, cap, q)
+        except requests.RequestException as e:
+            return i, e
+    for wait in (0, 20, 60):
+        if wait and todo:
+            time.sleep(wait)
+        with ThreadPoolExecutor(threads) as ex:
+            got = dict(ex.map(one, todo))
+        out.update(got)
+        todo = [i for i in todo if isinstance(got[i], Exception)]
+        if len(todo) > max(10, len(asks) // 3):             # serwis leży: nie męczymy go kolejnymi próbami
+            break
+    if todo:
+        raise out[todo[0]]
+    return [out[i] for i in range(len(asks))]
+
+
 def sec_who(name):
     """„NVIDIA CORP  (NVDA)  (CIK 0001045810)” -> (["NVDA"], 1045810)"""
     m = re.search(r"\(CIK (\d+)\)", name or "")
@@ -4632,16 +4658,16 @@ def cap_shares(F, dei, spl):
 
 def cap_docs(day, days, who):
     """Jakie zwroty są w prospektach 424B5 z ostatnich dni: {numer dokumentu: litery}. A = program sprzedaży na giełdzie (ATM), U = „do kwoty”, N = obligacje, S = rozwodnienie akcji."""
-    out, a = {}, day - dt.timedelta(days=days)
+    out, a, asks = {}, day - dt.timedelta(days=days), []
     while a < day:
         b = min(day, a + dt.timedelta(days=182))
-        for k, Q in DOCS_Q.items():
-            for q in Q:
-                for h in efts_all("424B5", a.isoformat(), b.isoformat(), 9000, f'"{q}"'):
-                    n, c = h["_id"].split(":")[0], {int(x) for x in (h.get("_source") or {}).get("ciks") or []}
-                    if c & who and k not in out.get(n, ""):
-                        out[n] = out.get(n, "") + k
+        asks += [(k, (a.isoformat(), b.isoformat(), f'"{q}"')) for k, Q in DOCS_Q.items() for q in Q]
         a = b + dt.timedelta(days=1)
+    for (k, _), H in zip(asks, efts_many([x for _, x in asks], "424B5", 9000)):
+        for h in H:
+            n, c = h["_id"].split(":")[0], {int(x) for x in (h.get("_source") or {}).get("ciks") or []}
+            if c & who and k not in out.get(n, ""):
+                out[n] = out.get(n, "") + k
     return out
 
 
@@ -4808,28 +4834,17 @@ def nd_query(r, conv):
 
 def nd_scan(start, end, who):
     """Nowe obligacje z dokumentów SEC: {numer CIK: {(stawka, zamienne): {dokument: (dzień, typ, plik)}}} oraz lata spłaty w dokumentach."""
-    from concurrent.futures import ThreadPoolExecutor
-    D, Y, bad = {}, {}, []
-
-    def ask(q):
-        try:
-            return efts_all("8-K,6-K,FWP", start, end, 3000, q)
-        except requests.RequestException as e:              # pojedynczy błąd wyszukiwarki nie przekreśla całości
-            bad.append(1)
-            if len(bad) > 15:
-                raise RuntimeError("wyszukiwarka SEC nie odpowiada") from e
-            return []
-    y0 = int(end[:4])
-    with ThreadPoolExecutor(3) as ex:                       # po trzy naraz: dalej poniżej limitu SEC
-        for (r, conv), H in zip(nd_rates(), ex.map(lambda k: ask(nd_query(*k)), nd_rates())):
-            for h in H:
-                x = h.get("_source") or {}
-                for c in {int(v) for v in x.get("ciks") or []} & who:
-                    D.setdefault(c, {}).setdefault((r, conv), {})[h["_id"]] = (x.get("file_date"), x.get("file_type") or "", h["_id"])
-        yrs = range(y0 + 1, y0 + 41)
-        for y, H in zip(yrs, ex.map(lambda y: ask(" OR ".join(f'"{w} due {y}"' for w in ("notes", "bonds", "debentures"))), yrs)):
-            for h in H:
-                Y.setdefault(h["_id"], set()).add(y)
+    D, Y, rates, yrs = {}, {}, nd_rates(), range(int(end[:4]) + 1, int(end[:4]) + 41)
+    Q = [nd_query(*k) for k in rates] + [" OR ".join(f'"{w} due {y}"' for w in ("notes", "bonds", "debentures")) for y in yrs]
+    G = efts_many([(start, end, q) for q in Q], "8-K,6-K,FWP", 3000, 3)          # po trzy naraz: dalej poniżej limitu SEC
+    for k, H in zip(rates, G):
+        for h in H:
+            x = h.get("_source") or {}
+            for c in {int(v) for v in x.get("ciks") or []} & who:
+                D.setdefault(c, {}).setdefault(k, {})[h["_id"]] = (x.get("file_date"), x.get("file_type") or "", h["_id"])
+    for y, H in zip(yrs, G[len(rates):]):
+        for h in H:
+            Y.setdefault(h["_id"], set()).add(y)
     return D, Y
 
 
