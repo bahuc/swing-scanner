@@ -4789,6 +4789,42 @@ def pro_docs(day):
     return {**old, **{k: "".join(sorted({*old.get(k, ""), *v})) for k, v in new.items()}}
 
 
+# Nowy dług: wyszukiwarka SEC szuka po samej stawce, np. „5.250% senior notes due”, więc przechodzimy po kolei wszystkie zwykłe stawki.
+ND_N = ("{} notes due", "{} senior notes due", "{} senior secured notes due", "{} senior unsecured notes due", "{} global notes due", "{} first mortgage bonds due", "{} debentures due")
+ND_C = ("{} convertible senior notes due", "{} convertible notes due", "{} convertible senior secured notes due", "{} exchangeable senior notes due")
+ND_DOC = re.compile(r"^(FWP|EX-1(\.|$)|EX-4|EX-5|EX-99)")      # dokumenty samej emisji; sam raport 8-K bywa o wykupie starych obligacji
+
+
+def nd_rates():
+    """[(stawka, czy zamienne)]: zwykłe obligacje co 0,05 i co 1/8 punktu do 14%, zamienne co 1/8 do 8%."""
+    N = sorted({round(i * .05, 3) for i in range(10, 201)} | {round(i / 8, 3) for i in range(4, 113)})
+    return [(r, 0) for r in N] + [(i / 8, 1) for i in range(65)]
+
+
+def nd_query(r, conv):
+    w = sorted({f"{r:.3f}%", *([f"{r:.2f}%"] if abs(r * 100 - round(r * 100)) < 1e-6 else [])})
+    return " OR ".join(f'"{p.format(x)}"' for x in w for p in (ND_C if conv else ND_N))
+
+
+def nd_scan(start, end, who):
+    """Nowe obligacje z dokumentów SEC: {numer CIK: {(stawka, zamienne): {dokument: (dzień, typ, plik)}}} oraz lata spłaty w dokumentach."""
+    from concurrent.futures import ThreadPoolExecutor
+    D, Y = {}, {}
+    ask = lambda q: efts_all("8-K,6-K,FWP", start, end, 3000, q)
+    y0 = int(end[:4])
+    with ThreadPoolExecutor(3) as ex:                       # po trzy naraz: dalej poniżej limitu SEC
+        for (r, conv), H in zip(nd_rates(), ex.map(lambda k: ask(nd_query(*k)), nd_rates())):
+            for h in H:
+                x = h.get("_source") or {}
+                for c in {int(v) for v in x.get("ciks") or []} & who:
+                    D.setdefault(c, {}).setdefault((r, conv), {})[h["_id"]] = (x.get("file_date"), x.get("file_type") or "", h["_id"])
+        yrs = range(y0 + 1, y0 + 41)
+        for y, H in zip(yrs, ex.map(lambda y: ask(" OR ".join(f'"{w} due {m}{y}"' for w in ("notes", "bonds", "debentures") for m in ("",))), yrs)):
+            for h in H:
+                Y.setdefault(h["_id"], set()).add(y)
+    return D, Y
+
+
 YLD = (("LQD", "solidne (AAA do BBB)"), ("XBB", "śmieciowe, najlepsze (BB)"), ("XB", "śmieciowe, średnie (B)"), ("XCCC", "śmieciowe, najgorsze (CCC)"))
 
 
