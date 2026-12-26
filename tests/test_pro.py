@@ -304,3 +304,59 @@ def test_naglowki_o_dlugu(sc, monkeypatch):
     monkeypatch.setattr(sc, "rss_get", lambda u, p=None: (429, b""))
     with pytest.raises(RuntimeError):
         sc.debt_news("ORCL")
+
+
+QE = ["2025-03-31", "2025-06-30", "2025-09-30", "2025-12-31", "2026-03-31", "2026-06-30", "2026-09-30"]
+
+
+def fin7(**k):
+    r = {"rev": [100, 100, 100, 110, 115, 120, 130], "op": [10, 10, 10, 12, 15, 18, 20], "ni": [8] * 7, "cfo": [20] * 7, "capex": [5] * 7, "sh": [50, 50, 50, 50, 50, 49, 49]}
+    return {"cur": "USD", "q": QE, "r": {a: [v, []] for a, v in {**r, **k}.items() if v}}
+
+
+def test_ocena_raportu(sc):
+    p, V, P, ni = sc.rap_score(1.1, 1.0, fin7(), 6)
+    assert V == [.1, .3, .1, .154, .054, .126, -.02] and ni == 0 and abs(p - sum(P)) <= 2 and p >= 82          # wszystkie wagi razem to 100
+    assert sc.rap_score(.8, 1.0, fin7(rev=[100, 100, 100, 95, 90, 85, 70], op=[10, 10, 10, 5, 2, 0, -9], cfo=[-9] * 7, sh=[50] * 6 + [70]), 6)[0] < 15
+    assert sc.rap_score(1, 1, fin7(), 6, bank=True)[1][5] is None and sc.rap_score(1, 1, fin7(), 6, bank=True)[3] == 1          # w banku gotówka klientów nie daje punktów
+    # dziura w danych: rok temu szukamy po dacie, a nie cztery pozycje wstecz
+    f = fin7()
+    f["q"], f["r"] = [q for q in QE if q != "2025-12-31"], {k: [[x for i, x in enumerate(v[0]) if i != 3], []] for k, v in f["r"].items()}
+    z = sc.rap_score(1.1, 1.0, f, 5)
+    assert z[1][1] == .3 and z[1][5] is None
+    # sprzedaż z pomyłką (7 zamiast 700) i brak sprzedaży: pierwsze pomijamy, drugie bierzemy z Yahoo, a bez tego oceny nie ma
+    assert sc.rap_score(1, 1, fin7(rev=[100, 100, 7, 110, 115, 120, 130]), 6)[1][1] is None
+    assert sc.rap_score(1.1, 1.0, fin7(rev=None), 6, rev=130, grow=.3)[1][:5] == [.1, .3, None, .154, None] and sc.rap_score(1.1, 1.0, fin7(rev=None), 6) is None
+
+
+def test_ocena_wiersz_i_reakcja(sc, monkeypatch):
+    ts = lambda s: pd.Timestamp(s, tz="America/New_York").timestamp()
+    monkeypatch.setitem(sc.RAP_PX, "AAA", ([20261104, 20261105, 20261106], [100, 110, 99]))
+    u = {"sec": "Technology", "cur": "USD", "q": [{"d": ts("2026-08-05 07:00"), "a": 1, "x": 1}, {"d": ts("2026-11-05 16:05"), "a": 1.1, "x": 1.0}, {"a": 5}]}
+    r = sc.rap_row("AAA", u, fin7())
+    assert (r[0], r[1], r[6], r[7], r[8], r[9]) == ("2026-11-05", "2026-09-30", 1.1, 1.0, -.1, 1) and [h[0] for h in r[10]] == ["2026-08-05"] and r[10][0][2:] == [None, 0]
+    u["q"][1]["d"] = ts("2026-11-05 07:00")
+    assert sc.rap_row("AAA", u, fin7())[8] == .1                             # raport przed sesją działa tego samego dnia
+    monkeypatch.setitem(sc.RAP_PX, "AAA", ([], []))
+    assert sc.rap_row("AAA", u, fin7(), r)[8] == -.1                        # bez cen zostaje reakcja policzona wcześniej
+    u["q"] = [{"d": ts("2027-02-05 07:00"), "a": 1, "x": 1}]
+    assert sc.rap_row("AAA", u, fin7()) is None and sc.rap_row("AAA", u, None) is None          # sprawozdania za ten kwartał jeszcze nie ma
+
+
+def test_oceny_tylko_zmienione(sc, db, monkeypatch):
+    t0 = pd.Timestamp("2026-11-05 16:05", tz="America/New_York").timestamp()
+    for t in ("AAA", "BBB"):
+        db.put(f"swing/fund/{t}", {"sec": "Technology", "cur": "USD", "q": [{"d": t0, "a": 1.1, "x": 1.0}]})
+        db.put(f"swing/fin/{t}", json.dumps(fin7()))
+        db.put(f"swing/fund_idx/{t}", ["2026-12-20", "", 1])
+        db.put(f"swing/fin_idx/{t}", "2026-12-20")
+    names = {"AAA": "A", "BBB": "B"}
+    monkeypatch.setitem(sc.PRO, "m", {})
+    assert sc.pro_reports(names, False) == 2 and set(json.loads(db.get("swing/rapm/j"))) == {"AAA", "BBB"}
+    monkeypatch.setitem(sc.PRO, "m", {})
+    assert sc.pro_reports(names, False) == 0                                 # nic się nie zmieniło
+    monkeypatch.setitem(sc.RAP_PX, "AAA", ([20261104, 20261105, 20261106], [100, 110, 121]))
+    db.put("swing/fund_idx/BBB", ["2026-12-26", "", 1])
+    monkeypatch.setitem(sc.PRO, "m", {})
+    assert sc.pro_reports({"AAA": "A", "BBB": "B"}, True) == 1 and json.loads(db.get("swing/rapm/j"))["AAA"][8] == .1          # pełny skan dopisuje reakcję kursu
+    assert sc.pro_reports({"AAA": "A"}, False) == 0 and set(json.loads(db.get("swing/rapm/j"))) == {"AAA"}          # spółka zniknęła z giełdy

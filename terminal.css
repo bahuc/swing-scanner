@@ -59,3 +59,8 @@ body[data-g=o] header,body[data-g=s] header,body[data-g=s] #mkt,body[data-g=s] #
 #wArea .dr[id^=kp] svg,#wArea .dr[id^=kr] svg{touch-action:pan-y;display:block}
 [data-w=dodruk] .wkv b,[data-w=dlug] .wkv b{white-space:normal;overflow-wrap:anywhere}
 @media(max-width:760px){[data-w=dodruk] .wkv,[data-w=dlug] .wkv{grid-template-columns:1fr}}
+.rk{display:inline-block;min-width:20px;padding:1px 5px;border-radius:4px;text-align:center;font:700 12px/1.45 var(--mono);color:#0b0d0f;background:#c9b458} .rk6{background:#3ecf8e} .rk5{background:#7fd6a8} .rk4{background:#b9d98a} .rk3{background:#e3c65b} .rk2{background:#f0a06a} .rk1{background:#f27d79}
+.rkh{display:flex;gap:12px;align-items:center;margin:4px 0 10px} .rkh>.rk{font-size:30px;min-width:52px;padding:4px 10px;border-radius:8px} .rkh div{display:flex;flex-direction:column;gap:2px;font:15px/1.35 system-ui,sans-serif} .rkh span{font-size:12.5px;color:var(--muted)}
+.rks{list-style:none;margin:0 0 10px;padding:0} .rks li{display:grid;grid-template-columns:18px minmax(0,1fr);padding:4px 0;font:13.5px/1.5 system-ui,sans-serif} .rks i{font-style:normal;color:var(--muted)} .rks .g i{color:var(--good)} .rks .b i{color:var(--bad)}
+.rkt td{white-space:nowrap} .rkt td.l{white-space:normal} .rkt td:last-child{font-variant-numeric:tabular-nums} .rkb{display:inline-block;width:64px;height:6px;border-radius:3px;background:#23292f;margin-right:8px;vertical-align:middle;overflow:hidden} .rkb>span{display:block;height:100%;background:var(--info,#6aa9e9);border-radius:3px}
+@media(max-width:760px){.rkb{width:34px;margin-right:6px} [data-w=rap] .wkv{grid-template-columns:1fr}}

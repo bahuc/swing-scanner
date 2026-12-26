@@ -50,7 +50,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.1"
+VERSION = "v25.2"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -1659,6 +1659,9 @@ def charts_long_save(tickers, full=False):
     return len(out)
 
 
+RAP_PX = {}                                                 # {ticker: (dni RRRRMMDD, zamknięcia)} z ostatniego pełnego skanu, do reakcji kursu na raport
+
+
 def charts_daily_save(prices, tickers, full=False):
     """Pełny skan zapisuje komplet od nowa, pozostałe tylko dopisują spółki, których jeszcze nie ma."""
     if full:
@@ -1669,6 +1672,8 @@ def charts_daily_save(prices, tickers, full=False):
         if df is None or not re.fullmatch(r"[A-Z]{1,5}", t):
             continue
         b = chart_daily(df)
+        if b and full:
+            RAP_PX[t] = (b["t"], b["c"])
         if b and CHARTED.get(t) != b["t"][-1]:
             new[t] = b
     keys = list(new)
@@ -5034,6 +5039,125 @@ def pro_capital(order):
     return n
 
 
+RAP_VER = 1                                                 # zmiana wzoru oceny: podnieś, a skaner policzy wszystkie spółki od nowa
+RAP_MAX = (25, 20, 10, 10, 10, 15, 10)                      # wynik a prognoza, wzrost sprzedaży, tempo wzrostu, zysk ze sprzedaży, jego zmiana, wolna gotówka, liczba akcji
+RAP_PTS = (((-.3, 0), (-.05, 7), (0, 12), (.05, 18), (.15, 23), (.4, 25)), ((-.2, 0), (0, 7), (.1, 12), (.25, 16), (.5, 20)), ((-.2, 0), (0, 5), (.2, 10)), ((-.3, 0), (0, 3), (.1, 6), (.25, 10)),
+           ((-.1, 0), (0, 5), (.1, 10)), ((-.3, 0), (0, 5), (.15, 15)), ((-.02, 10), (0, 9), (.03, 7), (.1, 3), (.25, 0)))
+
+
+def rap_pts(x, P):
+    if x <= P[0][0]:
+        return P[0][1]
+    for (a, b), (c, d) in zip(P, P[1:]):
+        if x <= c:
+            return b + (d - b) * (x - a) / (c - a)
+    return P[-1][1]
+
+
+def rap_score(a, x, F, q, bank=False, rev=None, grow=None):
+    """Ocena jednego raportu, 0-100: (punkty, wartości, punkty cząstkowe, czy zysk netto zamiast operacyjnego). Mniej niż 55% wagi w danych = None.
+    rev, grow: sprzedaż i jej wzrost z Yahoo, na wypadek gdy SEC nie ma sprzedaży pod standardową nazwą."""
+    E, R = F["q"], F["r"]
+    g = lambda k, i: R[k][0][i] if i is not None and R.get(k) and i < len(R[k][0]) else None
+
+    def back(i, days):                                      # kwartał sprzed roku albo poprzedni szukamy po dacie, bo w danych bywają dziury
+        d = iso_add(E[i], -days) if i is not None else None
+        return next((j for j, e in enumerate(E) if d and abs(iso_gap(e, d)) <= 16), None)
+    y, p = back(q, 365), back(q, 91)
+    ok = lambda u, v: u is not None and v is not None and u > 1 and v > 1 and .2 < u / v < 12
+    v, v4, v1, v5 = g("rev", q), g("rev", y), g("rev", p), g("rev", back(p, 365))
+    if v is not None and v1 and v1 > 1 and v / v1 < .2:       # pomyłka w danych SEC, a nie prawdziwa sprzedaż
+        v = None
+    alt = v is None and rev and rev > 1
+    v = rev if alt else v
+    gr, gr1 = grow if alt else v / v4 - 1 if ok(v, v4) else None, v1 / v5 - 1 if ok(v1, v5) else None
+    key = "op" if g("op", q) is not None and not bank else "ni"
+    m = g(key, q) / v if g(key, q) is not None and v and v > 1 else None
+    m4 = g(key, y) / v4 if m is not None and ok(v, v4) and g(key, y) is not None else None
+    last = [back(q, 91 * k) for k in range(4)]
+    ttm = lambda k: (lambda L: sum(L) if None not in L else None)([g(k, i) for i in last])
+    c, rv = ttm("cfo"), ttm("rev")
+    s, s4 = g("sh", q), g("sh", y)
+    V = [(a - x) / max(abs(x), .05) if a is not None and x is not None else None, gr, gr - gr1 if gr is not None and gr1 is not None else None, m, m - m4 if m4 is not None else None,
+         (c - (ttm("capex") or 0)) / rv if not bank and c is not None and rv and rv > 4 else None, s / s4 - 1 if s and s4 and .3 < s / s4 < 3 else None]
+    P = [rap_pts(x, k) if x is not None else None for x, k in zip(V, RAP_PTS)]
+    w = sum(n for z, n in zip(P, RAP_MAX) if z is not None)
+    if w < 55:
+        return None
+    return round(100 * sum(z for z in P if z is not None) / w), [None if x is None else round(x, 3) for x in V], [None if z is None else round(z) for z in P], int(key == "ni")
+
+
+def rap_react(t, d, after):
+    """Zmiana kursu w pierwszej sesji po raporcie. Raport po zamknięciu działa dopiero nazajutrz."""
+    T, C = RAP_PX.get(t) or ([], [])
+    day = int(d.replace("-", ""))
+    i = next((j for j, x in enumerate(T) if x >= day), len(T))
+    n = i + 1 if after and i < len(T) and T[i] == day else i
+    return round(C[n] / C[n - 1] - 1, 4) if 0 < n < len(T) and C[n - 1] else None
+
+
+def rap_row(t, u, F, old=None):
+    """[dzień, koniec kwartału, punkty, wartości, punkty cząstkowe, czy zysk netto, zysk na akcję, prognoza, reakcja, po sesji, wcześniejsze [[dzień, punkty, reakcja, po sesji]]] albo None."""
+    if not F or not F.get("q") or not u:
+        return None
+    fin_, ind = u.get("sec") == "Financial Services", str(u.get("ind"))
+    bank, out = fin_ and not re.search("Capital Markets|Exchanges", ind), []
+    was = {r[0]: r[2] for r in [[old[0], 0, old[8]], *old[10]]} if old else {}
+    for r in sorted((r for r in u.get("q") or [] if r and r.get("d")), key=lambda r: -r["d"])[:4]:
+        w = pd.Timestamp(r["d"], unit="s", tz="UTC").tz_convert("America/New_York")
+        d, after = w.date().isoformat(), int(w.hour >= 16)
+        q = max((i for i, e in enumerate(F["q"]) if e < d), default=None)
+        if q is None or not 5 <= iso_gap(d, F["q"][q]) <= 95:
+            continue
+        usd = F.get("cur") == "USD" and u.get("cur") in (None, "USD")
+        z = rap_score(r.get("a"), r.get("x"), F, q, bank, r["r"] / 1e6 if usd and r.get("r") else None, u.get("rg") if not out else None)
+        if z:
+            k = rap_react(t, d, after)
+            out.append([d, F["q"][q], *z, r.get("a"), r.get("x"), was.get(d) if k is None else k, after])
+    if not out:
+        return None
+    return [*out[0], [[r[0], r[2], r[8], r[9]] for r in out[1:]]]
+
+
+def pro_reports(names, full, limit=500):
+    """Oceny raportów kwartalnych: liczymy tylko spółki, którym zmieniły się wyniki albo sprawozdanie. Zwraca liczbę policzonych."""
+    from concurrent.futures import ThreadPoolExecutor
+    M = PRO["m"]
+    if "rapm" not in M:
+        M["rapm"], M["rapi"] = json.loads((fb_get("swing/rapm") or {}).get("j") or "{}"), fb_get("swing/rap_idx") or {}
+    fu, fi = fb_get("swing/fund_idx") or {}, fb_get("swing/fin_idx") or {}
+    key = {t: f"{RAP_VER}|{(fu[t] or [''])[0]}|{fi[t]}" for t in names if t in fu and t in fi}
+    todo = [t for t in key if M["rapi"].get(t) != key[t]]
+    if len(todo) > limit:                                   # pierwszy raz: dwa duże odczyty zamiast tysięcy małych
+        U, F = fb_get("swing/fund") or {}, fb_get("swing/fin") or {}
+    else:
+        with ThreadPoolExecutor(6) as ex:
+            U, F = (dict(zip(todo, ex.map(lambda t, n=n: fb_get(f"swing/{n}/{t}"), todo))) for n in ("fund", "fin"))
+    new, n = {}, 0
+    for t in todo:
+        if not U.get(t) or not F.get(t):                    # nieudany odczyt: spróbujemy następnym razem
+            continue
+        r = rap_row(t, U[t], json.loads(F[t]), M["rapm"].get(t))
+        new[t], n = key[t], n + 1
+        M["rapm"].pop(t, None)
+        if r:
+            M["rapm"][t] = r
+    if full:                                                # świeże ceny: dopisz reakcje, których wcześniej nie było
+        for t, r in M["rapm"].items():
+            for z, k in ((r, 8), *((h, 2) for h in r[10])):
+                if z[k] is None:
+                    z[k] = rap_react(t, z[0], z[k + 1])
+                    n += z[k] is not None
+    gone = [t for t in M["rapm"] if names and t not in names]
+    for t in gone:
+        del M["rapm"][t]
+    if (n or gone) and fb_put("swing/rapm", {"ts": time.time(), "j": json.dumps(clean(M["rapm"]), separators=(",", ":"))}, critical=False):
+        M["rapi"].update(new)
+        if new:
+            fb_put("swing/rap_idx", new, critical=False, merge=True)
+    return len(new)
+
+
 def pro_update(mode):
     """Dane do okien Terminala Pro. Tabela rynku co przebieg, reszta według PRO_EVERY; po awarii ponowna próba za godzinę."""
     now, day, out = time.time(), now_eastern().date(), []
@@ -5098,6 +5222,10 @@ def pro_update(mode):
         out.append(f"sprawozdania {pro_batch('fin', order, pro_facts, 30, k)}, powiązania {pro_batch('men', order, lambda t: pro_mentions(t, names[t]), 90, k // 3, 90)}")
         pump = [r["t"] for r in sorted((fb_get("swing/pump/rows") or {}).values(), key=lambda r: r.get("d") or "", reverse=True) if r.get("t")]
         out.append(f"dodruk i dług {pro_capital([t for t in dict.fromkeys([*pump, *order]) if t in (PRO['m'].get('cik') or {})])}")
+        try:
+            out.append(f"oceny raportów {pro_reports(names, mode == 'full')}")
+        except Exception as e:                              # oceny to dodatek, reszta okien ma działać dalej
+            print(f"  ! oceny raportów: {e.__class__.__name__}: {str(e)[:140]}")
         PRO["m"]["names"], nd = names, PRO["m"].get("nd") or {}
         cost = lambda t: ((PRO["m"].get("kapm") or {}).get(t) or [None] * 7)[6] or 0
         D = [t for t in dict.fromkeys([*pump, *order]) if str(((PRO["m"].get("cik") or {}).get(t) or [0])[0]) in nd]
