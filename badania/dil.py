@@ -4,6 +4,7 @@ sys.path.insert(0, ".")
 import requests
 import swing_scanner_v13 as sc
 t0 = time.time()
+sc.PRO["m"] = {}; sc.load_universe()
 cik = sc.pro_cik()
 who = {v[0]: t for t, v in cik.items()}
 Q = {"going": '"substantial doubt about our ability to continue as a going concern" OR "substantial doubt about the Company\'s ability to continue as a going concern"',
