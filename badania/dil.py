@@ -1,33 +1,34 @@
-"""Jednorazowe badanie: otwarte źródła rentowności obligacji i wielkość list prospektów. Nic nie zapisuje do bazy."""
-import datetime as dt, sys, time
+"""Jednorazowa próba nowej części silnika na prawdziwych danych. Nic nie zapisuje do bazy."""
+import base64, gzip, json, sys, time
 sys.path.insert(0, ".")
 import requests
 import swing_scanner_v13 as sc
-U = {"nyfed cmdi": "https://www.newyorkfed.org/medialibrary/research/interactives/data/cmdi/cmdi.csv", "nyfed cmdi strona": "https://www.newyorkfed.org/research/policy/cmdi",
-     "treasury": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_yield_curve&field_tdr_date_value=2026&page&_format=csv",
-     "fiscaldata": "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v2/accounting/od/avg_interest_rates?page[size]=2&sort=-record_date",
-     "finra grupy": "https://api.finra.org/data/group/fixedIncomeMarket/name/corporateMarketSentiment?limit=2", "finra bony": "https://api.finra.org/data/group/fixedIncomeMarket/name/corporatesAndAgenciesCappedVolume?limit=2",
-     "dbnomics": "https://api.db.nomics.world/v22/search?q=corporate%20bond%20yield%20BBB&limit=8", "ecb": "https://data-api.ecb.europa.eu/service/data/FM/M.U2.EUR.4F.KR.MRR_FR.LEV?lastNObservations=1&format=csvdata"}
-for n, u in U.items():
-    t0 = time.time()
-    try:
-        r = requests.get(u, headers=sc.SEC_UA, timeout=12); print("ZR", n, r.status_code, len(r.content), round(time.time() - t0, 1), r.text[:260].replace("\n", " | "))
-        if "strona" in n:
-            import re
-            print("   LINKI", sorted(set(re.findall(r'[^"\s]+\.(?:csv|xlsx|json)', r.text)))[:12])
-    except Exception as e:
-        print("ZR", n, e.__class__.__name__, str(e)[:100])
-import yfinance as yf
-for t in ("HYG", "LQD", "JNK", "ANGL", "USHY", "VCIT", "BBBY", "XBB", "XB", "XCCC", "IEF", "TLT", "^TNX", "CONV", "CWB"):
-    try:
-        k = yf.Ticker(t); h = k.history(period="5y", interval="1d", auto_adjust=False); i = k.info
-        d = h["Dividends"][h["Dividends"] > 0] if "Dividends" in h else []
-        print("YF", t, len(h), round(float(h["Close"].iloc[-1]), 2), "dyw", len(d), [round(float(x), 3) for x in list(d)[-3:]], "yield", i.get("yield"), i.get("longName"))
-    except Exception as e:
-        print("YF", t, e.__class__.__name__, str(e)[:80])
-for q in ("at the market offering", "sales agreement", "distribution agreement", "aggregate offering price of up to", "notes due", "net tangible book value"):
-    t0 = time.time(); N = []
-    for a, b in (("2023-12-26", "2024-06-30"), ("2026-07-01", "2026-12-26")):
-        z = sc.sec_get(sc.EFTS, {"q": f'"{q}"', "forms": "424B5", "dateRange": "custom", "startdt": a, "enddt": b}) or {}
-        N.append(((z.get("hits") or {}).get("total") or {}).get("value"))
-    print("EFTS", q, N, round(time.time() - t0, 1))
+DB = "https://skaner-dc6ea-default-rtdb.firebaseio.com/"
+get = lambda p: requests.get(f"{DB}{p}.json", timeout=60).json()
+OUT = {}
+def put(p, v, critical=True, merge=False):
+    if merge and isinstance(OUT.get(p), dict): OUT[p].update(v)
+    else: OUT[p] = v
+    return True
+sc.fb_get, sc.fb_put = get, put
+P = get("swing/pro")
+sc.PRO["m"] = {k: json.loads(P[k]) for k in ("cik", "fin", "short") if P.get(k)}
+sc.PRO["m"]["meta"] = get("swing/meta") or {}
+day = sc.now_eastern().date(); print("DZIEŃ", day, "cik", len(sc.PRO["m"]["cik"]))
+t0 = time.time(); print("YLD", sc.pro_yields(day), round(time.time() - t0, 1), "s")
+Y = json.loads(OUT["swing/yld"]["j"]); print("YLD ostatnie", Y["d"][-1], Y["g"][-1], [(f[0], f[2][-1], len([x for x in f[2] if x])) for f in Y["f"]])
+c = sc.PRO["m"]["cik"]["ORCL"][0]
+F = sc.sec_get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{c:010d}.json")["facts"]["us-gaap"]
+print("ORCL", [(n, [(x["end"], x["val"] // 10**6) for x in v["units"]["USD"][-2:]]) for n, v in F.items() if "USD" in v["units"] and v["units"]["USD"][-1]["end"] >= "2026-08-01" and v["units"]["USD"][-1]["val"] > 6e10 and "start" not in v["units"]["USD"][-1]])
+t0 = time.time(); D = sc.pro_docs(day); sc.PRO["m"]["docs"] = D
+print("DOCS", len(D), round(time.time() - t0), "s", len(json.dumps(D)) // 1024, "KB")
+t0 = time.time(); n = sc.pro_capital([])          # same świeże emisje
+print("ŚWIEŻE", n, round(time.time() - t0), "s")
+T = "ORCL IREN CRWV CNSP RIME AMPG UUUU PLUG SOUN NVDA AAPL JPM IONQ BBAI RGTI HOLO LAES TLRY MARA JUNS OPEN GPRO NBIS TSM RIVN T F AXNX CIFR MSTR".split()
+sc.PRO["m"]["kapm"] = {}
+t0 = time.time(); R = {t: sc.pro_cap(t) for t in T if t in sc.PRO["m"]["cik"]}; print("KAP", len(R), round(time.time() - t0, 1), "s")
+for t in R:
+    r = R[t]; d = (r or {}).get("dlg") or {}
+    print("WYNIK", t, sc.PRO["m"]["kapm"].get(t), r and r["why"], r and r["shf"][:1] and r["shf"][0]["x"], r and r["iss"], "c", (d.get("c") or [])[-5:], "d", (d.get("d") or [])[-3:], "f", (d.get("f") or [])[-2:], "cov", d.get("cov"))
+x = base64.b64encode(gzip.compress(json.dumps(sc.clean({"kap": R, "yld": OUT["swing/yld"], "swieze": OUT.get("swing/kap") or {}, "kapm": json.loads((OUT.get("swing/kapm") or {}).get("j") or "{}")})).encode())).decode(); print("PACZKA", len(x) // 1024)
+for i in range(0, len(x), 6000): print("B64:" + x[i:i + 6000])

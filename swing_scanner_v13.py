@@ -3984,7 +3984,7 @@ def term_safe(mode):
 SEC_UA = {"User-Agent": "swing-scanner hobby project", "Accept-Encoding": "gzip, deflate"}
 EFTS, FRAMES = "https://efts.sec.gov/LATEST/search-index", "https://data.sec.gov/api/xbrl/frames/us-gaap/{}/USD/{}.json"
 PRO = {"m": None, "ts": {}}
-PRO_EVERY = {"ev": 3600, "mood": 3600, "short": 12 * 3600, "fin": 20 * 3600, "bench": 20 * 3600, "cik": 7 * 86400}
+PRO_EVERY = {"ev": 3600, "mood": 3600, "short": 12 * 3600, "fin": 20 * 3600, "bench": 20 * 3600, "cik": 7 * 86400, "docs": 20 * 3600, "yld": 20 * 3600}
 US_ST = set("AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR".split())
 # kod branży SEC (SIC) -> (sektor, branża) nazwami Yahoo; pierwszy pasujący przedział wygrywa
 SIC = ((1000, 1099, "Basic Materials", "Other Industrial Metals & Mining"), (1200, 1299, "Energy", "Thermal Coal"), (1311, 1311, "Energy", "Oil & Gas E&P"), (1381, 1389, "Energy", "Oil & Gas Equipment & Services"), (1400, 1499, "Basic Materials", "Building Materials"),
@@ -4010,11 +4010,11 @@ def sec_get(url, params=None):
     return r.json()
 
 
-def efts_all(forms, start, end, cap=2000):
+def efts_all(forms, start, end, cap=2000, q=None):
     """Wszystkie dokumenty danego typu z wyszukiwarki SEC, po 100 na stronę."""
     out, n = [], 0
     while n < cap:
-        h = (sec_get(EFTS, {"forms": forms, "dateRange": "custom", "startdt": start, "enddt": end, "from": n}) or {}).get("hits") or {}
+        h = (sec_get(EFTS, {"forms": forms, "dateRange": "custom", "startdt": start, "enddt": end, "from": n, **({"q": q} if q else {})}) or {}).get("hits") or {}
         got = h.get("hits") or []
         out += got
         n += 100
@@ -4483,8 +4483,9 @@ def facts_row(j, split=None, nq=20, ny=12):
     return {"cur": cur, "q": Q, "y": Y, "r": {k: [[f(k, q.get(e)) for e in Q], [f(k, (q if k in POINT else y).get(e)) for e in Y]] for k, (q, y) in S.items()}}
 
 
-def pro_batch(node, tickers, run, age, limit, budget=150):
-    """Uzupełnianie po trochu: zapis do swing/<node>/T i dnia do swing/<node>_idx. Trzy błędy z rzędu kończą przebieg."""
+def pro_batch(node, tickers, run, age, limit, budget=150, force=None):
+    """Uzupełnianie po trochu: zapis do swing/<node>/T i dnia do swing/<node>_idx. Trzy błędy z rzędu kończą przebieg.
+    force = {ticker: dzień zdarzenia}: te spółki odświeżamy od razu, jeśli dane są starsze niż zdarzenie."""
     idx, day, t0 = fb_get(f"swing/{node}_idx") or {}, now_eastern().date(), time.time()
     old, out, bad, n = (day - dt.timedelta(days=age)).isoformat(), {}, 0, 0
 
@@ -4494,7 +4495,8 @@ def pro_batch(node, tickers, run, age, limit, budget=150):
             fb_put(f"swing/{node}_idx", {t: day.isoformat() for t in out}, critical=False, merge=True)
             n += len(out)
         out.clear()
-    for t in [t for t in tickers if (idx.get(t) or "") <= old][:limit]:
+    new = [t for t, d in (force or {}).items() if (idx.get(t) or "") <= d and (idx.get(t) or "") < day.isoformat()]
+    for t in [*new, *(t for t in tickers if (idx.get(t) or "") <= old and t not in new)][:limit]:
         if time.time() - t0 > budget or bad >= 3:
             break
         try:
@@ -4552,6 +4554,309 @@ def pro_bench():
     return len(out)
 
 
+# ---------- KAPITAŁ: DODRUK AKCJI I DŁUG (SEC) ----------
+DOCS_Q = {"A": ("at the market offering", "sales agreement", "distribution agreement"), "U": ("aggregate offering price of up to",), "N": ("notes due",), "S": ("net tangible book value",)}
+SHELF = ("S-3", "S-3ASR", "F-3", "F-3ASR")
+
+
+def iso_add(d, n):
+    return (dt.date.fromisoformat(d) + dt.timedelta(days=n)).isoformat()
+
+
+def iso_gap(a, b):
+    return (dt.date.fromisoformat(a) - dt.date.fromisoformat(b)).days
+
+
+def cap_units(F, tag, unit="shares"):
+    return ((F.get(tag) or {}).get("units") or {}).get(unit) or []
+
+
+NICE = [1.5, *range(2, 21), *range(25, 101, 5), *range(110, 501, 10)]
+
+
+def cap_splits(F, last=None):
+    """Splity odczytane z raportów: tę samą datę spółka przelicza wstecz, więc w starszym i nowszym raporcie liczba akcji jest inna.
+    Zwraca [(po tym dniu, do tego dnia, stara / nowa liczba)], od najstarszego. last: ostatni split według Yahoo."""
+    C = []
+    for tag in ("CommonStockSharesOutstanding", "SharesOutstanding", "WeightedAverageNumberOfSharesOutstandingBasic", "WeightedAverageNumberOfShareOutstandingBasicAndDiluted", "WeightedAverageShares"):
+        G = {}
+        for x in cap_units(F, tag):
+            if x.get("val") and x.get("filed"):
+                G.setdefault((x.get("start"), x["end"]), {})[x["filed"]] = x["val"]
+        for V in G.values():
+            L = sorted(V.items())
+            L = [v for i, v in enumerate(L) if not (0 < i < len(L) - 1 and abs(L[i - 1][1] / L[i + 1][1] - 1) < 0.02 < abs(v[1] / L[i - 1][1] - 1))]        # pomyłka w jednym raporcie
+            for (a, u), (b, w) in zip(L, L[1:]):
+                m = max(u / w, w / u)
+                n = min(NICE, key=lambda v: abs(v / m - 1))
+                if m > 1.4 and abs(n / m - 1) < 0.025:                          # 1:10, 1:4, 3:2, a nie poprawka błędu
+                    C.append((a, b, n if u > w else 1 / n))
+    if last and re.fullmatch(r"[\d.]+:[\d.]+", sv(last[0])) and last[1]:
+        a, b = map(float, last[0].split(":"))
+        if a and b and a != b:
+            C.append((iso_add(last[1], -1), last[1], b / a))
+    out = []
+    for a, b, k in sorted(C, key=lambda c: iso_gap(c[1], c[0])):                # od najkrótszych przedziałów, czyli najdokładniejszych
+        hit = [i for i, s in enumerate(out) if s[0] < b and a < s[1]]
+        if not hit:
+            out.append((a, b, k))
+        elif len(hit) == 1 and abs(out[hit[0]][2] / k - 1) < 0.06:              # ten sam split widziany z dwóch stron: część wspólna
+            s = out[hit[0]]
+            out[hit[0]] = (max(a, s[0]), min(b, s[1]), s[2])
+    return sorted(out)
+
+
+def cap_shares(F, dei, spl):
+    """Liczba akcji na dzień, w dzisiejszych akcjach: {dzień: liczba}. Najświeższe z trzech źródeł, bo spółki z dwiema klasami akcji nie podają sumy na okładce."""
+    B, ref = [], lambda D, e, v: D[max(D)] if D else v
+    for i, (U, avg) in enumerate(((cap_units(dei, "EntityCommonStockSharesOutstanding"), 0), (cap_units(F, "CommonStockSharesOutstanding"), 0), (cap_units(F, "SharesOutstanding"), 0),
+                                  *((cap_units(F, t), 1) for t in ("WeightedAverageNumberOfSharesOutstandingBasic", "WeightedAverageNumberOfShareOutstandingBasicAndDiluted", "WeightedAverageShares")))):
+        D = {}
+        for x in sorted(U, key=lambda x: x.get("filed") or ""):
+            if not x.get("val") or (avg and not 75 <= iso_gap(x["end"], x.get("start") or x["end"]) <= 385):
+                continue
+            if avg and x["end"] in D and iso_gap(x["end"], x["start"]) > 105:
+                continue
+            v = x["val"]
+            for a, b, k in spl:
+                if x["filed"] <= a or x["filed"] < b and abs(x["val"] / k / ref(D, x["end"], v) - 1) < abs(x["val"] / ref(D, x["end"], v) - 1):
+                    v /= k
+            D[x["end"]] = v
+        if D:
+            B.append((max(D), -i, D))
+    if not B:
+        return {}
+    new = max(b[0] for b in B)
+    return max((b for b in B if iso_gap(new, b[0]) <= 75), key=lambda b: b[1])[2]
+
+
+def cap_docs(day, days, who):
+    """Jakie zwroty są w prospektach 424B5 z ostatnich dni: {numer dokumentu: litery}. A = program sprzedaży na giełdzie (ATM), U = „do kwoty”, N = obligacje, S = rozwodnienie akcji."""
+    out, a = {}, day - dt.timedelta(days=days)
+    while a < day:
+        b = min(day, a + dt.timedelta(days=182))
+        for k, Q in DOCS_Q.items():
+            for q in Q:
+                for h in efts_all("424B5", a.isoformat(), b.isoformat(), 9000, f'"{q}"'):
+                    n, c = h["_id"].split(":")[0], {int(x) for x in (h.get("_source") or {}).get("ciks") or []}
+                    if c & who and k not in out.get(n, ""):
+                        out[n] = out.get(n, "") + k
+        a = b + dt.timedelta(days=1)
+    return out
+
+
+def cap_row(sub, facts, docs, day, split=None):
+    """Dodruk akcji: czym spółka może sprzedawać nowe akcje, jak często to robi, ile akcji przybyło, na ile wystarczy gotówki."""
+    r, F, dei = (sub.get("filings") or {}).get("recent") or {}, {**(facts.get("ifrs-full") or {}), **(facts.get("us-gaap") or {})}, facts.get("dei") or {}
+    y1, y3, cik = iso_add(day, -365), iso_add(day, -1095), int(sub.get("cik") or 0)
+    R = [dict(zip(("f", "d", "i", "n", "a", "p"), x)) for x in zip(*(r.get(k) or [] for k in ("form", "filingDate", "items", "fileNumber", "accessionNumber", "primaryDocument")))]
+    url = lambda x: f"https://www.sec.gov/Archives/edgar/data/{cik}/{x['a'].replace('-', '')}/{x['p']}"
+    reg = {}                                                # numer rejestracji -> dokumenty
+    for x in R:
+        for n in sv(x["n"]).split(","):
+            if n.startswith("333-"):
+                reg.setdefault(n, []).append(x)
+    # pozwolenie na sprzedaż (shelf): ważne 3 lata od wejścia w życie
+    shelf = []
+    for n, L in reg.items():
+        A = [x for x in L if x["f"] in SHELF]
+        kinds = {x["f"] for x in L}
+        if not A or "RW" in kinds or (kinds & {"424B3", "424B7"} and not kinds & {"424B5", "424B2"}):      # same 424B3: odsprzedaż przez udziałowców, a nie nowe akcje spółki
+            continue
+        x, auto = min(A, key=lambda v: v["d"]), any(v["f"].endswith("ASR") for v in A)
+        eff = x["d"] if auto else min((v["d"] for v in L if v["f"] == "EFFECT" and v["d"] >= x["d"]), default=None)
+        if (eff or x["d"]) > (y3 if eff else iso_add(day, -270)):
+            shelf.append({"f": x["f"], "d": x["d"], "e": eff, "x": iso_add(eff, 1095) if eff else None, "u": url(x), "n": n})
+    shelf.sort(key=lambda s: (s["e"] is not None, s["d"]), reverse=True)
+    first = min((x["d"] for x in R if x["f"] in ("10-K", "10-Q", "20-F", "40-F", "10-KT")), default="9")
+    E, atm, note = [], None, None
+    for x in sorted(R, key=lambda v: v["d"]):
+        if x["d"] < y3:
+            continue
+        k, w = None, docs.get(x["a"], "")
+        if x["f"] == "424B5":
+            k = "atm" if ("A" in w and "U" in w) or w == "A" else None if "N" in w and "S" not in w else "akc"
+        elif x["f"] in ("424B4", "424B1"):
+            k = "akc" if x["d"] > first else None           # pierwsza sprzedaż przed pierwszym raportem to debiut
+        elif x["f"] == "8-K" and "3.02" in sv(x["i"]):
+            k = "prz" if "2.01" in x["i"] else "zam" if "2.03" in x["i"] else "pry"
+        elif x["f"] == "8-K" and "3.01" in sv(x["i"]) and x["d"] > y1:
+            note = [x["d"], url(x)]
+        if k == "atm":
+            atm = {"d": x["d"], "u": url(x), "n": sv(x["n"]).split(",")[0]}
+        if k:
+            E.append([x["d"], k, url(x)])
+    if atm and not any(s["n"] == atm["n"] and s["e"] for s in shelf):
+        atm = None                                          # program wygasł razem z pozwoleniem
+    G = []                                                  # wstępny i końcowy prospekt oraz raport 8-K o tej samej sprzedaży to jedno zdarzenie
+    for d, k, _ in E:
+        if k != "prz" and (not G or iso_gap(d, G[-1]) > 10):
+            G.append(d)
+    spl = cap_splits(F, split)
+    sh = cap_shares(F, dei, spl)
+    D = sorted(sh)
+    now = sh[D[-1]] if D else None
+
+    def grow(days):
+        z = [d for d in D if abs(iso_gap(D[-1], d) - days) <= 70]
+        return now / sh[min(z, key=lambda d: abs(iso_gap(D[-1], d) - days))] - 1 if z else None
+    g1, g3 = (grow(365), grow(1095)) if D else (None, None)
+    au = max((x for x in cap_units(F, "CommonStockSharesAuthorized") if x.get("val")), key=lambda x: (x["end"], x["filed"]), default=None)
+    pf = max((x for x in cap_units(dei, "EntityPublicFloat", "USD") if x.get("val")), key=lambda x: x["end"], default=None)
+    fr = facts_row({"facts": facts}) or {}
+    fr, Q = (fr if fr.get("cur") == "USD" else {}), fr.get("q") or []
+    last = lambda k: next((v for v in reversed(((fr.get("r") or {}).get(k) or [[]])[0][-2:]) if v is not None), None)
+    cash = last("cash")
+    cash = cash if cash is None else cash + (last("sti") or 0)
+    cfo = [v for v in ((fr.get("r") or {}).get("cfo") or [[]])[0][-4:] if v is not None]
+    burn = -sum(cfo) / len(cfo) / 3 if len(cfo) >= 2 else None
+    run = cash / burn if burn and burn > 0.01 and cash is not None else None
+    iss = [v for v in ((fr.get("r") or {}).get("iss") or [[]])[0][-4:] if v is not None]
+    n1, n3 = sum(d > y1 for d in G), len(G)
+    rs = sum(1 for a, b, k in spl if k > 1.4 and b > y3)
+    up = (g1 or 0) > .03 or (g3 or 0) > .1 or g1 is None    # bez przyrostu akcji to nie dodruk, tylko np. wymiana długu
+    oft = 1 if up and (n1 >= 3 or n3 >= 6) else 0
+    if note and not (burn and burn > 0 or oft):             # 3.01 zgłaszają też zdrowe spółki, gdy przenoszą notowania na inną giełdę
+        note = None
+    hard = (g1 or 0) > .15 or n1 >= 4 or (run is not None and run < 12)
+    why, p = [], 0
+    for ok, code, w in ((oft, "oft", 2 if hard else 1), (run is not None and run < 6, "run6", 2), (run is not None and 6 <= run < 12, "run12", 1), ((g1 or 0) > .5, "g50", 2), (.15 < (g1 or 0) <= .5, "g15", 1),
+                        (atm, "atm", 1), (shelf and not atm and burn and burn > 0.01, "shelf", 1), (rs, "rs", 1), (note, "nas", 1)):
+        if ok:
+            why.append(code)
+            p += w
+    return {"d": day, "f": 1 if any(x["f"] in ("20-F", "40-F", "6-K") for x in R[:80]) else 0, "E": E[::-1][:30], "n1": n1, "n3": n3, "oft": oft, "shf": shelf[:3], "atm": atm, "nas": note, "rs": rs,
+            "sh": [[d, round(sh[d])] for d in D if d > iso_add(day, -1500)][-18:], "g1": r2(g1, 4), "g3": r2(g3, 4), "au": au and [au["val"], au["end"]], "pf": pf and [pf["val"], pf["end"]],
+            "cash": r2(cash, 2), "burn": r2(burn, 3), "run": r2(run, 1), "iss": r2(sum(iss), 2) if iss else None, "q": Q[-1] if Q else None, "p": p, "k": 2 if p >= 3 else 1 if p else 0, "why": why}
+
+
+DEBT = {"tot": ("DebtLongtermAndShorttermCombinedAmount", "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities", "LongTermDebt", "DebtInstrumentCarryingAmount", "ConvertibleNotesPayable", "NotesPayable", "Borrowings"),
+        "nc": ("LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations", "LongTermNotesPayable", "LongTermNotesAndLoans", "ConvertibleLongTermNotesPayable", "ConvertibleDebtNoncurrent", "SeniorLongTermNotes", "NoncurrentPortionOfNoncurrentBorrowings", "LongtermBorrowings"),
+        "cur": ("DebtCurrent", "LongTermDebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent", "NotesPayableCurrent", "ShortTermBorrowings", "ConvertibleNotesPayableCurrent", "CurrentPortionOfNoncurrentBorrowings"),
+        "fv": ("LongTermDebtFairValue", "DebtInstrumentFairValue", "NotesPayableFairValueDisclosure", "ConvertibleDebtFairValueDisclosures"),
+        "int": ("InterestExpense", "InterestExpenseNonoperating", "InterestExpenseDebt", "InterestCostsIncurred", "InterestAndDebtExpense", "FinanceCosts"), "cap": ("InterestCostsCapitalized", "InterestPaidCapitalized", "InterestCostsCapitalizedAdjustment"),
+        "op": ("OperatingIncomeLoss", "ProfitLossFromOperatingActivities")}
+MATUR = ("InNextTwelveMonths", "InYearTwo", "InYearThree", "InYearFour", "InYearFive", "AfterYearFive")
+
+
+def cap_debt(facts, day, nq=20):
+    """Dług z raportów (mln USD): kwota, odsetki razem z doliczanymi do budowy, koszt w skali roku, wycena rynkowa, terminy spłat."""
+    F = {**(facts.get("ifrs-full") or {}), **(facts.get("us-gaap") or {})}
+    best = lambda D, k: {e: max(x[e] for x in D[k] if e in x) for e in {e for x in D[k] for e in x}}
+    P = {k: [fact_series(cap_units(F, t, "USD"), True)[0] for t in DEBT[k]] for k in ("tot", "nc", "cur", "fv")}
+    I = {k: [fact_series(cap_units(F, t, "USD"), False) for t in DEBT[k]] for k in ("int", "cap", "op")}
+    tot, nc, cur, fv = (best(P, k) for k in ("tot", "nc", "cur", "fv"))
+    q = {k: best({k: [x[0] for x in I[k]]}, k) for k in I}
+    ends = sorted(e for e in {*tot, *nc, *cur} if e > iso_add(day, -1900))
+    recent, d = any(e > iso_add(day, -800) and nc[e] > 0 for e in nc), {}
+    for e in ends:
+        v = max(tot.get(e, 0), nc.get(e, 0) + cur.get(e, 0) if e in nc or not recent else 0)
+        prev = d[max(d)] if d else 0
+        if e not in nc and v < prev * .6 and e not in P["tot"][0] and e not in P["tot"][2]:         # sama część długu, bez reszty
+            continue
+        d[e] = v
+    Q = sorted(e for e in d if e in q["int"] or d[e])[-nq:]
+    if not Q or not any(d[e] > 1e5 for e in Q):
+        return None
+    near = lambda e: next((x for x in reversed(sorted(d)) if 60 <= iso_gap(e, x) <= 200), None)
+    R = {"e": [], "d": [], "i": [], "c": [], "f": []}
+    for e in Q:
+        i = q["int"].get(e)
+        i = None if i is None else abs(i) + max(0, q["cap"].get(e, 0))
+        p = near(e)
+        avg = (d[e] + d[p]) / 2 if p else d[e]
+        c = i * 4 / avg if i and avg > 1e6 else None
+        f = fv.get(e)
+        k = min((x for x in [d[e], *(t.get(e) for t in P["tot"])] if x and f), key=lambda x: abs(f / x - 1), default=None)
+        for n, v in zip(R, (e, r2(d[e] / 1e6, 2), None if i is None else r2(i / 1e6, 2), r2(c, 4) if c and c < .6 else None, r2(f / k, 3) if k and .2 < f / k < 1.6 and k > d[e] * .5 else None)):
+            R[n].append(v)
+    M = {}
+    for i, t in enumerate(MATUR):
+        for x in cap_units(F, "LongTermDebtMaturitiesRepaymentsOfPrincipal" + t, "USD"):
+            M.setdefault(x["end"], [None] * 6)[i] = r2(x["val"] / 1e6, 1)
+    m = max((e for e in M if e > iso_add(day, -500) and sum(v is not None for v in M[e]) >= 3), default=None)
+    full = [e for e in sorted(q["int"]) if e in q["op"]][-4:]
+    si = sum(abs(q["int"][e]) for e in full)
+    return {**R, "m": M[m] if m else None, "md": m, "cov": r2(sum(q["op"][e] for e in full) / si, 2) if len(full) == 4 and si > 0 else None}
+
+
+def pro_docs(day):
+    """Zwroty w prospektach (cap_docs): pierwszy raz trzy lata wstecz, potem tylko ostatnie dni."""
+    old = PRO["m"].get("docs") or {}
+    who = {v[0] for v in (PRO["m"].get("cik") or {}).values()}
+    new = cap_docs(day, 14 if old else 1095, who)
+    return {**old, **{k: "".join(sorted({*old.get(k, ""), *v})) for k, v in new.items()}}
+
+
+YLD = (("LQD", "solidne (AAA do BBB)"), ("XBB", "śmieciowe, najlepsze (BB)"), ("XB", "śmieciowe, średnie (B)"), ("XCCC", "śmieciowe, najgorsze (CCC)"))
+
+
+def pro_yields(day):
+    """swing/yld: ile kosztuje pożyczanie. Obligacje rządu USA (Departament Skarbu) i roczna wypłata funduszy obligacji firm według ocen: dywidendy z 12 miesięcy przez cenę."""
+    import csv
+    import io
+    import yfinance as yf
+    G = {}
+    for y in range(day.year - 4, day.year + 1):
+        r = requests.get(f"https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/{y}/all", params={"type": "daily_treasury_yield_curve", "field_tdr_date_value": y, "_format": "csv"}, headers=SEC_UA, timeout=30)
+        for x in csv.DictReader(io.StringIO(r.text)) if r.status_code == 200 else []:
+            m, d, a = x["Date"].split("/")
+            if x.get("10 Yr"):
+                G[f"{a}-{m}-{d}"] = float(x["10 Yr"])
+    P = {}
+    for t, _ in YLD:
+        h = naive(yf.Ticker(t).history(period="5y", interval="1d", auto_adjust=False))
+        if h.empty:
+            continue
+        pay = h["Dividends"].rolling("365D").sum()
+        ok = h.index >= h.index[0] + pd.Timedelta(days=360)
+        P[t] = {str(d.date()): float(v) for d, v in (pay / h["Close"] * 100)[ok].dropna().items() if v > 0}
+    days = sorted({*G, *(d for v in P.values() for d in v)})
+    week = {}
+    for d in days:                                          # ostatni dzień każdego tygodnia
+        week[dt.date.fromisoformat(d).isocalendar()[:2]] = d
+    D, look = sorted(week.values()), lambda X, d: next((r2(X[e], 2) for e in (iso_add(d, -i) for i in range(6)) if e in X), None)
+    if len(D) < 50 or not G or not P:
+        return 0
+    fb_put("swing/yld", {"ts": time.time(), "j": json.dumps({"d": D, "g": [look(G, d) for d in D], "f": [[t, n, [look(P[t], d) for d in D]] for t, n in YLD if t in P]}, ensure_ascii=False, separators=(",", ":"))}, critical=False)
+    return len(D)
+
+
+def pro_cap(t):
+    """Wiersz swing/kap/T: dodruk akcji i dług. Skrót do flag trafia do swing/kapm."""
+    c = (PRO["m"].get("cik") or {}).get(t)
+    sub = c and sec_get(f"https://data.sec.gov/submissions/CIK{c[0]:010d}.json")
+    if not sub:
+        return None
+    facts = (sec_get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{c[0]:010d}.json") or {}).get("facts") or {}
+    day = now_eastern().date().isoformat()
+    r = cap_row({**sub, "cik": c[0]}, facts, PRO["m"].get("docs") or {}, day, ((PRO["m"].get("meta") or {}).get(t) or {}).get("s2"))
+    bank = 6000 <= (c[1] or 0) < 6300                       # w banku odsetki to zwykły koszt działalności, a nie cena długu
+    r["dlg"] = None if bank else cap_debt(facts, day)
+    r["bank"] = 1 if bank else None
+    C = [x for x in (r["dlg"] or {}).get("c") or [] if x is not None]
+    PRO["m"].setdefault("kapm", {})[t] = [r["k"], r["oft"], r["n1"], r["n3"], r2(r["g1"], 3), r2(r["run"], 0), r2(C[-1], 4) if C else None]
+    return r
+
+
+def pro_capital(order):
+    """Dodruk i dług: najpierw spółki ze świeżą emisją, z Pump & dump i ze skanera, potem reszta rynku."""
+    M = PRO["m"]
+    if "kapm" not in M:
+        M["kapm"] = json.loads((fb_get("swing/kapm") or {}).get("j") or "{}")
+    if not M.get("docs"):                                   # bez listy prospektów nie odróżnimy akcji od obligacji
+        return 0
+    ev = json.loads((fb_get("swing/ev") or {}).get("j") or "{}").get("rows") or []
+    known, fresh = {*order, *M["kapm"]}, {}
+    for k, t, d, *_ in ev:
+        if k == "emisja" and t in known:
+            fresh[t] = max(d, fresh.get(t, ""))
+    n = pro_batch("kap", order, pro_cap, 21, 300, 200, fresh)
+    if n:
+        fb_put("swing/kapm", {"ts": time.time(), "j": json.dumps(clean(M["kapm"]), separators=(",", ":"))}, critical=False)
+    return n
+
+
 def pro_update(mode):
     """Dane do okien Terminala Pro. Tabela rynku co przebieg, reszta według PRO_EVERY; po awarii ponowna próba za godzinę."""
     now, day, out = time.time(), now_eastern().date(), []
@@ -4563,7 +4868,7 @@ def pro_update(mode):
             return
     if PRO["m"] is None:
         z = fb_get("swing/pro") or {}
-        PRO["m"] = {k: json.loads(z[k]) for k in ("cik", "fin", "short") if z.get(k)}
+        PRO["m"] = {k: json.loads(z[k]) for k in ("cik", "fin", "short", "docs") if z.get(k)}
         PRO["ts"].update({k: v for k, v in (z.get("ts") or {}).items() if v > PRO["ts"].get(k, 0)})
         PRO["m"]["meta"] = fb_get("swing/meta") or {}
         if not PRO["m"]["meta"]:                            # pierwsze uruchomienie: skrót z kart zebranych wcześniej
@@ -4595,6 +4900,9 @@ def pro_update(mode):
         job("fin", lambda: {str(c): v for c, v in pro_fin(day).items() if c in {x[0] for x in (PRO["m"].get("cik") or {}).values()}})
         job("short", lambda: (lambda z: z if z["r"] else None)(pro_short(day)))
         job("bench", pro_bench, save=False)
+        job("yld", lambda: pro_yields(day), save=False)
+    if mode in ("closed", "full", "ext"):
+        job("docs", lambda: pro_docs(day))
     job("ev", lambda: pro_events(day), save=False)
     job("mood", lambda: pro_mood(day), save=False)
     if mode == "closed":
@@ -4607,6 +4915,8 @@ def pro_update(mode):
         order = [t for t in dict.fromkeys(first + sorted(names, key=lambda t: -((RAWQ["q"].get(t) or {}).get("marketCap") or 0))) if t in names]
         k = 60 if mode == "ext" else 300
         out.append(f"sprawozdania {pro_batch('fin', order, pro_facts, 30, k)}, powiązania {pro_batch('men', order, lambda t: pro_mentions(t, names[t]), 90, k // 3, 90)}")
+        pump = [r["t"] for r in sorted((fb_get("swing/pump/rows") or {}).values(), key=lambda r: r.get("d") or "", reverse=True) if r.get("t")]
+        out.append(f"dodruk i dług {pro_capital([t for t in dict.fromkeys([*pump, *order]) if t in (PRO['m'].get('cik') or {})])}")
     if mode in ("quick", "full", "ext") or (mode == "closed" and out):
         q = market_quotes(max_age=1800)
         if q:
