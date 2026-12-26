@@ -29,6 +29,7 @@ Opcjonalnie X (płatne API): ustaw zmienną środowiskową X_BEARER_TOKEN.
 To narzędzie jest skanerem/filtrem, nie doradztwem inwestycyjnym.
 """
 import argparse
+import bisect
 import csv
 import datetime as dt
 import glob
@@ -50,7 +51,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.4"
+VERSION = "v25.5"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -3816,9 +3817,21 @@ def fund_more(x):
             "upg": [[day(z.get("epochGradeDate")), sv(z.get("firm"))[:30], sv(z.get("fromGrade"))[:24], sv(z.get("toGrade"))[:24], sv(z.get("action"))[:6], z.get("currentPriceTarget") or None, z.get("priorPriceTarget") or None] for z in up[:12]] or None}
 
 
+INS_TX = re.compile(r"purchase at price|acquisition in the public", re.I)          # zakup na giełdzie; przydziały akcji, opcje i darowizny pomijamy
+INS_ROLE = ((r"10%", "W"), (r"chief executive|\bceo\b", "P"), (r"chief financial|\bcfo\b", "F"), (r"director", "R"), (r"", "Z"))          # duży udziałowiec, prezes, finanse, rada, reszta zarządu
+
+
+def ins_buys(r):
+    """Zakupy własnych akcji przez osoby z firmy: [[dzień, kto, rola, kwota, cena, 1 = kupno w ofercie]].
+    Kilka osób z tą samą ceną tego samego dnia to zwykle sprzedaż akcji przez spółkę (debiut, emisja), a nie zakup na giełdzie."""
+    L = [x for x in r.get("itx") or [] if len(x) > 5 and x[0] and x[4] and x[5] and x[5] >= 1000 and sv(x[2]) != "Issuer" and INS_TX.search(sv(x[3]))]          # „Issuer” to skup akcji przez samą spółkę
+    P = [(x[0], x[1], "R" if re.match(r"director and ", sv(x[2]), re.I) else next(k for q, k in INS_ROLE if re.search(q, sv(x[2]), re.I)), round(x[5]), r2(x[5] / x[4], 2)) for x in L]
+    return [[*x, 1 if len({y[1] for y in P if y[0] == x[0] and y[4] == x[4]}) > 1 else 0] for x in P]
+
+
 def fund_meta(r):
     """Skrót do filtra spółek: jeden mały węzeł zamiast czytania wszystkich kart."""
-    return {"s": r.get("sec"), "i": r.get("ind"), "l": r.get("land"), "r": r.get("rev"), "n": round(r["rev"] * r["pm"]) if r.get("rev") and r.get("pm") is not None and r.get("cur") in (None, "USD") else None,
+    return {"z": ins_buys(r) or None, "s": r.get("sec"), "i": r.get("ind"), "l": r.get("land"), "r": r.get("rev"), "n": round(r["rev"] * r["pm"]) if r.get("rev") and r.get("pm") is not None and r.get("cur") in (None, "USD") else None,
             "u": 1 if r.get("cur") in (None, "USD") else 0, "s2": r.get("spl"), "g": r.get("rg"), "f": r.get("fl"), "b": r.get("beta"), "x": r.get("xd")}
 
 
@@ -3989,7 +4002,7 @@ def term_safe(mode):
 SEC_UA = {"User-Agent": "swing-scanner hobby project", "Accept-Encoding": "gzip, deflate"}
 EFTS, FRAMES = "https://efts.sec.gov/LATEST/search-index", "https://data.sec.gov/api/xbrl/frames/us-gaap/{}/USD/{}.json"
 PRO = {"m": None, "ts": {}}
-PRO_EVERY = {"ev": 3600, "mood": 3600, "short": 12 * 3600, "fin": 20 * 3600, "bench": 20 * 3600, "cik": 7 * 86400, "docs": 20 * 3600, "nd": 20 * 3600, "an": 20 * 3600, "yld": 20 * 3600}
+PRO_EVERY = {"ev": 3600, "mood": 3600, "short": 12 * 3600, "fin": 20 * 3600, "bench": 20 * 3600, "cik": 7 * 86400, "docs": 20 * 3600, "nd": 20 * 3600, "an": 20 * 3600, "yld": 20 * 3600, "zak": 20 * 3600, "proba": 156 * 3600}
 US_ST = set("AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR".split())
 # kod branży SEC (SIC) -> (sektor, branża) nazwami Yahoo; pierwszy pasujący przedział wygrywa
 SIC = ((1000, 1099, "Basic Materials", "Other Industrial Metals & Mining"), (1200, 1299, "Energy", "Thermal Coal"), (1311, 1311, "Energy", "Oil & Gas E&P"), (1381, 1389, "Energy", "Oil & Gas Equipment & Services"), (1400, 1499, "Basic Materials", "Building Materials"),
@@ -5235,6 +5248,134 @@ def pro_annual(day):
     return D
 
 
+def pro_insiders(day):
+    """swing/zak: zakupy zarządu z ostatnich 180 dni. Karty spółek odświeżają się co dwa tygodnie, więc świeże zakupy mogą dojść z opóźnieniem."""
+    cut = iso_add(day.isoformat(), -180)
+    rows = {t: L for t, v in (PRO["m"].get("meta") or {}).items() for L in [[x for x in v.get("z") or [] if x[0] >= cut]] if L}
+    if rows:
+        fb_put("swing/zak", {"ts": time.time(), "j": json.dumps(rows, ensure_ascii=False, separators=(",", ":"))}, critical=False)
+    return len(rows)
+
+
+def pro_base(prices, names):
+    """swing/baza: zamknięcia sprzed 5, 21 i 63 sesji. Strona dzieli przez nie bieżący kurs, więc siła branż jest zawsze aktualna."""
+    C = {t: prices[t]["Close"].astype(float).dropna() for t in sorted(names) if prices.get(t) is not None}
+    out, last = {k: [] for k in "tabc"}, max((c.index[-1] for c in C.values() if len(c)), default=None)
+    for t, c in C.items():
+        if len(c) > 6 and c.index[-1] == last:
+            for k, v in zip("tabc", (t, *(r2(c.iloc[-1 - n], 4) if len(c) > n else None for n in (5, 21, 63)))):
+                out[k].append(v)
+    if len(out["t"]) < 100:
+        return 0
+    fb_put("swing/baza", {"ts": time.time(), "j": json.dumps({"d": last.date().isoformat(), **out}, separators=(",", ":"))}, critical=False)
+    return len(out["t"])
+
+
+PROBA_MIN = 60                                              # mniej wybić to za mało, żeby cokolwiek powiedzieć
+
+
+def proba_rows(prices, meta, cik, an, rapm):
+    """Wybicia Żółwi (20 i 55 dni) z ostatniego roku, każde z tym, co było wiadomo PRZED sesją wybicia.
+    Zakup po cenie wybicia, stop 2N, wyjście na dołku z 10 lub 20 dni. Wynik w R: 1 R to kwota ryzykowana do stopu."""
+    P = {t: df for t, df in prices.items() if t in meta and df is not None and len(df) >= 120}
+    if len(P) < 100:
+        return []
+    days = max((df.index for df in P.values()), key=lambda i: (len(i), i[-1]))
+    D, n, names = [f"{x:%Y-%m-%d}" for x in days], len(days), sorted(P)
+    H, L, C, O, V = ({t: P[t][k].astype(float).reindex(days).values for t in names} for k in ("High", "Low", "Close", "Open", "Volume"))
+    S = sorted({v.get("s") for t, v in meta.items() if t in P} - {None})
+    with np.errstate(all="ignore"):
+        ret = np.array([np.r_[0, C[t][1:] / C[t][:-1] - 1] for t in names])
+        ret[np.abs(ret) > 1.5] = np.nan
+        path = np.cumprod(1 + np.nan_to_num(np.array([np.nanmedian(np.where(np.array([meta[t].get("s") == s for t in names])[:, None], ret, np.nan), 0) for s in S])), 1)
+        rank = np.full(path.shape, np.nan)
+        rank[:, 63:] = (path[:, 63:] / path[:, :-63]).argsort(0).argsort(0)
+    by = {}
+    for v in an.values():
+        by.setdefault(v[0], []).append((v[1], v[4]))
+    out = []
+    for t in names:
+        h, lo, c, o, m, g = H[t], L[t], C[t], O[t], meta[t], rapm.get(t)
+        if not (np.isfinite(h[:21]).all() and np.isfinite(c[:21]).all()):
+            continue
+        tr = np.fmax(h[1:] - lo[1:], np.fmax(abs(h[1:] - c[:-1]), abs(lo[1:] - c[:-1])))
+        N = np.full(n, np.nan)
+        N[20] = tr[:20].mean()
+        for j in range(21, n):
+            N[j] = (19 * N[j - 1] + tr[j - 1]) / 20 if np.isfinite(tr[j - 1]) else N[j - 1]
+        dv = pd.Series(c * V[t]).rolling(20, min_periods=15).median().shift(1).values
+        marks = [(bisect.bisect_right(D, a) if late else bisect.bisect_left(D, a), pts, rx) for a, pts, rx, late in ([(g[0], g[2], g[8], g[9]), *((z[0], z[1], z[2], z[3]) for z in g[10] or [])] if g else [])]
+        risks = by.get((cik.get(t) or [0])[0]) or []
+        for size, back in ((20, 10), (55, 20)):
+            top = pd.Series(h).rolling(size, min_periods=size // 2).max().shift(1).values
+            low = pd.Series(lo).rolling(back, min_periods=1).min().shift(1).values
+            j = max(size, 21)
+            while j < n - 1:
+                u = N[j - 1]
+                if not (h[j] > top[j] and u > 0 and c[j - 1] >= 2 and dv[j] >= 3e6):
+                    j += 1
+                    continue
+                p, k, q = max(top[j], o[j]), j, None
+                st = p - 2 * u
+                while k < n:
+                    if k == j:
+                        q = st if c[k] <= st else None
+                    else:
+                        x = max(st, low[k])
+                        q = min(x, o[k]) if lo[k] <= x else None
+                    if q is not None:
+                        break
+                    k += 1
+                k = min(k, n - 1)
+                end = q if q is not None else c[k] if np.isfinite(c[k]) else p
+                gm = max((z for z in marks if z[0] < j <= z[0] + 65), default=None)                     # reakcja na raport musi być znana przed sesją wybicia
+                rm, d = max((x for x in risks if x[0] < D[j]), default=None), D[j]
+                a, b = iso_add(d, -93), iso_add(d, -3)                                                 # zakup zarządu trafia do SEC po dwóch dniach roboczych
+                who = {x[1] for x in m.get("z") or [] if a <= x[0] <= b and not x[5] and x[2] != "W"}
+                sr = float(rank[S.index(m["s"]), j - 1]) if m.get("s") in S else float("nan")
+                F = []
+                if gm:
+                    F += ["g6"] * (gm[1] >= 72) + ["g1"] * (gm[1] < 50)
+                    if j <= gm[0] + 20 and gm[2] is not None:
+                        F += ["r+"] * (gm[2] > .05) + ["r-"] * (gm[2] < -.05)
+                if rm:
+                    F += ["rs"] * any(x in rm[1] for x in "ABCDO") + ["rk"] * any(x in rm[1] for x in "AHI")
+                F += ["z1"] * (len(who) >= 1) + ["z2"] * (len(who) >= 2)
+                if sr == sr:
+                    F += ["b+"] * (sr >= len(S) - 3) + ["b-"] * (sr < 3)
+                out.append((size, d, float(min(20, max(-3, (end - p) / (2 * u)))), float(end / p - 1), F))
+                j = k + 1
+    return out
+
+
+def pro_proba(prices):
+    """swing/proba: czy oceny, ryzyka, zakupy zarządu i siła branży poprawiały wynik wybić. Raz w tygodniu, w pełnym skanie."""
+    M = PRO["m"]
+    rows = proba_rows(prices, M.get("meta") or {}, M.get("cik") or {}, M.get("an") or {}, M.get("rapm") or json.loads((fb_get("swing/rapm") or {}).get("j") or "{}"))
+    if len(rows) < 500:
+        return None
+    week = [dt.date.fromisoformat(x[1]).isocalendar()[:2] for x in rows]
+    W, by = {w: i for i, w in enumerate(sorted(set(week)))}, {}
+    for x, w in zip(rows, week):                            # porównujemy z innymi wybiciami z tego samego tygodnia, żeby hossa albo bessa nie udawała zalety
+        by.setdefault((x[0], w), []).append(x[2])
+    base = {k: sum(v) / len(v) for k, v in by.items()}
+    ex, wi = np.array([x[2] - base[x[0], w] for x, w in zip(rows, week)]), np.array([W[w] for w in week])
+    win, R, mid = np.array([x[3] > 0 for x in rows]), np.array([x[2] for x in rows]), sorted(x[1] for x in rows)[len(rows) // 2]
+    first, B, out = np.array([x[1] < mid for x in rows]), np.random.default_rng(1).integers(0, len(W), (2000, len(W))), {}
+    for k in ("g6", "g1", "r+", "r-", "rs", "rk", "z1", "z2", "b+", "b-"):
+        m = np.array([k in x[4] for x in rows])
+        if m.sum() < PROBA_MIN or not (m & first).any() or not (m & ~first).any():
+            out[k] = [int(m.sum())]
+            continue
+        s1, s0 = np.bincount(wi, ex * m, len(W)), np.bincount(wi, m, len(W))
+        q = np.percentile(s1[B].sum(1) / np.maximum(s0[B].sum(1), 1), [.5, 99.5])                # próg 99%, bo przy dziesięciu porównaniach jedno na 95% trafia się przypadkiem
+        h = [ex[m & first].mean(), ex[m & ~first].mean()]
+        say = 1 if q[0] > 0 and min(h) > 0 else -1 if q[1] < 0 and max(h) < 0 else 0
+        out[k] = [int(m.sum()), r2(ex[m].mean(), 3), r2(q[0], 3), r2(q[1], 3), r2(win[m].mean(), 3), say]
+    fb_put("swing/proba", {"ts": time.time(), "j": json.dumps(clean({"a": min(x[1] for x in rows), "b": max(x[1] for x in rows), "n": len(rows), "r": r2(R.mean(), 3), "w": r2(win.mean(), 3), "g": out}), separators=(",", ":"))}, critical=False)
+    return len(rows)
+
+
 def pro_update(mode):
     """Dane do okien Terminala Pro. Tabela rynku co przebieg, reszta według PRO_EVERY; po awarii ponowna próba za godzinę."""
     now, day, out = time.time(), now_eastern().date(), []
@@ -5249,7 +5390,7 @@ def pro_update(mode):
         PRO["m"] = {k: json.loads(z[k]) for k in ("cik", "fin", "short", "docs", "nd", "an") if z.get(k)}
         PRO["ts"].update({k: v for k, v in (z.get("ts") or {}).items() if v > PRO["ts"].get(k, 0)})
         PRO["m"]["meta"] = fb_get("swing/fmeta") or {}      # nie swing/meta: tam jest znacznik skanu, który po każdym skanie nadpisuje całość
-        if len(PRO["m"]["meta"]) < len(fb_get("swing/fund_idx") or {}) * .9:                  # brakuje spółek: skrót z kart zebranych wcześniej
+        if len(PRO["m"]["meta"]) < len(fb_get("swing/fund_idx") or {}) * .9 or not any(v.get("z") for v in PRO["m"]["meta"].values()):          # brakuje spółek albo zakupów zarządu: skrót z kart zebranych wcześniej
             PRO["m"]["meta"].update({t: fund_meta(r) for t, r in (fb_get("swing/fund") or {}).items()})
             if PRO["m"]["meta"]:
                 fb_put("swing/fmeta", PRO["m"]["meta"], critical=False, merge=True)
@@ -5308,6 +5449,14 @@ def pro_update(mode):
         except Exception as e:                              # oceny to dodatek, reszta okien ma działać dalej
             print(f"  ! oceny raportów: {e.__class__.__name__}: {str(e)[:140]}")
         PRO["m"]["names"], nd = names, PRO["m"].get("nd") or {}
+        job("zak", lambda: pro_insiders(day), save=False)
+        px = EXTRA.get("prices") or {}
+        if mode == "full" and px:
+            try:
+                out.append(f"siła branż {pro_base(px, names)}")
+            except Exception as e:
+                print(f"  ! siła branż: {e.__class__.__name__}: {str(e)[:140]}")
+            job("proba", lambda: pro_proba(px), save=False)
         cost = lambda t: ((PRO["m"].get("kapm") or {}).get(t) or [None] * 7)[6] or 0
         D = [t for t in dict.fromkeys([*pump, *order]) if str(((PRO["m"].get("cik") or {}).get(t) or [0])[0]) in nd]
         out.append(f"newsy o długu {pro_batch('nh', sorted(D[:400], key=lambda t: cost(t) < .07), debt_news, 3, 40, 60)}")

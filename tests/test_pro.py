@@ -3,6 +3,7 @@ import datetime as dt
 import json
 import types
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -403,3 +404,55 @@ def test_skrot_spolek_przezywa_znacznik_skanu(sc, db, clock, monkeypatch):
     assert db.get("swing/fmeta/AAA/b") == 1.3 and db.get("swing/fmeta/AAA/l") == "Canada"
     sc.fb_upload({"generated_ts": 2, "results": [], "scan_mode": "full"})
     assert db.get("swing/fmeta/AAA/b") == 1.3 and set(db.get("swing/meta")) & {"AAA"} == set()
+
+
+def test_zakupy_zarzadu(sc, db, monkeypatch):
+    """Liczą się tylko osoby kupujące za swoje na giełdzie; oferta spółki i skup akcji przez samą spółkę odpadają."""
+    B = "Purchase at price 10.00 per share."
+    r = {"itx": [["2026-12-01", "A", "Chief Executive Officer", B, 1000, 10000], ["2026-12-02", "B", "Director", B, 2000, 21000], ["2026-12-02", "C", "Director and Beneficial Owner of more than 10% of a C", B, 100, 990],
+                 ["2026-11-03", "D", "Beneficial Owner of more than 10% of a C", B, 1000, 9000], ["2026-11-03", "E", "Officer", B, 500, 4500], ["2026-11-05", "F", "Issuer", B, 9000, 90000],
+                 ["2026-10-01", "G", "Director", "Stock Award(Grant) at price 0.00 per share.", 5000, 50000], ["2026-05-01", "H", "Chief Financial Officer", "Acquisition in the public market at price", 1000, 8000], ["2026-05-02", "I", "Director", B, None, 8000]]}
+    z = sc.ins_buys(r)
+    assert [(x[1], x[2], x[5]) for x in z] == [("A", "P", 0), ("B", "R", 0), ("D", "W", 1), ("E", "Z", 1), ("H", "F", 0)] and z[1][3:5] == [21000, 10.5]
+    monkeypatch.setattr(sc, "PRO", {"m": {"meta": {"AAA": sc.fund_meta(r), "BBB": sc.fund_meta({})}}, "ts": {}})
+    assert sc.pro_insiders(dt.date(2026, 12, 26)) == 1
+    assert [x[1] for x in json.loads(db.get("swing/zak/j"))["AAA"]] == ["A", "B", "D", "E"]          # H kupił ponad 180 dni temu
+
+
+def _ceny(n=251, k=120):
+    """Losowe kursy: pierwsza połowa spółek ma branżę 0, reszta po równo branże 1–3."""
+    rng, ix = np.random.default_rng(7), pd.bdate_range(end="2026-12-24", periods=n)
+    out = {}
+    for i in range(k):
+        c = 20 * np.cumprod(1 + rng.normal(0, .02, n))
+        o = np.r_[c[0], c[:-1]]
+        out[f"T{i:03d}"] = pd.DataFrame({"Open": o, "High": np.maximum(o, c) * 1.005, "Low": np.minimum(o, c) * .995, "Close": c, "Volume": 1e6}, index=ix)
+    return out
+
+
+def test_punkt_odniesienia_dla_branz(sc, db):
+    P = _ceny()
+    P["T001"] = P["T001"].assign(Close=P["T001"]["Close"].where(P["T001"].index < "2026-12-24"))          # brak ostatniej sesji
+    P["T002"], P["T003"] = None, P["T003"].iloc[-30:]
+    assert sc.pro_base(P, {t: "" for t in P}) == 118
+    b = json.loads(db.get("swing/baza/j"))
+    i = b["t"].index("T000")
+    assert b["d"] == "2026-12-24" and b["a"][i] == round(P["T000"]["Close"].iloc[-6], 4) and b["c"][i] == round(P["T000"]["Close"].iloc[-64], 4) and b["c"][b["t"].index("T003")] is None
+
+
+def test_sprawdzian_nie_zaglada_w_przyszlosc(sc, db, monkeypatch):
+    """Cecha musi być znana przed sesją wybicia, a przypadkowe dane nie mogą dać wniosku „pomagało”."""
+    P = _ceny()
+    meta = {t: {"s": f"S{i % 6}", "z": [["2026-06-10", "A", "P", 50000, 20.0, 0], ["2026-06-10", "B", "W", 50000, 20.0, 0]] if i % 2 else None} for i, t in enumerate(P)}
+    rap = {t: ["2026-06-01", "", 80, None, None, 0, None, None, .1, 1, [["2026-03-02", 30, -.1, 0]]] for t in P}
+    cik, an = {t: [i] for i, t in enumerate(P)}, {f"a{i}": [i, "2026-07-01", "", "", "DA"] for i in range(60)}
+    R = sc.proba_rows(P, meta, cik, an, rap)
+    F = lambda k: [d for _, d, _, _, f in R if k in f]
+    assert len(R) > 500 and all(-3 <= r[2] <= 20 for r in R)
+    assert min(F("g6")) > "2026-06-02" and min(F("r+")) > "2026-06-02"                 # raport po sesji 1.06: reakcja 2.06, więc wybicie najwcześniej 3.06
+    assert min(F("g1")) > "2026-03-02" and max(F("g1")) <= "2026-06-02"
+    assert min(F("rs")) > "2026-07-01" and "2026-06-13" <= min(F("z1")) and max(F("z1")) <= "2026-09-11" and not F("z2")          # duży udziałowiec to nie zarząd
+    monkeypatch.setattr(sc, "PRO", {"m": {"meta": meta, "cik": cik, "an": an, "rapm": rap}, "ts": {}})
+    assert sc.pro_proba(P) == len(R)
+    g = json.loads(db.get("swing/proba/j"))["g"]
+    assert g["z2"] == [0] and len(g["z1"]) == 6 and all(v[5] == 0 for v in g.values() if len(v) > 1)
