@@ -4884,11 +4884,12 @@ def nd_rows(c, K, Y, check=None):
                     break
     if check:                                               # komunikat o wynikach też wymienia obligacje, ale te sprzed lat: pytamy, czy były w starszych dokumentach
         A, P = P, [p for p in P if p[6] or not check(c, nd_query(p[1], p[3]).replace(' due"', f' due {p[2]}"' if p[2] else ' due"'), "2001-01-01", iso_add(p[0], -46))]
-        for i in {v[2] for docs in K.values() for v in docs.values() if v[1].endswith("*")}:          # dosprzedaż na tych samych warunkach: komunikat o sprzedaży musi mówić o czymś nowym
-            C = [p for p in A if i in p[5]]
-            if C and not any(p in P for p in C):
-                p = max(C, key=lambda p: (p[2], p[0]))
-                P.append([*p[:2], p[2] or max(Y.get(i) or [0]), *p[3:]])
+        # dosprzedaż na tych samych warunkach: skoro komunikat jest o sprzedaży, to najdłuższa z wymienionych serii jest nowa
+        sale = {v[2] for docs in K.values() for v in docs.values() if v[1].endswith("*")}
+        C, near = [p for p in A if p[5] & sale], lambda p, q: abs(iso_gap(p[0], q[0])) <= 21
+        for p in sorted(C, key=lambda p: (p[2], p[0]), reverse=True):
+            if not any(near(p, q) for q in P):              # zapowiedź i wycena sprzed kilku dni to jedna sprzedaż
+                P.append([*p[:2], p[2] or max({y for i in p[5] & sale for y in Y.get(i, ())} or {0}), *p[3:]])
     return sorted((p[:5] for p in P), key=lambda p: (p[0], p[2], p[1]), reverse=True)
 
 

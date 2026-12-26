@@ -14,7 +14,7 @@ def chk(c, q, a, b):
     try: h = sc.sec_get(sc.EFTS, {"q": q, "ciks": f"{c:010d}", "dateRange": "custom", "startdt": a, "enddt": b})
     except Exception: return False
     return (((h or {}).get("hits") or {}).get("total") or {}).get("value", 0) > 0
-for a, b in (("2026-05-01", "2026-05-31"), ("2026-09-25", "2026-10-20")):
+for a, b in (("2026-05-01", "2026-05-31"), ("2026-10-01", "2026-10-31")):
     D, Y = sc.nd_scan(a, b, set(names))
     for c, K in D.items():
         nd.setdefault(names[c], []).extend(sc.nd_rows(c, K, Y, lambda c, q, d0=a, d1=b: chk(c, q, d0, d1)))

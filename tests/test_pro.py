@@ -237,9 +237,9 @@ def test_nowy_dlug_wybor_emisji(sc):
 
 
 def test_nowy_dlug_dosprzedaz(sc):
-    K = {(1.0, 1): nd_docs(("2026-05-11", "EX-99.1*", "a:p.htm")), (.25, 1): nd_docs(("2026-05-11", "EX-99.1*", "a:p.htm"), ("2026-06-01", "EX-99.1", "b:w.htm"))}
-    Y = {"a:p.htm": {2032, 2033}}
-    year = lambda q: ("1.00%" in q and "2033" in q) or ("0.25%" in q and "2032" in q)
+    K = {(1.0, 1): nd_docs(("2026-05-11", "EX-99.1*", "a:p.htm")), (3.25, 1): nd_docs(("2026-05-10", "EX-99.1*", "c:z.htm")), (.25, 1): nd_docs(("2026-05-11", "EX-99.1*", "a:p.htm"), ("2026-06-01", "EX-99.1", "b:w.htm"))}
+    Y = {"a:p.htm": {2032, 2033}, "c:z.htm": {2030}}           # c: zapowiedź dzień wcześniej, wymienia stare 3.25%
+    year = lambda q: ("1.00%" in q and "2033" in q) or ("0.25%" in q and "2032" in q) or "3.25%" in q
     assert sc.nd_rows(5, K, Y, lambda c, q, a="", b="": year(q)) == [["2026-05-11", 1.0, 2033, 1, "a:p.htm"]]          # obie serie znane, ale komunikat jest o sprzedaży: liczy się dłuższa
     K = {k: {i: (d, t.strip("*"), n) for i, (d, t, n) in v.items()} for k, v in K.items()}
     assert sc.nd_rows(5, K, Y, lambda c, q, a="", b="": year(q)) == []
