@@ -121,3 +121,92 @@ def test_tabela_rynku(sc, db):
     assert (r["t"], r["r"], r["e"], r["g"], r["si"], r["dc"], r["sg"], r["sv"]) == ("TAA", 5e9, -1e8, .5, .2, 3.5, .1, .4) and b["c"]["r"][1] is None
     p = json.loads(db.get("swing/scrp/j"))
     assert p["t"][0] == "TAA" and p["p"][0] == 10 and p["b"][0] == 9.9 and p["a"][0] is None
+
+
+# ---- dodruk akcji, dług i koszt pożyczania ----
+def U(L, unit="shares"):
+    return {"units": {unit: [dict(zip(("start", "end", "val", "filed", "form"), x)) for x in L]}}
+
+
+def subm(L, cik=77):
+    K = ("form", "filingDate", "items", "fileNumber", "accessionNumber", "primaryDocument")
+    return {"cik": cik, "filings": {"recent": {k: [(x + ("", "", "", ""))[i] if i < 4 else f"{x[1]}-{j}" if i == 4 else "a.htm" for j, x in enumerate(L)] for i, k in enumerate(K)}}}
+
+
+def shares(L):
+    return {"dei": {"EntityCommonStockSharesOutstanding": U([(None, e, v, e) for e, v in L])}}
+
+
+DAY = "2026-12-26"
+
+
+def test_splity_z_raportow(sc):
+    # ta sama data w dwóch raportach: najpierw 100 mln, po łączeniu 10 mln; pomyłka w jednym raporcie to nie split
+    F = {"CommonStockSharesOutstanding": U([(None, "2025-12-31", 100e6, "2026-03-01"), (None, "2025-12-31", 10e6, "2026-08-01"),
+                                            (None, "2024-12-31", 50e6, "2025-03-01"), (None, "2024-12-31", 90e6, "2025-08-01"), (None, "2024-12-31", 50e6, "2026-03-01")])}
+    assert sc.cap_splits(F) == [("2026-03-01", "2026-08-01", 10)]
+    assert sc.cap_splits({}, ["1:20", "2026-05-05"]) == [("2026-05-04", "2026-05-05", 20)] and sc.cap_splits({}, None) == []
+    sh = sc.cap_shares(F, {}, sc.cap_splits(F))
+    assert sh["2025-12-31"] == 10e6 and sh["2024-12-31"] == 5e6          # wszystko w dzisiejszych akcjach
+
+
+def test_czeste_emisje_i_ryzyko(sc):
+    L = [("424B5", "2026-11-20", "", "333-1"), ("8-K", "2026-11-23", "3.02"), ("8-K", "2026-07-01", "3.02"), ("424B5", "2026-03-10", "", "333-1"), ("8-K", "2026-02-10", "3.02,2.01"),
+         ("EFFECT", "2026-01-20", "", "333-1"), ("S-3", "2026-01-05", "", "333-1"), ("10-Q", "2023-01-01")]
+    s = subm(L)
+    r = sc.cap_row(s, shares([("2025-11-10", 10e6), ("2026-11-10", 18e6)]), {"2026-03-10-3": "AU"}, DAY)
+    assert (r["n1"], r["oft"], r["k"], r["why"]) == (3, 1, 2, ["oft", "g50", "atm"])          # prospekt i 8-K z tego samego tygodnia to jedna emisja
+    assert [e[1] for e in r["E"]] == ["pry", "akc", "pry", "atm", "prz"] and r["g1"] == .8
+    assert r["shf"][0]["x"] == "2029-01-19" and r["atm"]["d"] == "2026-03-10" and r["E"][0][2].startswith("https://www.sec.gov/Archives/edgar/data/77/")
+    # te same dokumenty, ale akcji nie przybywa: bez ostrzeżenia o częstych emisjach
+    assert sc.cap_row(s, shares([("2023-11-10", 18e6), ("2025-11-10", 18e6), ("2026-11-10", 18e6)]), {}, DAY)["oft"] == 0
+    # wycofany wniosek i prospekt obligacji to nie dodruk, wygasły shelf znika
+    q = sc.cap_row(subm([("424B5", "2026-05-05", "", "333-2"), ("RW", "2026-04-01", "", "333-3"), ("S-3ASR", "2026-03-01", "", "333-2"), ("S-3", "2026-02-01", "", "333-3"), ("S-3ASR", "2023-01-01", "", "333-4")]),
+                   shares([("2025-11-10", 10e6), ("2026-11-10", 10e6)]), {"2026-05-05-0": "N"}, DAY)
+    assert q["E"] == [] and q["k"] == 0 and [x["n"] for x in q["shf"]] == ["333-2"]
+    assert sc.cap_row(subm([]), {}, {}, DAY)["k"] is None                  # brak danych to nie „niskie ryzyko”
+
+
+def test_gotowka_na_ile_miesiecy(sc):
+    Q = [("01-01", "03-31"), ("04-01", "06-30"), ("07-01", "09-30")]
+    F = {"us-gaap": {"Assets": U([(None, "2026-09-30", 9e8, "2026-11-01")], "USD"), "Revenues": U([(f"2026-{a}", f"2026-{b}", 1e6, "2026-11-01") for a, b in Q], "USD"),
+                     "CashAndCashEquivalentsAtCarryingValue": U([(None, "2026-09-30", 12e6, "2026-11-01")], "USD"),
+                     "NetCashProvidedByUsedInOperatingActivities": U([("2026-01-01", f"2026-{b}", -9e6 * (i + 1), "2026-11-01") for i, (_, b) in enumerate(Q)], "USD")}}
+    r = sc.cap_row(subm([("10-Q", "2026-11-01")]), F, {}, DAY)
+    assert (r["cash"], r["burn"], r["run"], r["why"], r["k"]) == (12, 3, 4, ["run6"], 1)
+    assert sc.cap_row(subm([]), F, {}, DAY, bank=True)["run"] is None      # w banku to pieniądze klientów
+
+
+def test_dlug_i_jego_koszt(sc):
+    E = ["2025-12-31", "2026-03-31", "2026-06-30", "2026-09-30"]
+    S = ["2025-10-01", "2026-01-01", "2026-04-01", "2026-07-01"]
+    M = "LongTermDebtMaturitiesRepaymentsOfPrincipal"
+    F = {"us-gaap": {"Assets": U([(None, e, 9e9, e, "10-Q") for e in E], "USD"), "LongTermDebtNoncurrent": U([(None, e, 9e8, e, "10-Q") for e in E], "USD"), "LongTermDebtCurrent": U([(None, e, 1e8, e, "10-Q") for e in E], "USD"),
+                     "ConvertibleNotesPayable": U([(None, "2026-08-15", 5e9, "2026-09-30", "8-K")], "USD"), "InterestExpense": U([(a, b, 2e7, b, "10-Q") for a, b in zip(S, E)], "USD"),
+                     "OperatingIncomeLoss": U([(a, b, 5e7, b, "10-Q") for a, b in zip(S, E)], "USD"), "LongTermDebtFairValue": U([(None, E[-1], 9e8, E[-1], "10-Q")], "USD"),
+                     **{M + t: U([(None, "2025-12-31", v, "2026-02-01", "10-K")], "USD") for t, v in (("InNextTwelveMonths", 1e8), ("InYearTwo", 2e8), ("InYearThree", 7e8))}}}
+    d = sc.cap_debt(F, DAY)
+    assert d["e"] == E and d["d"] == [1000] * 4 and d["c"] == [None, .08, .08, .08] and d["f"][-1] == .9          # umowa z połowy kwartału nie jest długiem na koniec okresu
+    assert d["m"][:3] == [100, 200, 700] and d["cov"] == 2.5
+    assert sc.cap_debt(F, "2029-01-01") is None and sc.cap_debt({}, DAY) is None
+
+
+def test_prospekty_zwroty(sc, monkeypatch):
+    hit = lambda n, c: {"_id": n + ":x.htm", "_source": {"ciks": [f"{c:010d}"]}}
+    monkeypatch.setattr(sc, "efts_all", lambda f, a, b, cap=0, q=None: {'"sales agreement"': [hit("1", 5), hit("2", 6)], '"notes due"': [hit("3", 5)], '"aggregate offering price of up to"': [hit("1", 5)]}.get(q, []))
+    monkeypatch.setitem(sc.PRO, "m", {"cik": {"AAA": [5, 0, ""]}, "docs": {"1": "S", "9": "A"}})
+    assert sc.pro_docs(dt.date(2026, 12, 26)) == {"1": "ASU", "3": "N", "9": "A"}          # obca spółka pominięta, stare wpisy zostają
+
+
+def test_dodruk_najpierw_swieze_emisje(sc, db, monkeypatch):
+    monkeypatch.setattr(sc.time, "sleep", lambda s: None)
+    seen = []
+    monkeypatch.setattr(sc, "sec_get", lambda u, p=None: seen.append(u) or (subm([]) if "submissions" in u else {"facts": shares([("2025-11-10", 10e6), ("2026-11-10", 40e6)])}))
+    db.put("swing/ev", {"j": json.dumps({"rows": [["emisja", "BBB", sc.now_eastern().date().isoformat(), "", ""]]})})
+    db.put("swing/kap_idx", {"AAA": sc.now_eastern().date().isoformat(), "BBB": (sc.now_eastern().date() - dt.timedelta(days=9)).isoformat()})
+    monkeypatch.setitem(sc.PRO, "m", {"cik": {"AAA": [1, 0, ""], "BBB": [2, 0, ""], "CCC": [3, 6021, ""]}, "docs": {"x": "A"}})
+    assert sc.pro_capital(["AAA", "CCC", "BBB"]) == 2 and "CIK0000000002" in seen[0]
+    m = json.loads(db.get("swing/kapm/j"))
+    assert m["BBB"][:5] == [1, 0, 0, 0, 3] and set(m) == {"BBB", "CCC"} and json.loads(db.get("swing/kap/CCC"))["bank"] == 1
+    monkeypatch.setitem(sc.PRO, "m", {"cik": {}})
+    assert sc.pro_capital(["AAA"]) == 0                                   # bez listy prospektów nie zgadujemy

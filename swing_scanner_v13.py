@@ -4727,7 +4727,7 @@ def cap_row(sub, facts, docs, day, split=None, bank=False):
             p += w
     return {"d": day, "f": 1 if max((x for x in R if x["f"] in ("10-K", "10-Q", "20-F", "40-F")), key=lambda x: x["d"], default={"f": ""})["f"] in ("20-F", "40-F") else 0, "E": E[::-1][:30], "n1": n1, "n3": n3, "oft": oft, "shf": shelf[:3], "atm": atm, "nas": note, "rs": rs,
             "sh": [[d, round(sh[d])] for d in D if d > iso_add(day, -1500)][-18:], "g1": r2(g1, 4), "g3": r2(g3, 4), "au": au and [au["val"], au["end"]], "pf": pf and [pf["val"], pf["end"]],
-            "cash": r2(cash, 2), "burn": r2(burn, 3), "run": r2(run, 1), "iss": r2(sum(iss), 2) if sum(iss) > 0 else None, "q": Q[-1] if Q else None, "p": p, "k": 2 if p >= 3 else 1 if p else 0, "why": why}
+            "cash": r2(cash, 2), "burn": r2(burn, 3), "run": r2(run, 1), "iss": r2(sum(iss), 2) if sum(iss) > 0 else None, "q": Q[-1] if Q else None, "p": p, "k": 2 if p >= 3 else 1 if p else None if g1 is None and run is None and not E else 0, "why": why}          # None: za mało danych na ocenę
 
 
 DEBT = {"tot": ("DebtLongtermAndShorttermCombinedAmount", "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities", "LongTermDebt", "DebtInstrumentCarryingAmount", "ConvertibleNotesPayable", "NotesPayable", "Borrowings"),
@@ -4757,7 +4757,7 @@ def cap_debt(facts, day, nq=20):
             continue
         d[e] = v
     Q = sorted(e for e in d if e in q["int"] or d[e])[-nq:]
-    if not Q or not any(d[e] > 1e5 for e in Q):
+    if not Q or not any(d[e] > 1e5 for e in Q) or iso_gap(day, Q[-1]) > 550:           # dawno spłacony dług
         return None
     near = lambda e: next((x for x in reversed(sorted(d)) if 60 <= iso_gap(e, x) <= 200), None)
     R = {"e": [], "d": [], "i": [], "c": [], "f": []}

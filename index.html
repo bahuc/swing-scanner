@@ -1269,6 +1269,7 @@ function openPmDetail(t){
     <div class="sec"><h3>Po kolei</h3><div class="kv">
       ${[['after', 'Po sesji'], ['night', 'Sesja nocna'], ['pre', 'Premarket']].map(([k, l]) => `<div><span>${l}:</span> ${r.ses[k] ? `<b class="${cls(r.ses[k].chg)}">${spct(r.ses[k].chg)}</b> · cena ${num(r.ses[k].p)} · wol. ${pct(r.ses[k].vr, 1)} normy` : '<span class="mut">brak transakcji</span>'}</div>`).join('')}
       <div><span>Score skanera:</span> ${r.base_score != null ? num(r.base_score, 1) : '–'}</div><div><span>Wol. 3d (skaner):</span> ${r.vol_ratio_3d != null ? num(r.vol_ratio_3d, 1) + '×' : '–'}</div></div></div>
+    ${kmSec(r.ticker)}
     <div class="sec"><h3>Sygnały</h3>${r.signals.length ? `<ul class="sig">${r.signals.map(s => `<li>${esc(s)}</li>`).join('')}</ul>` : '<span class="mut">Brak wyraźnych sygnałów.</span>'}</div>
     ${r.headlines.length ? `<div class="sec"><h3>Nagłówki, które mogą tłumaczyć ruch</h3><ul class="sig">${r.headlines.map(s => `<li>${esc(s)}</li>`).join('')}</ul></div>` : ''}
     <div class="note">Poza sesją główną rynek jest cienki: spready są szerokie, w nocy przyjmowane są tylko zlecenia z limitem ceny, a cena często zmienia się po pierwszych minutach sesji. Zaplanuj wejście i stop zanim zaczniesz działać.</div>`;

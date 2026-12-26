@@ -100,6 +100,9 @@ def scanned(sc, db, clock, monkeypatch, tmp_path):
     monkeypatch.setattr(sc, "ev_calendars", lambda d: [["split", "AAD", "2026-12-29", "łączy 10 akcji w 1", ""]])
     monkeypatch.setattr(sc, "ev_economy", lambda a, b: [["2026-12-29T13:30", "CPI YY, NSA", "Dec", "", "3.1", "3.0"], ["2026-12-29T14:00", "Fla Orange Output", "Dec", "", "1", "1"]])
     monkeypatch.setattr(sc, "pro_mood", lambda d: sc.fb_put("swing/mood", {"pc": .8, "pce": .6, "fg": 25, "fgh": [20, 22, 25], "fed": {"d": "2027-01-27", "r": [["Fed maintains rate", .8], ["Cut 25bps", .2]]}, "ts": clock.t}, merge=True))
+    monkeypatch.setattr(sc, "cap_docs", lambda day, days, who: {"0001-26-000002": "AU"})          # dodruk akcji i koszt pożyczania
+    monkeypatch.setattr(sc, "pro_yields", lambda d: sc.fb_put("swing/yld", {"ts": clock.t, "j": json.dumps({"d": [(d - datetime.timedelta(days=7 * i)).isoformat() for i in range(259, -1, -1)], "g": [2 + i / 100 for i in range(260)],
+                        "f": [[k, k, [None] * 60 + [v + i / 200 for i in range(200)]] for k, v in (("LQD", 4), ("XBB", 5), ("XB", 7), ("XCCC", 11))]})}))
     monkeypatch.setattr(sc, "google_trends", lambda ts: {t: 1.9 for t in ts[:3]})
     monkeypatch.setattr(sc, "fetch_apewisdom", lambda *a, **k: {
         t: {"mentions": m, "mentions_24h": 10, "upvotes": 5 * m, "rank": 1, "name": "<b>x</b>"} for t, m in (("AAA", 50), ("AAB", 25), ("ACC", 9))})
@@ -134,7 +137,13 @@ def sec(url, params=None):
         F = lambda f: [{"start": f"{y}-{a}", "end": f"{y}-{b}", "val": f(y, i), "filed": f"{y}-11-01"} for y in (2024, 2025, 2026) for i, (a, b) in enumerate(S)] + [{"start": f"{y}-01-01", "end": f"{y}-12-31", "val": sum(f(y, i) for i in range(4)), "filed": f"{y + 1}-02-01"} for y in (2024, 2025)]
         usd = lambda f: {"units": {"USD": F(f)}}
         return {"facts": {"us-gaap": {"Assets": {"units": {"USD": [{"end": "2026-09-30", "val": 9e9, "filed": "2026-11-01"}]}}, "Revenues": usd(lambda y, i: (y - 2023) * 1e8 + i * 1e7), "GrossProfit": usd(lambda y, i: 5e7 + i * 1e6), "NetIncomeLoss": usd(lambda y, i: -1e7),
-                                      "NetCashProvidedByUsedInOperatingActivities": usd(lambda y, i: 3e7), "PaymentsToAcquirePropertyPlantAndEquipment": usd(lambda y, i: 1e7), "EarningsPerShareDiluted": {"units": {"USD/shares": F(lambda y, i: (y - 2023) + i / 10)}}}}}
+                                      "NetCashProvidedByUsedInOperatingActivities": usd(lambda y, i: 3e7), "PaymentsToAcquirePropertyPlantAndEquipment": usd(lambda y, i: 1e7), "EarningsPerShareDiluted": {"units": {"USD/shares": F(lambda y, i: (y - 2023) + i / 10)}},
+                                      "InterestExpense": usd(lambda y, i: 1e7), "LongTermDebt": {"units": {"USD": [{"end": f"{y}-{b}", "val": 5e8, "filed": f"{y}-11-01"} for y in (2025, 2026) for a, b in S]}}},
+                          "dei": {"EntityCommonStockSharesOutstanding": {"units": {"shares": [{"end": f"{y}-{b}", "val": 1e7 * k, "filed": f"{y}-11-01"} for y, k in ((2024, 1), (2025, 2), (2026, 4)) for a, b in S]}}}}}
+    if "submissions" in url:                                # AAA: shelf z programem ATM i 4 emisje, reszta spokojna
+        L = [("424B5", "2026-11-20", "", "333-1", "3"), ("8-K", "2026-08-03", "3.02", "", "4"), ("8-K", "2026-04-02", "3.02,9.01", "", "5"), ("424B5", "2026-02-10", "", "333-1", "2"), ("EFFECT", "2026-01-20", "", "333-1", "1"), ("S-3", "2026-01-05", "", "333-1", "0"), ("10-K", "2025-02-01", "", "", "9")]
+        L = L if url.endswith("1000.json") else L[-1:]
+        return {"filings": {"recent": {k: [f"0001-26-00000{x[4]}" if k == "accessionNumber" else "a.htm" if k == "primaryDocument" else x[i] for x in L] for i, k in enumerate(("form", "filingDate", "items", "fileNumber", "accessionNumber", "primaryDocument"))}}}
     if "frames" in url:
         return {"data": [{"cik": 1000 + i, "val": 1e8 + i} for i in range(300)]} if "Revenues" in url or "NetIncome" in url else None
     if params and params.get("q"):
@@ -206,9 +215,11 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert out["em"] == {"n": [3, 3], "cls": ["em dn", "em dn", "em up"], "tip": "Wyniki 28.10.2026|po sesji · kwartał do 30.09.2026|Zysk na akcję 3.00 $|Prognoza 2.50 $|Wobec prognozy lepiej o 20%|Sprzedaż 320.0 mln $|Sprzedaż rok do roku +45%|Zysk netto −10.0 mln $", "off": True, "key": True, "old": ["2025-11-05", True, None], "race": True}
     assert out["start"] == ["tm pulpit null", "tm pulpit null", "bz pulpit null", "tm pulpit null", "sg,tm,j"]
     assert out["nav"] == {"tm": True, "o": 8, "s": 4, "m": 3, "hash": "#j", "my": ["tm", "listy", "my"], "q": "tmQ"}
+    assert out["kap"] == {"km": ["2,1,4,4,1", 0.08, 2, 0], "warn": "⚠ Uwaga: częste emisje akcj", "big": "🔴 wysokie", "em": "Akcje,Prywatna,Prywatna,ATM", "atm": True, "sh": "30.09.2026 akcji 40.0 mln", "bars": 9, "move": True,
+                          "cost": "8.0%", "lines": 2, "debt": "30.09.2026 dług 500.0 mln $ odsetki 10.0 mln $", "calm": [False, "🟡 średnie"], "mk": ["kredyt", 5, True], "rng": True, "card": [True, True, True], "go": ["tm", "AAA", "dodruk"], "pd": [2, True, ""]}
     tm = out["tm"]
     assert tm.pop("bad") == [] and tm.pop("er") == " 2024 2025 2026|1 kw. do 03 1.00 2.00 3.00|2 kw. do 06 1.10 2.10 3.10|3 kw. do 09 1.20 2.20 3.20|4 kw. do 12 1.30 2.30 4.00*|Rok 4.60 8.60 13.00*"
-    assert tm == {"errs": 12, "spx": True, "heat": True, "news": [2, 1, 1, 1], "topic": 1, "nvda": "NVDA", "filter": [True, True, True, 2], "sort": True, "col": ["dc", True], "fdel": True, "file": "filtr-spolek.csv", "csv": [True, True],
+    assert tm == {"errs": 13, "spx": True, "heat": True, "news": [2, 1, 1, 1], "topic": 1, "nvda": "NVDA", "filter": [True, True, True, 2], "sort": True, "col": ["dc", True], "fdel": True, "file": "filtr-spolek.csv", "csv": [True, True],
                   "up": "AAA", "dn": "Spadają", "list": ["AAA,AAB,AAC", True, "o0", 0], "mine": "AAA,AAB", "ev": [4, 2, 1, True, 2], "cal": True, "eco": "Inflacja CPI, rok|3.1", "none": True, "hits": "AAA", "cmd": ["mapa", None], "cmd2": ["AAB", "finanse", True],
                   "facts": [True, True], "web": False, "own": True, "chart": True, "keep": True, "news1": "https:", "fa": "Zysk brutto 53.0 50.0 51.0 52.0", "fcf": "Wolna gotówka 20.0 20.0 20.0 20.0", "fy": "Gotówka z działalności 120.0 120.0", "beta": True,
                   "cmp": "AAA,SPY,XLK", "cmp2": [4, 4, 3], "hp": True, "draw": [1, 1, 0], "rsi": True, "net": True, "cf": True, "back": True, "from": True, "xss": True}
