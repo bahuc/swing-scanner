@@ -371,6 +371,55 @@ def test_telegram_laczy_sie_sam(sc, db, monkeypatch):
     assert sc.tg_connect() and len(sent) == 1                                             # powitanie tylko raz
 
 
+def test_kanal_dla_znajomych(sc, db, clock, monkeypatch):
+    clock.set(2026, 12, 21, 11, 0)
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")
+    db.put("private/tg_chat", "77")
+    db.put("private/alert_state", {"date": "2026-12-21", "keys": [], "seen": {"moment:ok:OLD": "2026-12-20"}, "seeded": True})
+    ups, own, chan, real, okc = [], [], [], sc.requests.get, [True]
+    monkeypatch.setattr(sc.requests, "get", lambda url, **k: types.SimpleNamespace(status_code=200, json=lambda: {"result": ups}) if "getUpdates" in url else real(url, **k))
+    monkeypatch.setattr(sc, "tg_send", lambda text, silent=False, chat=None: (chan.append((chat, text)) or okc[0]) if chat else (own.append(text) or True))
+    monkeypatch.setattr(sc, "yahoo_quotes", lambda t: [{"symbol": x, "marketCap": 5e9} for x in t])
+    add = lambda n, who, st="administrator", cid=-1001, post=True, typ="channel": ups.append({"update_id": n, "my_chat_member": {
+        "from": {"id": who}, "chat": {"id": cid, "type": typ, "title": "Sygnały"}, "new_chat_member": {"status": st, "can_post_messages": post}}})
+    add(1, 666, cid=-666)                                                                # obca osoba dodała bota do swojego kanału
+    add(2, 77, cid=-5, typ="group")                                                       # grupa to nie kanał
+    assert sc.tg_channel(force=True) is None and own == chan == [] and db.get("private/tg_channel") is None
+    add(3, 77, post=False)
+    assert sc.tg_channel(force=True) is None and len(own) == 1 and "nie może tam pisać" in own[0]
+    add(4, 77)
+    assert sc.tg_channel(force=True) == "-1001" and chan[0][0] == "-1001" and "Kanał podłączony" in own[-1]
+    assert sc.tg_channel(force=True) == "-1001" and len(chan) == 1 and len(own) == 2       # powitanie tylko raz
+    # właściciel: ★ LOW, pozycja POS i kapitał 7777 $ nie trafiają na kanał
+    low = dict(GOOD, ticker="LOW", score=30.0, live={"p": 20.0, "chg": 0.2, "rvol": 1})
+    pos = dict(GOOD, ticker="POS", score=30.0, live={"p": 15.0, "chg": 0.0})
+    sc.USER_STATE.update(watch=["LOW"], open_trades=[{"t": "POS", "st": 18, "tg": 40}], acc=7777, risk=1, closed=[("2026-12-01", -500)])
+    res = {"results": [dict(GOOD, ticker="NEW"), dict(GOOD, ticker="OLD"), low, pos]}
+    own.clear(), chan.clear()
+    sc.run_alerts("live", res)
+    assert all(x in own[0] for x in ("Twojego stopu", "LOW", "NEW", "Masz 7777 $")) and "OLD" not in own[0]
+    txt = chan[0][1]
+    assert len(chan) == 1 and "NEW: dobry czas" in txt and "Przykład dla 1000 $" in txt
+    assert not any(x in txt for x in ("LOW", "POS", "OLD", "7777", "7277", "★", "Masz", "Twoj", "stopu 18"))
+    assert sc.PUBLIC["on"] is False
+    sc.run_alerts("live", res)
+    assert len(chan) == 1 and len(own) == 1                                              # bez powtórek
+    okc[0] = False                                                                       # kanał chwilowo nie działa: właściciel dostaje swoje, kanał przy następnej okazji
+    res2 = {"results": [dict(GOOD, ticker="TWO")]}
+    sc.run_alerts("live", res2)
+    okc[0] = True
+    sc.run_alerts("live", res2)
+    assert [("TWO" in x[1]) for x in chan] == [False, True, True] and len(own) == 2
+    add(5, 77, st="left")
+    assert sc.tg_channel(force=True) is None and "odłączony" in own[-1]
+    n = len(chan)
+    sc.run_alerts("live", {"results": [dict(GOOD, ticker="THREE")]})
+    assert len(chan) == n and "THREE" in own[-1]
+    monkeypatch.setattr(sc, "channel_alerts", lambda *a: 1 / 0)                          # awaria kanału nie zatrzymuje skanera
+    sc.run_alerts("live", {"results": [dict(GOOD, ticker="FOUR")]})
+    assert "FOUR" in own[-1]
+
+
 def test_sygnaly_bez_prywatnych_i_sprzed_zakladki(sc, db, clock, monkeypatch):
     clock.set(2026, 12, 23, 11, 0)
     low = dict(GOOD, score=10.0)

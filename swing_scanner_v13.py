@@ -51,7 +51,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.10"
+VERSION = "v25.11"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -5916,30 +5916,31 @@ def quiet_now():
     return (a <= h or h < b) if a > b else (a <= h < b)
 
 
-def tg_send(text, silent=False):
-    tok = tg_token()
+def tg_send(text, silent=False, chat=None):
+    """chat = kanał dla znajomych; bez niego wiadomość idzie do właściciela."""
+    src, tok = "telegram_kanal" if chat else "telegram", tg_token()
     if not tok:
         SOURCE_STATUS["telegram"] = "pominięte (brak TELEGRAM_BOT_TOKEN)"
         return False
-    chat = tg_chat_id()
-    if not chat:
+    to = chat or tg_chat_id()
+    if not to:
         SOURCE_STATUS["telegram"] = "brak czatu (uruchom test Telegrama)"
         return False
     if len(text) > 3900:                               # limit Telegrama: dziel między spółkami zamiast ucinać koniec
         cut = max(text.rfind("\n\n", 0, 3900), 0) or 3900
-        return tg_send(text[:cut], silent) and tg_send(text[cut:].lstrip("\n"), silent)
+        return tg_send(text[:cut], silent, chat) and tg_send(text[cut:].lstrip("\n"), silent, chat)
     try:
         r = requests.post(f"https://api.telegram.org/bot{tok}/sendMessage",
-                          json={"chat_id": chat, "text": text, "disable_web_page_preview": True,
+                          json={"chat_id": to, "text": text, "disable_web_page_preview": True,
                                 "disable_notification": bool(silent)}, timeout=20)
         if not r.ok:
-            SOURCE_STATUS["telegram"] = f"błąd {r.status_code}"
+            SOURCE_STATUS[src] = f"błąd {r.status_code}"
             print("  ! Telegram:", tg_redact(r.text[:200]))
             return False
-        SOURCE_STATUS["telegram"] = "ok"
+        SOURCE_STATUS[src] = "ok"
         return True
     except Exception as e:
-        SOURCE_STATUS["telegram"] = "błąd"
+        SOURCE_STATUS[src] = "błąd"
         print("  ! Telegram:", tg_redact(e))
         return False
 
@@ -5958,6 +5959,64 @@ def tg_connect():
                    "gdy o małej spółce zrobi się głośno na Reddicie albo gdy Twoja pozycja dojdzie do stopu.")
 
 
+# Kanał dla znajomych: te same sygnały co u właściciela, ale bez jego ★, pozycji i kapitału
+CHAN = {"ts": 0.0, "id": None}
+CHAN_EVERY = 600                                   # s: co ile sprawdzamy, czy właściciel dodał bota do kanału albo go usunął
+
+
+def tg_channel(force=False):
+    """ID kanału albo None. Kanał podłącza się sam, gdy właściciel doda do niego bota jako administratora.
+    Liczy się tylko właściciel (Telegram podaje, kto dodał bota), więc nikt obcy nie podepnie swojego kanału."""
+    if not force and time.time() - CHAN["ts"] < CHAN_EVERY:
+        return CHAN["id"]
+    CHAN["ts"] = time.time()
+    own, cur = tg_chat_id(), fb_get("private/tg_channel")
+    if cur is None and CHAN["id"]:                     # baza chwilowo nie odpowiada: zostaje to, co znamy
+        return CHAN["id"]
+    cur = cur or {}
+    cid, last = cur.get("id"), cur.get("u") or 0
+    try:
+        ups = requests.get(f"https://api.telegram.org/bot{tg_token()}/getUpdates", params={"offset": -100}, timeout=20).json().get("result", [])
+    except Exception as e:
+        print("  ! Telegram, kanał:", tg_redact(e))
+        ups = []
+    new, right = cid, True
+    for u in ups:
+        m = u.get("my_chat_member") or {}
+        c, st = m.get("chat") or {}, m.get("new_chat_member") or {}
+        if u.get("update_id", 0) <= last or c.get("type") != "channel" or not own or str((m.get("from") or {}).get("id")) != str(own):
+            continue
+        last = u["update_id"]
+        if st.get("status") == "administrator":
+            new, right = str(c["id"]), bool(st.get("can_post_messages"))
+        elif str(c["id"]) == new:
+            new, right = None, True
+    if last != (cur.get("u") or 0):
+        if new and not right:
+            tg_send("⚠️ Bot jest na kanale, ale nie może tam pisać. Wejdź w ustawienia kanału → Administratorzy → bot i włącz publikowanie wiadomości.")
+            new = None
+        # najpierw zapis (gdyby baza nie odpowiadała, powitanie nie będzie się powtarzać), potem wiadomości
+        if not fb_put("private/tg_channel", {"id": new, "u": last}, critical=False):
+            new = cid
+        elif new and new != cid:
+            chan_seed()
+            if tg_send(f"👋 Tu będą przychodzić sygnały ze Swing Scannera: spółki z USA, które właśnie spełniają nasze warunki. "
+                       f"To pomysły do sprawdzenia, nie porada.\n\nWszystkie sygnały i ich wyniki: {SITE}", chat=new):
+                tg_send("✅ Kanał podłączony. Nowe sygnały będą szły też tam, bez Twoich ★, pozycji i kapitału. Możesz wysłać znajomym link z zaproszeniem.")
+        elif cid and not new:
+            tg_send("Kanał odłączony. Sygnały przychodzą teraz tylko tutaj.")
+    CHAN["id"] = new
+    return new
+
+
+def chan_seed():
+    """Kanał zaczyna od nowych sygnałów: to, co już wysłano właścicielowi, uznajemy za znane."""
+    st = fb_get("private/alert_state") or {}
+    st = {"date": st.get("date"), "keys": st.get("keys") or [], "seen": st.get("seen") or {}, "ok": 1}
+    fb_put("private/alert_state_ch", st, critical=False)
+    return st
+
+
 def telegram_test():
     if not tg_token():
         sys.exit("Brak sekretu TELEGRAM_BOT_TOKEN w GitHubie (Settings → Secrets and variables → Actions).")
@@ -5966,6 +6025,7 @@ def telegram_test():
         sys.exit("Nie znalazłem Twojej rozmowy z botem. Otwórz bota w Telegramie, naciśnij Start (albo napisz „hej”) "
                  "i uruchom ten test ponownie w ciągu doby.")
     ok = tg_send("✅ Swing Scanner: połączenie z Telegramem działa. Alerty będą przychodzić tutaj.")
+    tg_channel(force=True)
     print("Wiadomość testowa wysłana." if ok else "Nie udało się wysłać wiadomości testowej.")
     if not ok:
         sys.exit(1)
@@ -6025,6 +6085,9 @@ def risk_base(acc, closed, year):
     return base
 
 
+PUBLIC = {"on": False}                             # True tylko podczas układania wiadomości na kanał
+
+
 def plan_text(price, n):
     """Plan do wiadomości: wejście, cena wyjścia gdy się nie uda (stop 2N), ile kupić przy ryzyku 2% kapitału i strata, gdyby włożyć całość."""
     d = 4 if price < 1 else 2
@@ -6032,6 +6095,11 @@ def plan_text(price, n):
     buy = f"   🟢 Wejście: {price:.{d}f} $\n"
     if not n or stop <= 0:
         return buy + "   🔴 Stop: zbyt duże wahania, brak sensownego poziomu"
+    if PUBLIC["on"]:                                   # na kanał bez kapitału i strat właściciela
+        q = min(CAPITAL * RISK_1N / 100 / n, CAPITAL / price)
+        q = math.floor(q + 1e-9) if q >= 1 else math.floor(q * 1000) / 1000
+        return (f"{buy}   🔴 Jak się nie uda, wyjdź po: {stop:.{d}f} $ (−{2 * n / price * 100:.1f}%)\n"
+                f"   Przykład dla {CAPITAL:.0f} $: {q:g} szt. za {q * price:.0f} $, strata na stopie ok. {q * 2 * n:.0f} $" + (" (ułamek akcji)" if q < 1 else ""))
     acc, risk = USER_STATE.get("acc") or CAPITAL, USER_STATE.get("risk") or RISK_1N
     base = risk_base(acc, USER_STATE.get("closed") or [], now_eastern().year)
     q = min(base * risk / 100 / n, acc / price)
@@ -6175,7 +6243,65 @@ def too_small(alerts, done, mine):
     return out, caps
 
 
+HEADS = {"premarket": "Premarket", "full": "Skan po sesji", "quick": "Skan w trakcie sesji", "live": "W trakcie sesji", "buzz": "Głośno na Reddicie"}
+
+
 def run_alerts(kind, payload):
+    own_alerts(kind, payload)
+    try:                                               # kłopot z kanałem nie może zatrzymać skanera ani wiadomości właściciela
+        if FB["url"] and tg_token() and tg_chat_id():
+            channel_alerts(kind, payload)
+    except Exception as e:
+        print(f"  ! kanał pominięty: {e.__class__.__name__}: {tg_redact(e)}")
+
+
+def channel_alerts(kind, payload):
+    """Wiadomości na kanał liczone od zera: bez ★, pozycji i kapitału właściciela, z własną listą już wysłanych."""
+    chat = tg_channel()
+    if not chat:
+        return
+    try:
+        min_score, pm_gap = float(os.environ.get("ALERT_MIN_SCORE") or 70), float(os.environ.get("ALERT_PM_GAP") or 0.04)
+    except ValueError:
+        min_score, pm_gap = 70.0, 0.04
+    st, now = fb_get("private/alert_state_ch"), now_eastern().date()
+    if not st:                                         # brak zapisu: nie zasypuj kanału starymi sygnałami
+        st = chan_seed()
+    day, cut = now.isoformat(), (now - dt.timedelta(days=ALERT_REPEAT_DAYS)).isoformat()
+    sent = set(st.get("keys") or []) if st.get("date") == day else set()
+    seen = {k: d for k, d in (st.get("seen") or {}).items() if d > cut}
+    mine = watch_tickers()
+    names = {r["ticker"]: r.get("name") for r in payload.get("results") or [] if r["ticker"] in mine}
+    funds = set(names) - set(drop_funds(names)) if names else set()              # ETF jest w wynikach tylko dlatego, że ma ★
+    try:
+        PUBLIC["on"] = True
+        ready = [(k, x) for k, x in build_alerts(kind, payload, PREV.get("latest"), min_score, pm_gap, set(), {}) if k.split(":")[-1] not in funds
+                 and k not in sent and k not in seen and k.replace("moment:ok:", "moment:best:") not in seen]
+    finally:
+        PUBLIC["on"] = False
+    small, caps = too_small(ready, set(), set())
+    lines = []
+    for key, text in ready:
+        t = key.split(":")[-1]
+        if t in small:
+            continue
+        c = caps.get(t)
+        if c and key.startswith(("pm", "buzz:")):
+            text += f"\n   Wartość spółki: {c / 1e9:.1f} mld $" if c >= 1e9 else f"\n   Wartość spółki: {c / 1e6:.0f} mln $"
+        if key.startswith(("moment:", "buzz:")):
+            seen[key] = day
+        else:
+            sent.add(key)
+        lines.append(text)
+    if not lines:
+        return
+    head = "Poza sesją: " + payload.get("session_pl", "") if kind == "ext" else HEADS.get(kind, kind)
+    if tg_send(f"Swing Scanner · {head}\n\n" + "\n\n".join(lines) + f"\n\n{SITE}" + ("#bz" if kind == "buzz" else ""), silent=quiet_now(), chat=chat):
+        fb_put("private/alert_state_ch", {"date": day, "keys": sorted(sent), "seen": seen, "ok": 1}, critical=False)
+        print(f"Kanał: wysłane {len(lines)}")
+
+
+def own_alerts(kind, payload):
     if not FB["url"]:
         return
     if not tg_token():
@@ -6230,7 +6356,7 @@ def run_alerts(kind, payload):
         if kind != "live":
             print("Alerty: brak nowych.")
         return
-    head = {"premarket": "Premarket", "full": "Skan po sesji", "quick": "Skan w trakcie sesji", "live": "W trakcie sesji", "buzz": "Głośno na Reddicie"}.get(kind, kind)
+    head = HEADS.get(kind, kind)
     if kind == "ext":
         head = "Poza sesją: " + payload.get("session_pl", "")
     ok = tg_send(f"Swing Scanner · {head}\n\n" + "\n\n".join(lines) + f"\n\n{SITE}" + ("#bz" if kind == "buzz" else ""), silent=quiet_now())
@@ -6908,7 +7034,11 @@ def run_loop(args, out_dir):
     t_end = time.time() + args.loop_minutes * 60
     fb_init()
     if not getattr(args, "no_alerts", False):
-        tg_connect()
+        if tg_connect():
+            try:
+                tg_channel(force=True)
+            except Exception as e:
+                print(f"  ! kanał pominięty: {e.__class__.__name__}: {tg_redact(e)}")
     signals()                                   # przy starcie sprząta też sygnały wysłane bez spełnienia warunków
     last_quick = 0.0
     full_tried = False
