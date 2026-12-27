@@ -225,6 +225,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert out["kasa"] == {"kom": True, "ah": 2, "obca": 0, "zz": {"p": 8.5, "src": "zamknięcie"}, "stop": ["ZZQ"],
                            "stare": [False, True, False, False, False, False, False], "plan": [True, False, True, True],
                            "ses": ["night", "pre", "regular", "after", "closed", "closed", "night", "closed", "regular"]}
+    assert out["fut"]["time"] and out["fut"]["once"] == 2 and out["fut"]["rows"][0].startswith("S&P 500, futures 7,490") and out["fut"]["rows"][1].startswith("Nasdaq, futures 28,24")
     assert out["odsw"] == [0, 1, True, False, True, True, "25.9"]          # nic nie zatrzymuje odświeżania na stałe
     assert out["halt"] == [True, True, "NEW"]              # świeższe wstrzymania zastępują starsze, a starsze nie nadpisują nowych
     assert out["szer"] == []                               # nic nie wystaje poza okna przy 1100–1600 px
