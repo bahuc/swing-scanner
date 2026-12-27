@@ -292,6 +292,19 @@ def test_zakladka_glosno(sc, db, clock, monkeypatch):
     clock.advance(300)
     sc.buzz_safe("live")
     assert "/swing/buzz" in db.puts and "/swing/buzz_track" not in db.puts
+    clock.set(2026, 12, 26, 12, 0)                                                      # sobota: nowe wpisy, bez wiadomości i bez statystyk giełdowych
+    ape["ABCD"] = dict(ape["ABCD"], mentions=44)
+    sc.EXTRA.pop("ape", None)
+    monkeypatch.setattr(sc, "run_alerts", lambda *a: pytest.fail("w weekend bez wiadomości"))
+    db.puts.clear()
+    sc.buzz_safe("closed")
+    z = {r["ticker"]: r for r in db.get("swing/buzz/rows")}["ABCD"]
+    assert z["m"] == 44 and z["hist"][-1] == 44 and "2026-12-26" in db.get("swing/buzz_hist") and "/swing/buzz_track" not in db.puts
+    n = len(db.puts)
+    clock.advance(300)
+    sc.BUZZ["ts"] = 0                                                                   # nowe uruchomienie na GitHubie: czas ostatniego odświeżenia jest w bazie
+    sc.buzz_safe("closed")
+    assert len(db.puts) == n
     monkeypatch.setattr(sc, "fetch_apewisdom", lambda *a, **k: 1 / 0)                   # awaria źródła nie psuje skanu
     clock.advance(600)
     sc.buzz_safe("live")

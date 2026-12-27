@@ -51,7 +51,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.14"
+VERSION = "v25.15"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -5720,16 +5720,16 @@ def after_scan(mode, recs):
 
 
 def buzz_safe(mode, alerts=False):
-    """mode: full/quick po skanie; live i ext (w sesji i poza nią) najwyżej co BUZZ_EVERY sekund."""
+    """mode: full/quick po skanie; live, ext i closed (w sesji, poza nią i w weekend) najwyżej co BUZZ_EVERY sekund."""
     try:
         if not FB["url"]:
             return
-        if mode in ("live", "ext"):
-            last = max(BUZZ["ts"], (fb_get("swing/buzz/generated_ts") or 0) if mode == "ext" else 0)
+        if mode in ("live", "ext", "closed"):
+            last = max(BUZZ["ts"], (fb_get("swing/buzz/generated_ts") or 0) if mode != "live" else 0)
             if time.time() - last < BUZZ_EVERY - 20:
                 return
             BUZZ["ts"] = time.time()                       # także po nieudanej próbie: nie ponawiamy co minutę
-        ape = fetch_apewisdom(2) if mode == "live" else EXTRA.get("ape")
+        ape = fetch_apewisdom(2) if mode in ("live", "closed") else EXTRA.get("ape")
         if ape and run_buzz(ape, full=mode == "full") and alerts:
             run_alerts("buzz", {"results": BUZZ["rows"]})
     except Exception as e:
@@ -7155,8 +7155,10 @@ def run_loop(args, out_dir):
                     continue
                 break                                   # noc / po sesji: jeden przebieg na uruchomienie
             else:
-                print("Przerwa w handlu USA: odświeżam tylko Terminal (waluty, krypto, newsy) i kończę pętlę.")
+                print("Przerwa w handlu USA: odświeżam Terminal (waluty, krypto, newsy) i Reddita, i kończę pętlę.")
                 term_safe("closed")
+                if not getattr(a, "no_social", False):
+                    buzz_safe("closed")                 # na Reddicie piszą też w weekend; bez wiadomości na Telegram, bo giełda stoi
                 break
         except SystemExit as e:                     # błąd jednego przebiegu nie kończy pętli w sesji
             print(f"  ! przebieg przerwany: {e}")

@@ -74,8 +74,12 @@ def test_noc_jeden_przebieg_bez_nastepnej_tury(loop):
     assert loop(2026, 12, 23, 1, 0, 0) == ([("ext", "01:00")], False)
 
 
-def test_weekend_nic_nie_robi(loop):
+def test_weekend_bez_skanu_ale_terminal_i_reddit(loop, sc, monkeypatch):
+    done = []
+    monkeypatch.setattr(sc, "term_safe", lambda m: done.append(("terminal", m)))
+    monkeypatch.setattr(sc, "buzz_safe", lambda m, *a, **k: done.append(("reddit", m)))
     assert loop(2026, 12, 26, 12, 0, 0) == ([], False)
+    assert done == [("terminal", "closed"), ("reddit", "closed")]
 
 
 def test_po_sesji_pelny_skan_raz_dziennie(loop, db):
