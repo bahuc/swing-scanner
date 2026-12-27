@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v25.13</title>
+<title>Swing Scanner v25.14</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#050607">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -225,7 +225,7 @@
   footer{padding:14px 24px 30px;color:var(--muted);font-size:12px}
   svg text{fill:var(--muted);font-size:10px}
 </style>
-<link rel="stylesheet" href="terminal.css?v=25.13">
+<link rel="stylesheet" href="terminal.css?v=25.14">
 </head>
 <body data-g="t">
 <div id="cmd"><span class="pr" aria-hidden="true">&gt;</span><form id="cmdF" autocomplete="off"><input id="tmQ" type="search" placeholder="szukaj, np. NVDA" aria-label="Znajdź spółkę albo okno" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="search"><div id="tmHits" hidden></div></form><div id="cmdS"></div></div>
@@ -233,7 +233,7 @@
 <div id="fnbar" hidden></div>
 <header>
   <div>
-    <h1>Swing Scanner<small>v25.13</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v25.14</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -350,7 +350,7 @@
   To filtr do generowania pomysłów, nie rekomendacja kupna/sprzedaży ani doradztwo inwestycyjne. Dane z darmowych źródeł mogą być opóźnione lub niepełne.
 </footer>
 <script src="config.js"></script>
-<script src="terminal.js?v=25.13"></script>
+<script src="terminal.js?v=25.14"></script>
 <script>          // bez terminal.js (np. raport zapisany na dysku) reszta strony ma działać dalej
 if(typeof tmInit !== 'function'){ ['renderTM', 'tmPoll', 'tiLoad', 'tmCo', 'tmOpen', 'tmGo', 'fnBar', 'kmPoll', 'kmFlags'].forEach(k => window[k] = () => {}); window.kmList = () => []; window.gfTag = () => ''; window.kmSec = () => ''; Object.assign(window, {TM: null, tmCard: null, SX: {}, SETS: {ql(){}}}); }
 </script>
@@ -1983,7 +1983,7 @@ async function loadBT(force){
   if(!force && BT && Date.now() - btLoadedAt < 600000) return;
   try{
     const b = await (await fetch(`${DB}/swing/backtest.json`, {cache: 'no-store'})).json();
-    if(b){ BT = normBT(b); btLoadedAt = Date.now(); try { localStorage.setItem('swing_bt', JSON.stringify(BT)); } catch(e) {} if(tab === 'bt') renderBT(); else if(tab === 'tt') renderTurtle(); else if(tab === 'mf') renderMF(); }
+    if(b){ BT = normBT(b); btLoadedAt = Date.now(); try { localStorage.setItem('swing_bt', JSON.stringify(BT)); } catch(e) {} if(tab === 'bt' || tab === 'tt' || tab === 'mf') softRender(); }
     else if(tab === 'bt') renderBT();
   }catch(e){}
 }
@@ -2606,7 +2606,16 @@ function loadData(d){
   DATA = d; selected = null; $('#detail').classList.remove('open'); init();
 }
 // Odświeżenie danych w tle nie może przeszkadzać: nie przerywa pisania, zachowuje formularz i przewinięcie tabel.
-let renderDue = false;
+let renderDue = false, lastTouch = 0;
+['input', 'change', 'keydown', 'pointerdown', 'focusin'].forEach(k => document.addEventListener(k, () => { lastTouch = Date.now(); }, true));
+// Telefon po uśpieniu potrafi zostawić pobieranie bez odpowiedzi. Bez limitu czasu takie okno nie odświeżyłoby się już nigdy.
+const inflight = new Set(), rawFetch = window.fetch.bind(window);
+window.fetch = (u, o = {}) => {
+  if(!DB || !String(u).startsWith(DB)) return rawFetch(u, o);
+  const c = new AbortController(), put = !!o.method && o.method !== 'GET', end = () => { clearTimeout(id); inflight.delete(c); }, id = setTimeout(() => c.abort(), 60000);
+  if(!put) inflight.add(c);
+  return rawFetch(u, {...o, signal: c.signal}).then(r => { const j = r.json.bind(r); r.json = () => j().finally(end); if(!r.ok) end(); return r; }, e => { end(); throw e; });
+};
 function keepUI(box, allInputs, fn){
   const wraps = () => [...box.querySelectorAll('.tablewrap')], left = wraps().map(w => w.scrollLeft), top = box.scrollTop;
   const vals = [...box.querySelectorAll('input[id],select[id],textarea[id]')].filter(e => e.type !== 'checkbox' && (allInputs || (e.tagName !== 'SELECT' && e.value !== e.defaultValue))).map(e => [e.id, e.value]);
@@ -2616,12 +2625,14 @@ function keepUI(box, allInputs, fn){
   box.scrollTop = top;
 }
 function softRender(){
-  const a = document.activeElement, typing = box => !!a && box.contains(a) && a.matches('input:not([type=checkbox]),select,textarea');
+  const a = document.activeElement, typing = box => !!a && box.contains(a) && a.matches('input:not([type=checkbox]),select,textarea') && (tab === 'j' || Date.now() - lastTouch < 30000);          // samo zaznaczone pole nie zatrzymuje odświeżania; w Dzienniku czekamy zawsze
   const box = document.querySelector('section.tab:not([hidden]) .pad') || $('#tableArea'), det = $('#detail');
   renderDue = typing(box) || typing(det) || !!rzDrag || !!(colDrag && colDrag.on);
   if(renderDue) return;
+  const back = a && a.id && a !== document.body && (box.contains(a) || det.contains(a)) ? [a.id, a.selectionStart, a.selectionEnd] : null;
   keepUI(box, tab === 'j', renderTab);
   if(selected && DATA && DATA.results.find(r => r.ticker === selected)) keepUI(det, false, () => openDetail(selected));
+  if(back && document.activeElement !== a){ const e = document.getElementById(back[0]); if(e){ const was = lastTouch; e.focus({preventScroll: true}); try{ if(back[1] != null) e.setSelectionRange(back[1], back[2]); }catch(x){} lastTouch = was; } }
 }
 // małe swing/live: same ceny, dokładane do ostatniego pełnego wyniku
 let LQ = {}, lqTs = 0;        // ostatnie ceny na żywo wszystkich spółek, także tych z zakładek Głośno, Sygnały i Żółw
@@ -2672,6 +2683,17 @@ if(LIVE){
   pollStatus(); setInterval(pollStatus, 4000);
 }
 
+// Otwarta strona sama przechodzi na nową wersję, gdy nikt akurat jej nie używa. Jedna próba na wersję, więc nie wpadnie w pętlę.
+let verAt = Date.now(), verNew = '';
+const verOf = s => (/v(\d+(?:\.\d+)+)/.exec(s) || [])[1] || '';
+async function verPoll(){
+  if(!DB || LIVE || !location.protocol.startsWith('http')) return;
+  if(!verNew && Date.now() - verAt > 6e5){ verAt = Date.now(); try{ const v = verOf(await (await fetch('sw.js', {cache: 'no-store'})).text()); if(v && v !== verOf(document.title)) verNew = v; }catch(e){} }
+  if(!verNew || tab === 'j' || !$('#modal').hidden || (!document.hidden && Date.now() - lastTouch < 60000)) return;
+  try{ if(sessionStorage.getItem('swing_ver') === verNew) return; sessionStorage.setItem('swing_ver', verNew); }catch(e){ return; }
+  location.reload();
+}
+
 // ---- tryb zdalny: wyniki z Firebase Realtime Database (telefon / GitHub Pages) ----
 let remoteTs = null;
 async function remotePoll(force){
@@ -2687,6 +2709,7 @@ async function remotePoll(force){
     if(force || key !== remoteTs){
       const d = normalize(await (await fetch(`${DB}/swing/latest.json`, {cache:'no-store'})).json());
       if(d && d.results){
+        if(remoteTs) btLoadedAt = 0;          // nowy skan = nowe statystyki
         remoteTs = key;
         try{ localStorage.setItem('swing_cache', JSON.stringify(d)); }catch(e){}
         await getLive(d).catch(() => {});
@@ -2707,10 +2730,14 @@ if(REMOTE){
   $('#btnRefresh').onclick = () => { remotePoll(true); pmPoll(true); syncNow(); };
   $('#liveNote').textContent = 'W czasie sesji USA ceny odświeżają się co ok. minutę, pełne przeliczenie co 30 min, poza sesją co 15 min';
   remotePoll(true); setInterval(() => remotePoll(false), 15000);
-  document.addEventListener('visibilitychange', () => { if(!document.hidden){ remotePoll(false); pmPoll(false); syncNow(); } });
 }
 kmPoll(); setInterval(kmPoll, 60000);
-if(DB && !LIVE){ pmPoll(true); setInterval(() => pmPoll(false), 30000); bzPoll(); setInterval(bzPoll, 60000); sgPoll(); setInterval(sgPoll, 60000); const s2T = () => { if(tab === 'sim2') s2Poll(); if(tab === 'tt2') t2Poll(); if(tab === 'pd') pdPoll(); if(tab === 'tm'){ tmPoll(); if(tmCard) tmCo(tmCard); } if(tab === 'top' || tab === 'bear') topPoll(); }; s2T(); setInterval(s2T, 60000); syncNow(); setInterval(syncNow, 60000); }
+if(DB && !LIVE){ pmPoll(true); setInterval(() => pmPoll(false), 30000); bzPoll(); setInterval(bzPoll, 60000); sgPoll(); setInterval(sgPoll, 60000); const s2T = () => { if(tab === 'bt' || tab === 'tt' || tab === 'mf') loadBT(false); if(tab === 'sim2') s2Poll(); if(tab === 'tt2') t2Poll(); if(tab === 'pd') pdPoll(); if(tab === 'tm'){ tmPoll(); if(tmCard) tmCo(tmCard); } if(tab === 'top' || tab === 'bear') topPoll(); }; s2T(); setInterval(s2T, 60000); syncNow(); setInterval(syncNow, 60000);
+  // powrót do aplikacji albo internetu: stare, wiszące pobierania przerywamy i od razu bierzemy świeże dane w każdej zakładce
+  let hid = 0; const wake = () => { if(document.hidden) return; if(hid && Date.now() - hid > 20000) inflight.forEach(c => c.abort()); hid = 0; setTimeout(() => { remotePoll(false); pmPoll(false); bzPoll(); sgPoll(); s2T(); syncNow(); verPoll(); }, 60); };
+  document.addEventListener('visibilitychange', () => { if(document.hidden) hid = Date.now(); else wake(); });
+  window.addEventListener('pageshow', e => { if(e.persisted) wake(); }); window.addEventListener('online', wake);
+  setInterval(verPoll, 60000); }
 if('serviceWorker' in navigator && location.protocol.startsWith('http') && !LIVE){ navigator.serviceWorker.register('sw.js').catch(() => {}); }
 
 { const h = location.hash.slice(1); if(['scan', 'mf', 'tm', 'top', 'bear', 'bz', 'pd', 'sg', 'sim', 'sim2', 'pm', 'bt', 'j', 'tt', 'tt2', 'rules'].includes(h)) tab = h;

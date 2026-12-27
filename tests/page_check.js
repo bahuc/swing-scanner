@@ -376,6 +376,11 @@ srv.listen(0, '127.0.0.1', async () => {
         for(const k of Object.keys(WM)){ tmGo(k); await new Promise(z => setTimeout(z, 60)); document.querySelectorAll('#tmArea .wx').forEach(x => { const r = x.getBoundingClientRect(); x.querySelectorAll('table, svg, .wkv, .wtool').forEach(e => { const d = Math.round(e.getBoundingClientRect().right - r.right); if(d > 1) o.push(`${w} ${k} ${e.tagName} +${d}`); }); }); }
         TM.q = q0; LZ['mk/j'] = LZ['zak/j'] = null; return o; }, w)); }
       out.szer = Z; await page.setViewportSize(vp); await page.evaluate(() => { tmGo('pulpit'); }); }
+    await page.route('**/swing/hang.json', () => {});
+    out.odsw = await page.evaluate(async () => { const o = [], vis = v => { Object.defineProperty(document, 'hidden', {value: v, configurable: true}); document.dispatchEvent(new Event('visibilitychange')); }, now = Date.now, zz = ms => new Promise(z => setTimeout(z, ms));
+      let end = 0; fetch(DB + '/swing/hang.json').catch(() => { end = 1; }); await zz(80); o.push(end); vis(true); Date.now = () => now() + 3e4; vis(false); await zz(150); Date.now = now; delete document.hidden; o.push(end);          // powrót do aplikacji przerywa wiszące pobieranie
+      setTab('sg'); const s = document.querySelector('#tabSG select'); s.focus(); softRender(); o.push(renderDue); lastTouch = now() - 31000; softRender(); o.push(renderDue, document.activeElement.id === s.id); lastTouch = 0; document.activeElement.blur();
+      o.push(verOf(document.title) === verOf(await (await fetch('sw.js')).text()), verOf('const CACHE = "swing-shell-v25.9";')); setTab('tm'); return o; });
     out.halt = await page.evaluate(() => { const a = [EV, HLT, TTS.halt, TTS.ev], now = Date.now() / 1000, has = t => EV.rows.filter(r => r[0] === 'halt').map(r => r[1]).join() === t;
       EV = {...EV, rows: [['fuzja', 'AAA', '2026-12-20', 'x', ''], ['halt', 'OLD', '2026-12-19', 'x', '']]}; HLT = [['halt', 'NEW', '2026-12-23', '10:00: gwałtowny ruch ceny', '']];
       TTS.ev = now; TTS.halt = now - 60; haltSet(); const o = [has('OLD')]; TTS.halt = now + 60; haltSet(); o.push(has('NEW'), EV.rows[0][1]); [EV, HLT, TTS.halt, TTS.ev] = a; return o; });

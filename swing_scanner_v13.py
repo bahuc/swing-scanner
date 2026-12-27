@@ -51,7 +51,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.13"
+VERSION = "v25.14"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -3965,6 +3965,8 @@ def term_update(mode):
     quotes = {}
     if mode == "closed":                                   # noc i weekend: czas na uzupełnienie kart
         out.append(f"wyniki finansowe {funds(sorted(fb_get('swing/term_idx') or {}))}")
+        ours = {r["ticker"]: (r.get("name") or "", (r.get("mcap") or 0) >= 2e10) for r in ((load_prev_latest() or {}).get("results") or []) if r.get("ticker")}
+        out.append(f"newsy spółek {cnews_update([(t, *v) for t, v in ours.items()], 60, 45)}")          # firmy ogłaszają różne rzeczy także w weekend
     elif (mode != "live" or now - TERM["mv_ts"] > TERM_MV_EVERY - 30):
         quotes = market_quotes(max_age=TERM_MV_EVERY)
         mv = term_movers(quotes) if quotes else None

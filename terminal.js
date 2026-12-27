@@ -69,13 +69,13 @@ async function tmPoll(){
 const tiLoad = () => { if(!TI && DB) tmPoll(); };
 async function tmCo(t){
   const c = CO[t]; if(!DB || (c && Date.now() / 1000 - c.ts < 300)) return;
-  if(!c) CO[t] = {ts: Date.now() / 1000, wait: 1};
+  if(!c) CO[t] = {ts: Date.now() / 1000, wait: 1}; else c.ts = Date.now() / 1000 - 240;
   try{ const k = encodeURIComponent(t), [co, fund, news] = await Promise.all([getJ('co/' + k), getJ('fund/' + k), getJ('cnews/' + k)]);
     CO[t] = {co, fund, news: arr(news && news.r).filter(x => x && x.t && /^https:\/\//.test(x.u)), nts: news && news.ts, ts: Date.now() / 1000}; }
   catch(e){ CO[t] = c && !c.wait ? c : {err: 1, ts: 0}; }
   tmAgain();
 }
-const coOf = t => { const z = CO[t]; if(!z) tmCo(t); const c = (z && z.co) || {}, r = SX[t], s = DATA && DATA.results.find(x => x.ticker === t), l = LQ[t] && LQ[t].p != null && LQ[t].ts >= (c.t || 0) ? LQ[t] : null;
+const coOf = t => { const z = CO[t]; tmCo(t); const c = (z && z.co) || {}, r = SX[t], s = DATA && DATA.results.find(x => x.ticker === t), l = LQ[t] && LQ[t].p != null && LQ[t].ts >= (c.t || 0) ? LQ[t] : null;
   return {z, c, f: (z && z.fund) || {}, r, s, live: l, p: l ? l.p : (r && r.p) ?? c.p ?? (s && s.price), chg: l ? l.chg : (r && r.c) ?? c.c ?? (s && s.ret_1d), n: c.n || (r && r.n) || (s && s.name) || ''}; };
 
 // ===================== części wspólne: okno, tabela, lista =====================
@@ -392,7 +392,7 @@ function wPorow(A, t){
   const R = S.slice().sort((a, b) => (b.P ? b.P[b.P.length - 1][1] : -9) - (a.P ? a.P[a.P.length - 1][1] : -9));
   tmPut($('#hsL'), `<div class="lgd big2">${R.map(s => `<span><i style="background:${s.c}"></i><b>${esc(s.n)}</b> ${s.P ? `<b class="${cz(s.P[s.P.length - 1][1])}">${spct(s.P[s.P.length - 1][1])}</b>` : s.C === undefined ? 'ładuję…' : 'brak danych'}${L.length > 1 ? ` <button type="button" class="thx" data-hsd="${esc(s.t)}" aria-label="Usuń ${esc(s.n)}">×</button>` : ''}</span>`).join('')}</div>`);
   tmPut($('#hsN'), `<div class="note">${D.length ? `Od ${dmr(D[0])} do ${dmr(D[D.length - 1])}. ` : ''}Wszystkie linie zaczynają od zera, więc widać, kto urósł więcej. Najwyżej 5 naraz.</div>`);
-  const el = $('#hsC'); el._k = L.join() + CMP.r + ok.length + D[D.length - 1]; el._f = e => { const Z = S.filter(s => s.P); if(!Z.length){ e.innerHTML = '<div class="empty">Ładuję…</div>'; return; } e.innerHTML = lineSvg(Z, e.clientWidth, 340, v => (v * 100).toFixed(0) + '%', {h: 0, x: xt(D), a: 'Porównanie zmian w procentach'}); const svg = e.querySelector('svg'), cx = svg.querySelector('.cx'), n = $('#hsN'), W = e.clientWidth - 54; svg.onpointermove = ev => { const i = Math.max(0, Math.min(D.length - 1, Math.round((ev.clientX - svg.getBoundingClientRect().left) / W * (D.length - 1)))), x = i / (D.length - 1) * W; cx.setAttribute('x1', x); cx.setAttribute('x2', x); cx.setAttribute('visibility', 'visible'); n._h = null; n.innerHTML = `<div class="note">${dmr(D[i])}: ${Z.map(s => `${esc(s.n)} <b>${spct(s.P[i][1])}</b>`).join(' · ')}</div>`; }; svg.onpointerdown = svg.onpointermove; svg.onpointerleave = () => cx.setAttribute('visibility', 'hidden'); };
+  const el = $('#hsC'); el._k = L.join() + CMP.r + ok.length + D[D.length - 1] + S.map(s => s.P ? s.P[s.P.length - 1] : '').join(); el._f = e => { const Z = S.filter(s => s.P); if(!Z.length){ e.innerHTML = '<div class="empty">Ładuję…</div>'; return; } e.innerHTML = lineSvg(Z, e.clientWidth, 340, v => (v * 100).toFixed(0) + '%', {h: 0, x: xt(D), a: 'Porównanie zmian w procentach'}); const svg = e.querySelector('svg'), cx = svg.querySelector('.cx'), n = $('#hsN'), W = e.clientWidth - 54; svg.onpointermove = ev => { const i = Math.max(0, Math.min(D.length - 1, Math.round((ev.clientX - svg.getBoundingClientRect().left) / W * (D.length - 1)))), x = i / (D.length - 1) * W; cx.setAttribute('x1', x); cx.setAttribute('x2', x); cx.setAttribute('visibility', 'visible'); n._h = null; n.innerHTML = `<div class="note">${dmr(D[i])}: ${Z.map(s => `${esc(s.n)} <b>${spct(s.P[i][1])}</b>`).join(' · ')}</div>`; }; svg.onpointerdown = svg.onpointermove; svg.onpointerleave = () => cx.setAttribute('visibility', 'hidden'); };
 }
 // ===================== dodruk akcji i dług (raporty SEC) =====================
 let KM = null, kmAt = 0, KMT = 0;          // skrót dla wszystkich spółek: ticker -> [ryzyko 0-2, częste emisje, w rok, w 3 lata, przyrost akcji w rok, miesiące gotówki, koszt długu]
