@@ -377,7 +377,13 @@ def test_kanal_dla_znajomych(sc, db, clock, monkeypatch):
     db.put("private/tg_chat", "77")
     db.put("private/alert_state", {"date": "2026-12-21", "keys": [], "seen": {"moment:ok:OLD": "2026-12-20"}, "seeded": True})
     ups, own, chan, real, okc = [], [], [], sc.requests.get, [True]
-    monkeypatch.setattr(sc.requests, "get", lambda url, **k: types.SimpleNamespace(status_code=200, json=lambda: {"result": ups}) if "getUpdates" in url else real(url, **k))
+    adm = {-1001: 77, -666: 666}
+    def tele(url, **k):
+        if "api.telegram.org" not in url:
+            return real(url, **k)
+        res = ups if "getUpdates" in url else [{"status": "creator", "user": {"id": adm[k["params"]["chat_id"]]}}, {"status": "administrator", "user": {"id": 77}}]
+        return types.SimpleNamespace(status_code=200, json=lambda: {"ok": True, "result": res})
+    monkeypatch.setattr(sc.requests, "get", tele)
     monkeypatch.setattr(sc, "tg_send", lambda text, silent=False, chat=None: (chan.append((chat, text)) or okc[0]) if chat else (own.append(text) or True))
     monkeypatch.setattr(sc, "yahoo_quotes", lambda t: [{"symbol": x, "marketCap": 5e9} for x in t])
     add = lambda n, who, st="administrator", cid=-1001, post=True, typ="channel": ups.append({"update_id": n, "my_chat_member": {
@@ -415,6 +421,10 @@ def test_kanal_dla_znajomych(sc, db, clock, monkeypatch):
     n = len(chan)
     sc.run_alerts("live", {"results": [dict(GOOD, ticker="THREE")]})
     assert len(chan) == n and "THREE" in own[-1]
+    ups[:] = [{"update_id": 6, "channel_post": {"chat": {"id": -666, "type": "channel"}, "text": "hej"}}]
+    assert sc.tg_channel(force=True) is None                                              # wpis na cudzym kanale nic nie daje, nawet gdy właściciel jest tam administratorem
+    ups.append({"update_id": 7, "channel_post": {"chat": {"id": -1001, "type": "channel"}, "text": "test"}})
+    assert sc.tg_channel(force=True) == "-1001" and "Kanał podłączony" in own[-1] and chan[-1][0] == "-1001"
     monkeypatch.setattr(sc, "channel_alerts", lambda *a: 1 / 0)                          # awaria kanału nie zatrzymuje skanera
     sc.run_alerts("live", {"results": [dict(GOOD, ticker="FOUR")]})
     assert "FOUR" in own[-1]

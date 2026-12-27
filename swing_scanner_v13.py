@@ -51,7 +51,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.11"
+VERSION = "v25.12"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -5964,6 +5964,18 @@ CHAN = {"ts": 0.0, "id": None}
 CHAN_EVERY = 600                                   # s: co ile sprawdzamy, czy właściciel dodał bota do kanału albo go usunął
 
 
+def tg_api(method, **params):
+    """Odpowiedź Telegrama albo None (z powodem w logu, bez klucza)."""
+    try:
+        d = requests.get(f"https://api.telegram.org/bot{tg_token()}/{method}", params=params, timeout=20).json()
+        if d.get("ok"):
+            return d.get("result")
+        print(f"  ! Telegram {method}: {tg_redact(d.get('description'))}")
+    except Exception as e:
+        print(f"  ! Telegram {method}: {tg_redact(e)}")
+    return None
+
+
 def tg_channel(force=False):
     """ID kanału albo None. Kanał podłącza się sam, gdy właściciel doda do niego bota jako administratora.
     Liczy się tylko właściciel (Telegram podaje, kto dodał bota), więc nikt obcy nie podepnie swojego kanału."""
@@ -5975,13 +5987,20 @@ def tg_channel(force=False):
         return CHAN["id"]
     cur = cur or {}
     cid, last = cur.get("id"), cur.get("u") or 0
-    try:
-        ups = requests.get(f"https://api.telegram.org/bot{tg_token()}/getUpdates", params={"offset": -100}, timeout=20).json().get("result", [])
-    except Exception as e:
-        print("  ! Telegram, kanał:", tg_redact(e))
-        ups = []
+    ups = tg_api("getUpdates", limit=100) or []
+    if force:                                          # do logów same liczby i rodzaje, bez nazw i numerów
+        kinds = [f"{k} ({(v.get('chat') or {}).get('type')})" for u in ups for k, v in u.items() if k != "update_id" and isinstance(v, dict)]
+        print(f"Telegram, kanał: {'podłączony' if cid else 'niepodłączony'}, nowe zdarzenia: " + (", ".join(f"{k} × {kinds.count(k)}" for k in sorted(set(kinds))) or "brak"))
     new, right = cid, True
     for u in ups:
+        post = (u.get("channel_post") or {}).get("chat") or {}
+        if post.get("type") == "channel" and not new and own and u.get("update_id", 0) > last:      # drugi sposób: dowolny wpis na kanale właściciela
+            adm = tg_api("getChatAdministrators", chat_id=post["id"])
+            if adm is not None:
+                last = u["update_id"]
+                if any(a.get("status") == "creator" and str((a.get("user") or {}).get("id")) == str(own) for a in adm):
+                    new, right = str(post["id"]), True
+            continue
         m = u.get("my_chat_member") or {}
         c, st = m.get("chat") or {}, m.get("new_chat_member") or {}
         if u.get("update_id", 0) <= last or c.get("type") != "channel" or not own or str((m.get("from") or {}).get("id")) != str(own):
