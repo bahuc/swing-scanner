@@ -51,7 +51,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.12"
+VERSION = "v25.13"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -5464,14 +5464,38 @@ def pro_proba(prices):
     return len(rows)
 
 
+HALT_EVERY, EV_FAST = 120, 900                      # s: wstrzymania handlu co 2 minuty, zdarzenia w sesji i premarkecie co 15 (poza tym co godzinę)
+
+
+def pro_every(k):
+    return EV_FAST if k == "ev" and us_session() in ("regular", "pre") else PRO_EVERY[k]
+
+
+def pro_halts(now):
+    """swing/halt: same wstrzymania handlu, mały zapis obok swing/ev. Po awarii przerwa 10 minut, a strona zostaje przy poprzednich."""
+    if now - PRO["ts"].get("halt", 0) < HALT_EVERY - 10:
+        return
+    PRO["ts"]["halt"] = now
+    try:
+        if not EXCH:
+            load_universe()
+        if EXCH:
+            fb_put("swing/halt", {"ts": now, "j": json.dumps(ev_halts(), ensure_ascii=False, separators=(",", ":"))}, critical=False)
+    except Exception as e:
+        PRO["ts"]["halt"] = now + 480
+        print(f"  ! wstrzymania: {e.__class__.__name__}")
+
+
 def pro_update(mode):
     """Dane do okien Terminala Pro. Tabela rynku co przebieg, reszta według PRO_EVERY; po awarii ponowna próba za godzinę."""
     now, day, out = time.time(), now_eastern().date(), []
+    if mode != "closed":
+        pro_halts(now)
     if mode == "live":                                      # w pętli minutowej tylko ceny, razem z ruchami dnia
         if RAWQ["q"] and RAWQ["ts"] > PRO["ts"].get("px", 0):
             PRO["ts"]["px"] = RAWQ["ts"]
             pro_prices(RAWQ["q"])
-        if now - PRO["ts"].get("ev", 0) < PRO_EVERY["ev"]:
+        if now - PRO["ts"].get("ev", 0) < pro_every("ev"):
             return
     if PRO["m"] is None:
         z = fb_get("swing/pro") or {}
@@ -5486,12 +5510,12 @@ def pro_update(mode):
             PRO["ts"]["an"] = 0
     if not EXCH:
         load_universe()
-    due = lambda k: now - PRO["ts"].get(k, 0) > PRO_EVERY[k] - 60
+    due = lambda k: now - PRO["ts"].get(k, 0) > pro_every(k) - 60
 
     def job(k, run, save=True):
         if not due(k):
             return
-        t0, PRO["ts"][k] = time.time(), now - PRO_EVERY[k] + 3600
+        t0, PRO["ts"][k] = time.time(), now - pro_every(k) + 3600
         try:
             got = run()
             if got:

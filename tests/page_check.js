@@ -376,6 +376,9 @@ srv.listen(0, '127.0.0.1', async () => {
         for(const k of Object.keys(WM)){ tmGo(k); await new Promise(z => setTimeout(z, 60)); document.querySelectorAll('#tmArea .wx').forEach(x => { const r = x.getBoundingClientRect(); x.querySelectorAll('table, svg, .wkv, .wtool').forEach(e => { const d = Math.round(e.getBoundingClientRect().right - r.right); if(d > 1) o.push(`${w} ${k} ${e.tagName} +${d}`); }); }); }
         TM.q = q0; LZ['mk/j'] = LZ['zak/j'] = null; return o; }, w)); }
       out.szer = Z; await page.setViewportSize(vp); await page.evaluate(() => { tmGo('pulpit'); }); }
+    out.halt = await page.evaluate(() => { const a = [EV, HLT, TTS.halt, TTS.ev], now = Date.now() / 1000, has = t => EV.rows.filter(r => r[0] === 'halt').map(r => r[1]).join() === t;
+      EV = {...EV, rows: [['fuzja', 'AAA', '2026-12-20', 'x', ''], ['halt', 'OLD', '2026-12-19', 'x', '']]}; HLT = [['halt', 'NEW', '2026-12-23', '10:00: gwałtowny ruch ceny', '']];
+      TTS.ev = now; TTS.halt = now - 60; haltSet(); const o = [has('OLD')]; TTS.halt = now + 60; haltSet(); o.push(has('NEW'), EV.rows[0][1]); [EV, HLT, TTS.halt, TTS.ev] = a; return o; });
     out.mig = await page.evaluate(async () => {          // mignięcie ceny: tylko przy zmianie kursu, nie przy sortowaniu ani zmianie zakładki
       const nap = n => new Promise(k => setTimeout(k, n)), r = {}, A = $('#tmArea'), c = (q, box = document) => { const e = box.querySelector(`pf-x[k="${q}"]`); return e ? e.className : null; }, q0 = TM.q, set = o => { TM = {...TM, q: {...TM.q, ...o}}; renderTM(); };
       setTab('tm'); tmGo('surowce'); TM.q = {...q0}; set({gold: {...q0.gold, p: 4000}, oil: {...q0.oil, p: 50}, vix: {...q0.vix, p: 15}}); await nap(1500); r.start = [c('k:gold', A), c('k:oil', A)];

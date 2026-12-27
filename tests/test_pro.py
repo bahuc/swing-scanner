@@ -91,6 +91,27 @@ def test_zdarzenia_awaria_jednego_zrodla(sc, db, monkeypatch):
     assert [(e[1], e[3]) for e in z["eco"]] == [("Dzis", "2"), ("Dalekie", "")] and "wstrzymania" in sc.SOURCE_STATUS["zdarzenia"]
 
 
+def test_wstrzymania_co_2_minuty_a_zdarzenia_w_sesji_co_15(sc, db, clock, monkeypatch):
+    clock.set(2026, 12, 28, 10, 0)
+    n, ev, bad = [], [], [False]
+    monkeypatch.setitem(sc.EXCH, "ABB", "NYSE")
+    monkeypatch.setattr(sc, "ev_halts", lambda: n.append(1) or (1 / 0 if bad[0] else [["halt", "ABB", "2026-12-28", f"10:0{len(n)}: gwałtowny ruch ceny", ""]]))
+    monkeypatch.setattr(sc, "pro_events", lambda d: ev.append(1) or 5)
+    monkeypatch.setattr(sc, "pro_mood", lambda d: 1)
+    sc.PRO.update(m={"meta": {}}, ts={"ev": clock.t, "mood": clock.t})
+    for _ in range(16):                                                                   # pętla co minutę przez kwadrans
+        sc.pro_update("live")
+        clock.advance(60)
+    assert len(n) == 8 and len(ev) == 1 and json.loads(db.get("swing/halt/j"))[0][3].startswith("10:08")
+    bad[0] = True
+    for _ in range(9):
+        sc.pro_update("live")
+        clock.advance(60)
+    assert len(n) == 9 and json.loads(db.get("swing/halt/j"))[0][3].startswith("10:08")          # awaria: zostają poprzednie i przerwa
+    clock.set(2026, 12, 28, 18, 0)
+    assert sc.pro_every("ev") == 3600 and sc.pro_every("mood") == 3600
+
+
 def test_partie_po_trochu(sc, db, monkeypatch):
     monkeypatch.setattr(sc.time, "sleep", lambda s: None)
     seen = []

@@ -2,6 +2,7 @@
 // Plik zawiera same definicje. Uruchamia go index.html, stamtąd są też funkcje pomocnicze ($, esc, num, spct, chRows…).
 'use strict';
 let TM = null, TN = null, TI = null, tmBusy = false, tmCard = null, SCR = null, SX = {}, EV = null, MOOD = null, tmMore = 25;
+let HLT = null;          // wstrzymania handlu, świeższe niż reszta zdarzeń
 const CO = {}, LZ = {}, TTS = {};          // karty spółek, dane doczytywane na żądanie, wersje danych
 const keep = (k, d) => { try{ return {...d, ...JSON.parse(localStorage.getItem(k) || '{}')}; }catch(e){ return d; } }, save = (k, v) => { try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} };
 let NF = keep('swing_nf', {l: '', k: ''});
@@ -43,18 +44,23 @@ function scrSet(b){
   SCR = {R, sd: b.sd, sv: b.sv}; SX = Object.fromEntries(R.map(r => [r.t, r])); TI = R.map(r => [r.t, r.n]);
 }
 function pxSet(b){ if(!SCR) return; b.t.forEach((t, i) => { const r = SX[t]; if(r) Object.assign(r, {p: b.p[i], c: b.c[i], v: b.v[i], b: b.b[i], a: b.a[i]}); }); SCR.q = b.q; SCR.R.forEach(r => { r.do = r.p && r.v ? r.p * r.v : null; r.oh = r.p && r.hi ? r.p / r.hi - 1 : null; r.ps = r.m && r.r > 0 ? r.m / r.r : null; r.rv = r.v && r.av ? r.v / r.av : null; r.pm = r.r > 0 && r.e != null ? r.e / r.r : null; r.u2 = r.p && r.a2 ? r.p / r.a2 - 1 : null; }); }
+const haltNew = () => HLT && TTS.halt > (TTS.ev || 0);
+function haltSet(){ if(EV && haltNew()) EV.rows = [...HLT, ...EV.rows.filter(r => r[0] !== 'halt')].sort((a, b) => a[2] < b[2] ? 1 : a[2] > b[2] ? -1 : 0); }
 async function tmPoll(){
   if(!DB || LIVE || tmBusy) return;
   tmBusy = true; kmPoll();
   try{
-    const V = await Promise.all(['term', 'scr', 'scrp', 'ev', 'mood'].map(k => getJ(k + '/ts').catch(() => TTS[k]))), [t, s, p, e, m] = V;
+    const V = await Promise.all(['term', 'scr', 'scrp', 'ev', 'mood', 'halt'].map(k => getJ(k + '/ts').catch(() => TTS[k]))), [t, s, p, e, m, h] = V;
     if(t && TTS.term !== t){ const d = await getJ('term'); if(d){ const old = TM && TM.news_ts; TM = d; TTS.term = t; if(!TN || old !== d.news_ts){ const n = await getJ('tnews'); TN = {ts: (n && n.ts) || 0, r: arr(n && n.r).filter(x => x && x.t && /^https:\/\//.test(x.u))}; } } }
     else if(!t && !TM) TM = {ts: 0};
     if(tab === 'tm') softRender();
     let fresh = 0;
     if(s && TTS.scr !== s){ scrSet(JSON.parse((await getJ('scr')).j)); TTS.scr = s; fresh = 1; }
     if(SCR && p && (fresh || TTS.scrp !== p)){ pxSet(JSON.parse((await getJ('scrp')).j)); TTS.scrp = p; }
-    if(e && TTS.ev !== e){ EV = JSON.parse((await getJ('ev')).j); TTS.ev = e; }
+    let evN = 0;
+    if(e && TTS.ev !== e){ EV = JSON.parse((await getJ('ev')).j); TTS.ev = e; evN = 1; }
+    if(h && TTS.halt !== h){ HLT = JSON.parse((await getJ('halt')).j); TTS.halt = h; evN = 1; }
+    if(evN) haltSet();
     if(m && TTS.mood !== m){ MOOD = await getJ('mood'); TTS.mood = m; }
     if(tab === 'tm') softRender();
   }catch(err){}
@@ -291,7 +297,7 @@ const WM = {
     tmPut(A, X('LISTY NOTOWAŃ', SCR.q ? 'dane z ' + lt(SCR.q) : '', `${chips('ql', all.map(x => [x[0], esc(x[1])]), cur[0])}<div class="wtool"><button type="button" data-qn="1">+ Nowa lista</button>${isO ? '<button type="button" data-qe="1">Zmień spółki</button><button type="button" data-qd="1">Usuń listę</button>' : ''}</div>${tbl('qm', [C_.t, C_.p, {...C_.b, w: 1}, {...C_.a, w: 1}, C_.c, C_.v, {...C_.m, w: 1}, {...C_.y, w: 1}, {...C_.ed, w: 1}], R, {s: ['m', -1], card: 1, none: cur[0] === 'my' ? 'Dodaj spółki gwiazdką ★ na karcie spółki.' : ''})}<div class="note">${cur[0] === 'my' ? 'Obserwowane i otwarte pozycje z Dziennika. ' : isO ? 'Ta lista jest zapisana tylko na tym urządzeniu. ' : ''}Kupno i sprzedaż to oferty z chwili pobrania, nie na żywo.</div>`)); }],
   zdarz: ['Zdarzenia', 'CA', A => { if(!EV) return tmPut(A, '<div class="empty">Zdarzenia pojawią się po najbliższym przebiegu skanera.</div>'); const my = new Set(mySet()); tmPart(A, 'zd', X('ZDARZENIA SPÓŁEK', `<span id="evS"></span>`, '<div id="evC"></div><div class="wtool"><input id="evQ" type="search" placeholder="Ticker, np. GPRO" aria-label="Szukaj zdarzeń spółki" autocapitalize="characters" autocomplete="off"></div><div id="evL"></div>'));
     const n = k => EV.rows.filter(r => r[0] === k).length, q = EVF.q.trim().toUpperCase(), R = EV.rows.filter(r => (!EVF.k || (EVF.k === 'my' ? my.has(r[1]) : r[0] === EVF.k)) && (EVF.k || !['zarząd', 'umowa'].includes(r[0]) || q) && (!q || r[1].startsWith(q))).sort((a, b) => a[2] !== b[2] ? (a[2] < b[2] ? 1 : -1) : ((SX[b[1]] || {}).m || 0) - ((SX[a[1]] || {}).m || 0)), pg = PG.ev || 0, N = 60;
-    tmPut($('#evS'), `ostatnie 14 dni, sprawdzone ${agoS(TTS.ev)} temu`); tmPut($('#evC'), chips('ev.k', [['', 'Najważniejsze'], ['my', '★ Moje'], ...Object.keys(EVK).filter(n).map(k => [k, `${EVK[k][0]} ${n(k)}`])], EVF.k));
+    tmPut($('#evS'), `ostatnie 14 dni, sprawdzone ${agoS(TTS.ev)} temu${haltNew() ? `, wstrzymania ${agoS(TTS.halt)} temu` : ''}`); tmPut($('#evC'), chips('ev.k', [['', 'Najważniejsze'], ['my', '★ Moje'], ...Object.keys(EVK).filter(n).map(k => [k, `${EVK[k][0]} ${n(k)}`])], EVF.k));
     tmPut($('#evL'), `<ul class="wev">${R.slice(pg * N, pg * N + N).map(evRow).join('') || '<li class="mut">Brak zdarzeń dla tego wyboru.</li>'}</ul>${R.length > N ? `<div class="wpg"><button type="button" data-pg="ev|${pg - 1}" ${pg ? '' : 'disabled'}>← Wstecz</button><span class="mut">${pg * N + 1}–${Math.min(R.length, pg * N + N)} z ${R.length}</span><button type="button" data-pg="ev|${pg + 1}" ${(pg + 1) * N < R.length ? '' : 'disabled'}>Dalej →</button></div>` : ''}${arr(EV.sho).length && !q && !EVF.k ? `<h4>Akcje niedostarczone na czas (lista Reg SHO)</h4><div class="wtk">${EV.sho.map(t => `<button type="button" class="tkb" data-card="${esc(t)}">${esc(t)}</button>`).join('')}</div><div class="note">Sprzedający nie dostarczyli tu wielu akcji w terminie. Czasem poprzedza to gwałtowny ruch w górę, ale to nie sygnał.</div>` : ''}<div class="note">Źródła: raporty do SEC (opis otwiera dokument), Nasdaq i NYSE (wstrzymania), Yahoo (splity, debiuty). Emisja oznacza zwykle nowe akcje i presję na kurs. Łączenie akcji (np. 30 w 1) często ratuje spółkę przed wykreśleniem z giełdy.</div>`); }],
   kal: ['Kalendarz', 'EVTS', A => { const my = new Set(mySet()), D = edays().slice(0, 15), E = ecoRows(CAL.w === 'all'); tmPut(A, `${chips('cal.w', [['sp', 'Wyniki spółek'], ['eco', 'Gospodarka USA'], ['all', 'Wszystkie dane']], CAL.w)}${CAL.w === 'sp' ? (SCR ? X('WYNIKI SPÓŁEK', 'Twoje, potem od największych', D.map(([d, L]) => `<h4>${WD(d)} ${dmr(d)} <span class="mut">${L.length} spółek</span></h4><div class="wtk">${L.slice(0, 40).map(r => `<button type="button" class="tkb${my.has(r.t) ? ' on' : ''}" data-card="${esc(r.t)}" title="${esc(r.n)}">${esc(r.t)}</button>`).join('')}${L.length > 40 ? `<span class="mut">i ${L.length - 40} mniejszych</span>` : ''}</div>`).join('') + '<div class="note">Część dat to szacunki. Datę zawsze sprawdź na stronie spółki.</div>') : noScr()) : X('DANE Z GOSPODARKI USA', 'godziny Twojego urządzenia', `<table class="tp"><thead><tr><th class="l">Kiedy</th><th class="l">Co</th><th>Wynik</th><th>Prognoza</th><th>Poprzednio</th></tr></thead><tbody>${E.slice(0, 120).map(e => `<tr><td class="l">${lt(e.t)}</td><td class="l wr">${esc(e.n)}</td><td><b>${esc(e.a) || '–'}</b></td><td>${esc(e.x) || '–'}</td><td>${esc(e.l) || '–'}</td></tr>`).join('') || '<tr><td colspan="5" class="mut l">Brak ważnych danych w najbliższych dniach.</td></tr>'}</tbody></table>`)}`); }],
   rynki: ['Rynki', 'WEI', A => tmPut(A, `<div class="wcols">${[[0, 1], [2], [3], [4], [5]].map(g => X(TMT[g[0]][0].toUpperCase(), TM && TM.ts ? agoS(TM.ts) + ' temu' : '', mktTbl(g.map(i => TMT[i])), {go: {2: 'surowce', 3: 'waluty', 5: 'surowce'}[g[0]]})).join('')}</div>`)],
