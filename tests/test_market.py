@@ -270,3 +270,11 @@ def test_yahoo_zgubilo_sesje(sc, clock, monkeypatch, when, gap, last, lost):
     r = px.loc[gap]
     assert (r.Close, r.High, r.Low, r.Volume) == (day.loc[gap].Close, r.Close + 1, r.Close - 2, 2e6)       # wolumen przeskalowany
     assert "odtworzono sesję" in sc.SOURCE_STATUS["yfinance_ceny"]
+
+
+def test_strona_zna_te_same_dni_bez_handlu(sc):
+    import re
+    from pathlib import Path
+    page = (Path(sc.__file__).parent / "index.html").read_text(encoding="utf-8")
+    days = [set(re.findall(r"\d{4}-\d\d-\d\d", re.search(rf"\b{k} = \[(.*?)\]", page).group(1))) for k in ("USH", "USE")]
+    assert days == [sc.US_HOLIDAYS, sc.US_EARLY_CLOSE]

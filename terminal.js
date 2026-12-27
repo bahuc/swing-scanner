@@ -264,7 +264,7 @@ const fedPL = s => ({'Fed maintains rate': 'bez zmian', 'Hike 25bps': 'podwyżka
 const secRows = () => { const G_ = {}; (SCR ? SCR.R : []).forEach(r => { if(r.s && r.m && r.c != null){ const g = G_[r.s] ||= {s: r.s, m: 0, x: 0, n: 0, up: 0}; g.m += r.m; g.x += r.m * r.c; g.n++; g.up += r.c > 0; } }); return Object.values(G_).map(g => ({...g, c: g.x / g.m})).sort((a, b) => b.c - a.c); };
 const bars = (L, f) => { const mx = Math.max(1e-9, ...L.map(x => Math.abs(x.c))); return `<div class="wbar">${L.map(x => `<div><span>${x.n}</span><i><u class="${x.c >= 0 ? 'p' : 'n'}" style="width:${(Math.abs(x.c) / mx * 50).toFixed(1)}%;${x.c >= 0 ? 'left:50%' : `right:50%`}"></u></i><b class="${cz(x.c)}">${f(x.c)}</b></div>`).join('')}</div>`; };
 const nList = n => { const N = ((TN && TN.r) || []).filter(x => (!NF.l || x.l === NF.l) && (!NF.k || arr(x.k).includes(NF.k))); return [N, `<ul class="tmn">${N.slice(0, n).map(x => newsRow(x)).join('') || '<li class="mut">Brak newsów dla tego wyboru.</li>'}</ul>`]; };
-const sesTxt = () => TM && TM.ts ? `${TM.ses === 'regular' ? '<b class="pos">Giełda otwarta</b>' : `<b class="am">Giełda zamknięta</b>${TM.ses && SESPL[TM.ses] && TM.ses !== 'closed' ? `, trwa ${SESPL[TM.ses]}` : ''}`} · ${agoS(TM.ts)} temu` : '';
+const sesTxt = () => TM && TM.ts ? `${sesNow() === 'regular' ? '<b class="pos">Giełda otwarta</b>' : `<b class="am">Giełda zamknięta</b>${sesNow() !== 'closed' ? `, trwa ${SESPL[sesNow()]}` : ''}`} · ${agoS(TM.ts)} temu` : '';
 
 // filtr spółek
 const FQ = keep('swing_fq', {F: [{k: 'm', a: 2, b: null}], C: ['m', 'r', 'e'], s: ['m', -1]});
@@ -758,7 +758,7 @@ function tmGo(w){
 }
 function cmdBar(){          // prawa strona linii poleceń: najważniejsze liczby i stan giełdy
   const q = (TM && TM.q) || {}, one = (k, l, d, inv) => q[k] ? `<span>${l} <b>${pxF('h:' + k, inv ? -q[k].p : q[k].p, big$(q[k].p, d))}</b> <span class="${cz(inv ? -q[k].c : q[k].c)}">${spct(q[k].c, 2)}</span></span>` : '';
-  tmPut($('#cmdS'), one('spx', 'S&amp;P 500', 0) + one('vix', 'VIX', 1, 1) + one('btc', 'BTC', 0) + (TM && TM.ses ? `<span class="st ${TM.ses === 'regular' ? 'pos' : 'am'}">${TM.ses === 'regular' ? 'giełda otwarta' : SESPL[TM.ses] && TM.ses !== 'closed' ? SESPL[TM.ses] : 'giełda zamknięta'}</span>` : ''));
+  tmPut($('#cmdS'), one('spx', 'S&amp;P 500', 0) + one('vix', 'VIX', 1, 1) + one('btc', 'BTC', 0) + `<span class="st ${sesNow() === 'regular' ? 'pos' : 'am'}">${sesNow() === 'regular' ? 'giełda otwarta' : sesNow() !== 'closed' ? SESPL[sesNow()] : 'giełda zamknięta'}</span>`);
 }
 function fnBar(){
   cmdBar();

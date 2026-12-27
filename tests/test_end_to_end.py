@@ -222,6 +222,9 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert rap.pop("db")[:3] == ["2026-10-28", "2026-09-30", 72] and rap.pop("say") == ["✓ Zysk na akcję wyższy od prognozy (3.00 $, zakładano 2.50 $).", "✓ Sprzedaż w rok wzrosła 2.5 raza i rośnie coraz szybciej.",
         "✓ Z każdych 100 $ sprzedaży zostaje 20 $ zysku z działalności, więcej niż rok temu.", "✗ Przez ostatni rok wydała więcej gotówki, niż zarobiła, razem z inwestycjami.", "✗ Akcji przybyło o 6% w rok, więc zysk dzieli się na więcej kawałków."]
     assert rap == {"head": "5 Bardzo dobry raport 74 na 100 punktów, skala ocen 1–6", "rows": 7, "prev": 3, "loss": "✗ Strata większa od prognozy (-0.30 $ na akcję, zakładano -0.20 $). ✗ Sprzedaż w", "list": "AAA5,AAB1", "bad": 1, "go": "rap", "opis": True, "col": 74, "none": "–"}
+    assert out["kasa"] == {"kom": True, "ah": 2, "obca": 0, "zz": {"p": 8.5, "src": "zamknięcie"}, "stop": ["ZZQ"],
+                           "stare": [False, True, False, False, False, False, False], "plan": [True, False, True, True],
+                           "ses": ["night", "pre", "regular", "after", "closed", "closed", "night", "closed", "regular"]}
     assert out["odsw"] == [0, 1, True, False, True, True, "25.9"]          # nic nie zatrzymuje odświeżania na stałe
     assert out["halt"] == [True, True, "NEW"]              # świeższe wstrzymania zastępują starsze, a starsze nie nadpisują nowych
     assert out["szer"] == []                               # nic nie wystaje poza okna przy 1100–1600 px

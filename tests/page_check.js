@@ -376,6 +376,19 @@ srv.listen(0, '127.0.0.1', async () => {
         for(const k of Object.keys(WM)){ tmGo(k); await new Promise(z => setTimeout(z, 60)); document.querySelectorAll('#tmArea .wx').forEach(x => { const r = x.getBoundingClientRect(); x.querySelectorAll('table, svg, .wkv, .wtool').forEach(e => { const d = Math.round(e.getBoundingClientRect().right - r.right); if(d > 1) o.push(`${w} ${k} ${e.tagName} +${d}`); }); }); }
         TM.q = q0; LZ['mk/j'] = LZ['zak/j'] = null; return o; }, w)); }
       out.szer = Z; await page.setViewportSize(vp); await page.evaluate(() => { tmGo('pulpit'); }); }
+    out.kasa = await page.evaluate(async () => { const o = {}, T = ST.trades, xq = XQ, lq = LQ, ts = lqTs, now = Date.now, m = now(), lb = DATA.last_bar, z = {r: DATA.results[0], q: DATA.results[1]}, row = (t, x) => ({t, sd: 'L', en: 10, st: 9, tg: null, q: 5, od: '2026-12-22', xp: null, cd: null, nt: '', m, ...x});
+      // Dziennik: tyle komórek co nagłówków, także z plakietką ceny poza sesją
+      const s = m / 1000; XQ = {...(XQ || {}), q: {[z.r.ticker]: {p: 11, r: 10, a: .1, t: s - 60}, ZZQ: {p: 8, r: 8.5, a: -.06, t: s - 9000}}}; lqMax = 0;
+      ST.trades = {a: row(z.r.ticker), b: row('ZZQ'), c: row(z.r.ticker, {xp: 12, cd: '2026-12-23'})}; setTab('j'); ahAll(true);
+      o.kom = [...document.querySelectorAll('#jArea table')].every(t => [...t.tBodies[0].rows].every(r => r.children.length === t.tHead.rows[0].children.length && [...r.children].every(c => c.tagName === 'TD')));
+      o.ah = document.querySelectorAll('#jArea td .ahb').length; o.obca = document.querySelectorAll('section.tab td.tk').length; o.zz = lastPrice('ZZQ'); o.stop = [...document.querySelectorAll('#jArea tbody tr')].filter(r => /cena za stopem/.test(r.innerText)).map(r => r.querySelector('.tk').textContent);
+      // stare ceny: ostrzeżenie w sesji, cisza poza sesją i w święto
+      const at = (iso, age) => { const t = Date.parse(iso); Date.now = () => t; lqTs = t / 1000 - age * 60; staleBar(); return !$('#stale').hidden; };
+      o.stare = [at('2026-12-28T15:45:00Z', 1), at('2026-12-28T15:45:00Z', 120), at('2026-12-28T14:35:00Z', 900), at('2026-12-27T15:45:00Z', 120), at('2026-12-25T15:45:00Z', 900), at('2026-12-24T18:30:00Z', 120), at('2026-12-28T21:01:00Z', 120)];
+      const t = Date.parse('2026-12-28T15:45:00Z'), P = {t: 'QQZ', entry: 10, N: 1}; Date.now = () => t; LQ = {QQZ: {p: 10, ts: t / 1000 - 3600}}; o.plan = [/sprzed/.test(priceNote(P))]; LQ = {QQZ: {p: 10, ts: t / 1000 - 30}}; o.plan.push(/warnc/.test(priceNote(P))); LQ = {}; o.plan.push(/poprzedniej sesji/.test(priceNote(P)));
+      const w = Date.parse('2026-12-27T15:45:00Z'); Date.now = () => w; XQ = {...XQ, q: {QQZ: {p: 12, r: 10, a: .2, t: w / 1000 - 60}}}; o.plan.push(/duża różnica/.test(priceNote(P)));
+      o.ses = ['2026-12-28T03:00Z', '2026-12-28T10:00Z', '2026-12-28T15:00Z', '2026-12-24T18:30Z', '2026-12-25T15:00Z', '2026-12-26T15:00Z', '2026-12-31T03:00Z', '2027-01-01T03:00Z', '2027-07-06T14:00Z'].map(x => sesNow(Date.parse(x)));
+      Date.now = now; XQ = xq; LQ = lq; lqTs = ts; lqMax = 0; ST.trades = T; staleBar(); $('#stale').hidden = true; setTab('tm'); return o; });
     await page.route('**/swing/hang.json', () => {});
     out.odsw = await page.evaluate(async () => { const o = [], vis = v => { Object.defineProperty(document, 'hidden', {value: v, configurable: true}); document.dispatchEvent(new Event('visibilitychange')); }, now = Date.now, zz = ms => new Promise(z => setTimeout(z, ms));
       let end = 0; fetch(DB + '/swing/hang.json').catch(() => { end = 1; }); await zz(80); o.push(end); vis(true); Date.now = () => now() + 3e4; vis(false); await zz(150); Date.now = now; delete document.hidden; o.push(end);          // powrót do aplikacji przerywa wiszące pobieranie

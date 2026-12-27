@@ -33,6 +33,7 @@ import bisect
 import csv
 import datetime as dt
 import glob
+import html
 import io
 import json
 import math
@@ -51,7 +52,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.15"
+VERSION = "v25.16"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -667,7 +668,7 @@ def fetch_apewisdom(pages=6, sub="all-stocks"):
                     "mentions": int(r.get("mentions") or 0),
                     "mentions_24h": int(r.get("mentions_24h_ago") or 0),
                     "upvotes": int(r.get("upvotes") or 0),
-                    "name": sv(r.get("name"))[:60],
+                    "name": html.unescape(sv(r.get("name")))[:60],
                 }
             except (TypeError, ValueError):
                 continue

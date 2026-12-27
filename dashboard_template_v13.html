@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v25.15</title>
+<title>Swing Scanner v25.16</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#050607">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -69,6 +69,7 @@
   tbody tr.rw:hover{background:#1a2230}
   tbody tr.sel{background:#1c2a3a}
   .tk{font-weight:700;font-family:var(--mono)}
+  #stale{margin:8px 12px;padding:10px 14px;border:1px solid #ef6f6c;border-left-width:5px;border-radius:8px;background:#3a1719;color:#ffd9d7;line-height:1.45} #stale[hidden]{display:none}
   .nm{color:var(--muted);font-size:12px;max-width:190px;overflow:hidden;text-overflow:ellipsis;display:block}
   .pos{color:var(--good)} .neg{color:var(--bad)} .mut{color:var(--muted)} .warnc{color:var(--warn)}
   .scorebar{display:inline-block;width:64px;height:8px;background:#222b3a;border-radius:4px;vertical-align:middle;margin-left:6px;overflow:hidden}
@@ -182,7 +183,7 @@
   .calc input{background:var(--bg);border:1px solid var(--line);color:var(--text);padding:5px 8px;border-radius:6px;width:90px}
   .calc .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px;font-size:13px}
   .calc .out{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:13px}
-  .note{color:var(--muted);font-size:12px;margin-top:6px}
+  .note{color:var(--muted);font-size:12px;margin-top:6px} .note.warnc{color:var(--warn)}
   .dbtns{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 0}
   .mcards{display:none}
   .mcard{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px;cursor:pointer}
@@ -225,7 +226,7 @@
   footer{padding:14px 24px 30px;color:var(--muted);font-size:12px}
   svg text{fill:var(--muted);font-size:10px}
 </style>
-<link rel="stylesheet" href="terminal.css?v=25.15">
+<link rel="stylesheet" href="terminal.css?v=25.16">
 </head>
 <body data-g="t">
 <div id="cmd"><span class="pr" aria-hidden="true">&gt;</span><form id="cmdF" autocomplete="off"><input id="tmQ" type="search" placeholder="szukaj, np. NVDA" aria-label="Znajdź spółkę albo okno" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="search"><div id="tmHits" hidden></div></form><div id="cmdS"></div></div>
@@ -233,7 +234,7 @@
 <div id="fnbar" hidden></div>
 <header>
   <div>
-    <h1>Swing Scanner<small>v25.15</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v25.16</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -264,6 +265,7 @@
   <button type="button" data-mylist="1" data-in="m">★ Obserwowane</button>
   <button data-tab="rules" data-in="m">Zasady</button>
 </nav>
+<div id="stale" role="alert" hidden></div>
 
 <section id="tabTM" class="tab" hidden>
   <div class="pad" style="padding-top:14px">
@@ -350,7 +352,7 @@
   To filtr do generowania pomysłów, nie rekomendacja kupna/sprzedaży ani doradztwo inwestycyjne. Dane z darmowych źródeł mogą być opóźnione lub niepełne.
 </footer>
 <script src="config.js"></script>
-<script src="terminal.js?v=25.15"></script>
+<script src="terminal.js?v=25.16"></script>
 <script>          // bez terminal.js (np. raport zapisany na dysku) reszta strony ma działać dalej
 if(typeof tmInit !== 'function'){ ['renderTM', 'tmPoll', 'tiLoad', 'tmCo', 'tmOpen', 'tmGo', 'fnBar', 'kmPoll', 'kmFlags'].forEach(k => window[k] = () => {}); window.kmList = () => []; window.gfTag = () => ''; window.kmSec = () => ''; Object.assign(window, {TM: null, tmCard: null, SX: {}, SETS: {ql(){}}}); }
 </script>
@@ -785,6 +787,30 @@ function mfSec(r){
   ];
   return `<div class="sec"><h3>Mój filtr ${isMF(r) ? '<span class="flag blue">spełnia</span>' : '<span class="flag">nie spełnia</span>'}</h3><div class="kv">${rows.map(([l, b, v]) => `<div><span>${ok(b)} ${l}:</span> ${v}</div>`).join('')}</div>
     <div class="note">Te same warunki co w Twoim screenerze Finviz. ${L ? `W trakcie sesji liczone na żywo (dane z ${liveTime(r)}). Wolumen względny dziś = wolumen od otwarcia porównany z typowym wolumenem o tej porze dnia.` : 'Liczone z ostatniej pełnej sesji.'} Średnie są z 20 sesji.</div></div>`;
+}
+// Dni bez handlu i dni skrócone, takie same jak w skanerze (US_HOLIDAYS, US_EARLY_CLOSE)
+const USH = ['2026-11-26', '2026-12-25', '2027-01-01', '2027-01-18', '2027-02-15', '2027-03-26', '2027-05-31', '2027-06-18', '2027-07-05', '2027-09-06', '2027-11-25', '2027-12-24'], USE = ['2026-11-27', '2026-12-24', '2027-11-26'];
+function usOpen(ms = Date.now()){          // ile minut trwa sesja główna w USA; -1 = giełda zamknięta
+  const s = new Date(ms).toLocaleString('sv-SE', {timeZone: 'America/New_York'}), d = s.slice(0, 10), m = +s.slice(11, 13) * 60 + +s.slice(14, 16);
+  return new Date(d + 'T12:00:00Z').getUTCDay() % 6 && !USH.includes(d) && m >= 570 && m < (USE.includes(d) ? 780 : 960) ? m - 570 : -1;
+}
+function sesNow(ms = Date.now()){          // jaka sesja trwa teraz, z zegara, więc prawda także wtedy, gdy skaner stoi (tak samo us_session w skanerze)
+  const s = new Date(ms).toLocaleString('sv-SE', {timeZone: 'America/New_York'}), d = s.slice(0, 10), m = +s.slice(11, 13) * 60 + +s.slice(14, 16), noon = Date.parse(d + 'T12:00:00Z'), wd = new Date(noon).getUTCDay(), late = m >= 1260, end = USE.includes(d) ? 780 : 960;
+  if(wd === 6 || USH.includes(d) || (late && USH.includes(new Date(noon + 864e5).toISOString().slice(0, 10)))) return 'closed';
+  if(wd === 0) return late ? 'night' : 'closed';
+  return m < 240 ? 'night' : m < 570 ? 'pre' : m < end ? 'regular' : m < end + 240 ? 'after' : late && wd <= 4 ? 'night' : 'closed';
+}
+const STALE = 12;          // minut: ceny w sesji przychodzą co minutę, więc dłuższa przerwa to awaria albo brak internetu
+function staleBar(){
+  const el = $('#stale'); if(!el || !DB || LIVE) return;
+  const old = lqTs > 1 ? (Date.now() / 1000 - lqTs) / 60 : null, on = !!DATA && usOpen() >= STALE && (old == null || old > STALE);
+  el.hidden = !on; if(on) el.innerHTML = `⚠ <b>Ceny mogą być nieaktualne.</b> Giełda pracuje, a ostatnie ceny ${old == null ? 'jeszcze nie przyszły' : 'są sprzed ' + ago(lqTs).replace(' temu', '')}. Nie kupuj i nie sprzedawaj według tej strony, sprawdź cenę u brokera.`;
+}
+function priceNote(P){          // przy planie: z kiedy jest cena wejścia
+  const r = DATA && DATA.results.find(x => x.ticker === P.t), q = r && liveOk(r) ? r.live : LQ[P.t], live = q && q.p != null && Date.now() / 1000 - q.ts < 6 * 3600, a = ahOf(P.t), n = (k, s) => `<div class="note${k ? ' warnc' : ''}">${s}</div>`;
+  if(usOpen() >= 0) return !live ? n(1, '⚠ To cena z poprzedniej sesji. Dzisiejszej jeszcze nie mam, więc sprawdź ją u brokera.') : Date.now() / 1000 - q.ts > STALE * 60 ? n(1, `⚠ Cena jest sprzed ${ago(q.ts).replace(' temu', '')}. Sprawdź ją u brokera, zanim kupisz.`) : n(0, `Cena z giełdy: ${ago(q.ts)}.`);
+  const big = a && !P.wait && Math.abs(a.p - P.entry) > .5 * P.N;
+  return n(big, `Giełda jest teraz zamknięta, więc to cena z ostatniej sesji${DATA && DATA.last_bar ? ' (' + dmy(DATA.last_bar) + ')' : ''}.${a ? ` Poza sesją: <b>${ahPx(a.p)}</b> (${spct(a.chg)}).` : ''}${big ? ' ⚠ To duża różnica. Poczekaj na otwarcie, plan przeliczy się sam.' : ''}`);
 }
 const liveOk = r => !!(r && r.live && r.live.p != null && (Date.now() / 1000 - (r.live.ts || 0)) < 6 * 3600);
 const curPrice = r => liveOk(r) ? r.live.p : r.price;
@@ -1461,7 +1487,7 @@ async function sgPoll(){
   sgBusy = true;
   try{
     const d = await (await fetch(`${DB}/swing/signals.json`, {cache: 'no-store'})).json(), was = JSON.stringify(SG);
-    SG = Object.entries(d || {}).map(([id, e]) => ({...e, id, c: arr(e.c)})).filter(e => e.t && e.p && SK[e.k]); sgTs = Date.now() / 1000;
+    SG = Object.entries(d || {}).map(([id, e]) => ({...e, id, c: arr(e.c), name: String(e.name || '').replace(/&amp;/g, '&')})).filter(e => e.t && e.p && SK[e.k]); sgTs = Date.now() / 1000;
     if((tab === 'sg' || tab === 'sim' || tab === 'sim2' || tab === 'bt' || tab === 'tm') && JSON.stringify(SG) !== was) softRender();
   }catch(e){}
   finally{ sgBusy = false; }
@@ -1944,7 +1970,7 @@ function planBox(P){
   return `<div class="plan" data-plan='${esc(JSON.stringify(P)).replace(/'/g, '&#39;')}'><div class="row">Mój kapitał <input class="planAmt" id="planAmt_${esc(P.t)}" type="number" min="100" step="100" value="${C.acc}" style="width:90px"> $</div>
     <div class="kv"><div><span>${P.buzz ? 'Cena teraz:' : P.wait ? 'Wejście po wybiciu:' : 'Wejście teraz:'}</span> <b>${num(P.entry, d)}</b></div><div><span>Ile akcji:</span> <b>${c.q}</b> (${num(c.cost, 0)} $)</div>
     <div><span>Stop loss (2N):</span> <b class="neg">${c.ok ? num(c.stop, d) : 'brak sensownego'}</b> (−${pct(c.pct)})</div><div><span>Strata na stopie:</span> <b class="neg">ok. ${num(c.loss, 0)} $</b> (${pct(c.loss / C.acc, 1)} kapitału)</div></div>
-    ${capNote(C)}${limNote(P.t, c.units, P.sec)}${c.q > 0 && c.q < 1 ? '<div class="note warnc">Wychodzi mniej niż 1 akcja. Potrzebny broker, który sprzedaje ułamki akcji. Kupno całej akcji przekroczyłoby Twoje ryzyko.</div>' : ''}${c.cash ? '<div class="note">Liczbę akcji ogranicza tu wolna gotówka, nie ryzyko.</div>' : ''}
+    ${priceNote(P)}${capNote(C)}${limNote(P.t, c.units, P.sec)}${c.q > 0 && c.q < 1 ? '<div class="note warnc">Wychodzi mniej niż 1 akcja. Potrzebny broker, który sprzedaje ułamki akcji. Kupno całej akcji przekroczyłoby Twoje ryzyko.</div>' : ''}${c.cash ? '<div class="note">Liczbę akcji ogranicza tu wolna gotówka, nie ryzyko.</div>' : ''}
     ${P.exit ? `<div style="margin-top:6px"><span class="mut">Kiedy wyjść:</span> ${P.exit}</div>` : ''}
     <div class="note">Liczba akcji jest dobrana tak, żeby na stopie stracić najwyżej ${num(RISK1N() * 2, 1)}% kapitału, jak u Żółwi. ${P.buzz ? 'To tylko wyliczenie, nie sygnał wejścia. ' : ''}N to przeciętny dzienny ruch ceny z ok. 20 dni. ${P.buzz ? 'Małe spółki często otwierają się z luką, więc strata bywa dużo większa niż na stopie.' : 'Przy luce cenowej strata może być większa.'}</div>
     <button type="button" class="sm" data-planj="1">+ Dodaj do dziennika</button></div>`;
@@ -2025,7 +2051,7 @@ function trkHtml(K){
       <label class="flt" style="align-self:end"><input type="checkbox" id="trkOff"${TRK.off ? ' checked' : ''}> tylko te, które wypadły z listy</label>
     </div>
     <div class="tablewrap"><table class="narrow" data-s="trk" data-lim="${TRK.open ? 0 : 60}" style="min-width:1050px"><thead><tr><th class="l ns">Spółka</th><th class="l ns">Pierwszy raz</th><th class="l ns">Grupy</th><th class="ns">Cena wtedy</th><th class="ns">Teraz</th><th class="ns">Zmiana</th><th class="ns">vs SPY</th><th class="ns">Max w górę</th><th class="ns">Max w dół</th><th class="ns">Sesji</th><th class="ns">Na liście</th><th class="ns">Żółw</th></tr></thead><tbody>
-      ${rows.map(r => `<tr><td class="l tk">${esc(r.t)}</td><td class="l" data-v="${esc(r.d)}">${esc(r.d)}${r.n > 1 ? ` <span class="mut">(×${r.n})</span>` : ''}</td><td class="l" data-v="${r.g.length}" style="white-space:normal;max-width:200px">${r.g.map(g => `<span class="flag${g === 'mf' ? ' blue' : ''}">${esc(TRKG[g] || g)}</span>`).join('')}</td>
+      ${rows.map(r => `<tr><td class="l"><span class="tk">${esc(r.t)}</span></td><td class="l" data-v="${esc(r.d)}">${esc(r.d)}${r.n > 1 ? ` <span class="mut">(×${r.n})</span>` : ''}</td><td class="l" data-v="${r.g.length}" style="white-space:normal;max-width:200px">${r.g.map(g => `<span class="flag${g === 'mf' ? ' blue' : ''}">${esc(TRKG[g] || g)}</span>`).join('')}</td>
         <td>${num(r.p0)}</td><td>${num(r.p)}</td><td class="${cls(r.ret)}"><b>${spct(r.ret, 1)}</b></td><td class="${cls(r.xret)}">${spct(r.xret, 1)}</td><td class="pos">${r.mfe != null ? spct(r.mfe, 1) : '–'}</td><td class="neg">${r.mae != null ? spct(r.mae, 1) : '–'}</td>
         <td>${r.days}</td><td>${r.on ? '<span class="pos">tak</span>' : '<span class="mut">wypadła ' + esc(r.last || '') + '</span>'}</td><td data-v="${r.tt ? r.tt.R ?? '' : ''}">${ttTxt(r.tt)}</td></tr>`).join('') || '<tr><td colspan="12" class="mut" style="padding:16px">Brak spółek w tym widoku.</td></tr>'}
     </tbody></table></div>
@@ -2084,7 +2110,7 @@ function renderBT(){
       ${L.n ? `<div class="tablewrap"><table class="narrow" data-s="btlive"><thead><tr><th class="l ns">Grupa</th>${hz.map(h => `<th class="ns">Po ${h} sesji${h > 1 ? 'ach' : ''}</th>`).join('')}</tr></thead><tbody>${groups.map(([k, lab]) => `<tr><td class="l">${lab}</td>${hz.map(h => cell((S[k] || {})['h' + h])).join('')}</tr>`).join('')}</tbody></table></div>
       <h3 style="margin-top:14px">Ostatnie ocenione sygnały</h3>
       <div class="tablewrap"><table class="narrow" data-s="btlast"><thead><tr><th class="l ns">Dzień skanu</th><th class="l ns">Spółka</th><th class="ns">Score</th><th class="ns">+1d</th><th class="ns">+3d</th><th class="ns">+5d</th><th class="ns">+10d</th></tr></thead><tbody>
-      ${L.rows.map(r => `<tr><td class="l" data-v="${esc(r.d)}">${esc(r.d)}</td><td class="l tk">${esc(r.t)}</td><td>${num(r.s, 0)}</td>${[1, 3, 5, 10].map(h => `<td class="${cls(r['r' + h])}">${spct(r['r' + h])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+      ${L.rows.map(r => `<tr><td class="l" data-v="${esc(r.d)}">${esc(r.d)}</td><td class="l"><span class="tk">${esc(r.t)}</span></td><td>${num(r.s, 0)}</td>${[1, 3, 5, 10].map(h => `<td class="${cls(r['r' + h])}">${spct(r['r' + h])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
       : '<div class="empty" style="padding:20px">Jeszcze za wcześnie: potrzeba co najmniej jednej sesji po zapisaniu pierwszego skanu.</div>'}</div>`;
   }
   area.innerHTML = ownLessons() + lesBox() + out + verdictBox() + studyBox();
@@ -2098,7 +2124,11 @@ function lastPrice(t){
   if(r && liveOk(r)) return {p: r.live.p, src: 'na żywo'};
   const pmr = PM && pmFresh() && PM.results.find(x => x.ticker === t);
   if(pmr) return {p: pmr.pm_price, src: 'poza sesją'};
-  return r ? {p: r.price, src: 'zamknięcie'} : null;
+  const a = ahOf(t), q = LQ[t];
+  if(a && Date.now() / 1000 - a.t < 5400) return {p: a.p, src: 'poza sesją'};
+  if(r) return {p: r.price, src: 'zamknięcie'};
+  if(q && q.p != null && Date.now() / 1000 - q.ts < 5 * 86400) return {p: q.p, src: Date.now() / 1000 - q.ts < 1200 ? 'na żywo' : 'ostatnia z giełdy'};
+  return a ? {p: a.r, src: 'zamknięcie'} : null;          // spółka spoza listy Skanera: cena z notowań całego rynku
 }
 function tradeCalc(tr, price){
   const sign = tr.sd === 'S' ? -1 : 1, risk = Math.abs(tr.en - tr.st) || null;
@@ -2130,12 +2160,12 @@ function renderJournal(){
   const curve = S && S.n >= 2 ? (() => { const sorted = S.rows.slice().sort((a, b) => (a.t.cd || '').localeCompare(b.t.cd || '')); let c = 0; const v = [0].concat(sorted.map(x => (c += x.pl))); return `<div class="box"><h3>Krzywa kapitału (zamknięte transakcje, USD)</h3>${spark(v, 700, 90, '#5aa9ff')}</div>`; })() : '';
   const rec = k => DATA && DATA.results.find(r => r.ticker === k);
   const openRows = opens.map(t => { const lp = lastPrice(t.t), c = lp ? tradeCalc(t, lp.p) : null;
-    return `<tr><td class="l tk">${esc(t.t)}${(earnDays(rec(t.t)) ?? 99) <= 7 ? `<div class="neg" style="font-size:11px">⚠ wyniki: ${earnText(rec(t.t))}</div>` : ''}</td><td>${t.sd === 'S' ? 'Short' : 'Long'}</td><td>${num(t.en)}</td><td>${lp ? pxF('j:' + t.id, lp.p, num(lp.p)) + ` <span class="mut">(${lp.src})</span>` : '<span class="mut">brak</span>'}</td>
+    return `<tr><td class="l"><span class="tk">${esc(t.t)}</span>${(earnDays(rec(t.t)) ?? 99) <= 7 ? `<div class="neg" style="font-size:11px">⚠ wyniki: ${earnText(rec(t.t))}</div>` : ''}</td><td>${t.sd === 'S' ? 'Short' : 'Long'}</td><td>${num(t.en)}</td><td>${lp ? pxF('j:' + t.id, lp.p, num(lp.p)) + ` <span class="mut">(${lp.src})</span>` + (t.st > 0 && (t.sd === 'S' ? lp.p >= t.st : lp.p <= t.st) ? '<div><span class="flag red">⚠ cena za stopem</span></div>' : '') : '<span class="mut">brak</span>'}</td>
       <td class="${cls(c && c.pl)}">${c ? usd(c.pl) : '–'}</td><td class="${cls(c && c.plp)}">${c ? spct(c.plp) : '–'}</td><td class="${cls(c && c.R)}">${c && c.R != null ? num(c.R, 2) + ' R' : '–'}</td>
       <td>${num(t.st)}</td><td>${t.tg ? num(t.tg) : '–'}</td><td>${t.q}</td><td>${c ? usd(c.risk$) : '–'}</td><td>${daysBetween(t.od, todayISO())} d</td>
       <td class="l"><button class="sm" data-jclose="${esc(t.id)}">Zamknij</button> <button class="sm" data-jstop="${esc(t.id)}">Stop</button> <button class="sm" data-jdel="${esc(t.id)}">Usuń</button></td></tr>`; }).join('');
   const closedRows = closed.map(t => { const c = tradeCalc(t, t.xp);
-    return `<tr><td class="l tk">${esc(t.t)}</td><td>${t.sd === 'S' ? 'Short' : 'Long'}</td><td>${num(t.en)}</td><td>${num(t.xp)}</td><td class="${cls(c.pl)}"><b>${usd(c.pl)}</b></td><td class="${cls(c.plp)}">${spct(c.plp)}</td>
+    return `<tr><td class="l"><b style="font-family:var(--mono)">${esc(t.t)}</b></td><td>${t.sd === 'S' ? 'Short' : 'Long'}</td><td>${num(t.en)}</td><td>${num(t.xp)}</td><td class="${cls(c.pl)}"><b>${usd(c.pl)}</b></td><td class="${cls(c.plp)}">${spct(c.plp)}</td>
       <td class="${cls(c.R)}">${c.R != null ? num(c.R, 2) + ' R' : '–'}</td><td data-v="${esc(t.cd || '')}">${esc(t.od)} → ${esc(t.cd || '')}</td><td class="l mut" style="white-space:normal;max-width:260px">${esc(t.nt || '')}</td><td class="l"><button class="sm" data-jdel="${esc(t.id)}">Usuń</button></td></tr>`; }).join('');
   area.innerHTML = `<div class="intro" style="padding-left:0">Dziennik to jedyny sposób, żeby sprawdzić, czy Twoje transakcje faktycznie działają. Zapisuj plan przed wejściem, a po zamknięciu wynik. „R" to wynik w wielokrotnościach początkowego ryzyka (zysk równy ryzyku = +1 R).
     ${SYNC ? '' : ' Dane są tylko w tej przeglądarce. Włącz <b>Synchronizację</b> (przycisk u góry), żeby mieć je też na drugim urządzeniu.'}</div>
@@ -2153,7 +2183,7 @@ function renderJournal(){
         <button id="jAdd" class="pri" type="button">Dodaj</button>
       </div><div class="note" id="jErr" style="color:var(--bad)"></div></div>
     <div class="box"><h3>Otwarte pozycje <span class="mut" style="font-weight:400;font-size:13px">· łączne ryzyko do stopów: ${usd(openRisk)}</span></h3>
-      ${opens.length ? `<div class="tablewrap"><table class="narrow" data-s="jopen" style="min-width:1000px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Kierunek</th><th class="ns">Wejście</th><th class="ns">Cena teraz</th><th class="ns">Zysk/strata</th><th class="ns">%</th><th class="ns">R</th><th class="ns">Stop</th><th class="ns">Cel</th><th class="ns">Akcji</th><th class="ns">Ryzyko</th><th class="ns">Czas</th><th class="l ns"></th></tr></thead><tbody>${openRows}</tbody></table></div><div class="note">„Cena teraz" to ostatnia znana cena ze skanera (zamknięcie sesji albo handel poza sesją), nie notowanie na żywo.</div>` : '<div class="empty" style="padding:20px">Brak otwartych pozycji.</div>'}</div>
+      ${opens.length ? `<div class="tablewrap"><table class="narrow" data-s="jopen" style="min-width:1000px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Kierunek</th><th class="ns">Wejście</th><th class="ns">Cena teraz</th><th class="ns">Zysk/strata</th><th class="ns">%</th><th class="ns">R</th><th class="ns">Stop</th><th class="ns">Cel</th><th class="ns">Akcji</th><th class="ns">Ryzyko</th><th class="ns">Czas</th><th class="l ns"></th></tr></thead><tbody>${openRows}</tbody></table></div><div class="note">„Cena teraz" to ostatnia cena, jaką zna skaner. W nawiasie jest, skąd pochodzi. Przed sprzedażą sprawdź ją u brokera.</div>` : '<div class="empty" style="padding:20px">Brak otwartych pozycji.</div>'}</div>
     <div class="box"><h3>Zamknięte transakcje</h3>
       ${closed.length ? `<div class="tablewrap"><table class="narrow" data-s="jclosed" style="min-width:900px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Kierunek</th><th class="ns">Wejście</th><th class="ns">Wyjście</th><th class="ns">Wynik</th><th class="ns">%</th><th class="ns">R</th><th class="ns">Okres</th><th class="l ns">Notatka</th><th class="l ns"></th></tr></thead><tbody>${closedRows}</tbody></table></div>
       <div class="dbtns"><button id="jCsv" type="button">Eksport CSV</button></div>` : '<div class="empty" style="padding:20px">Brak zamkniętych transakcji.</div>'}</div>`;
@@ -2369,7 +2399,7 @@ function ttHistHtml(){
     <div class="cards" style="padding:4px 0 8px">${card('Na plusie', up(filled))}${card('Średnio od wejścia', filled.length ? bigPct(avg(filled)) : '–')}${card('Otwarte · średnio', open.length ? `${open.length} · ${bigPct(avg(open))}` : '0')}${card('Zamknięte · średnio', closed.length ? `${closed.length} · ${bigPct(avg(closed))}` : '0')}${card('Czeka na wejście', pend.length)}${card('Cena nie doszła', nofill.length)}</div>
     <div class="form"><label>Pokaż<select id="ttHS">${[['all', 'wszystkie sygnały'], ['filled', 'tylko z wejściem'], ['open', 'otwarte teraz'], ['closed', 'zamknięte'], ['pending', 'czekają na wejście'], ['nofill', 'cena nie doszła']].map(([v, l]) => `<option value="${v}"${TTH.st === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
     ${rows.length ? `<div class="tablewrap"><table class="narrow" data-s="tthist" style="min-width:860px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Od wejścia</th><th class="ns">Wejście</th><th class="ns">Teraz</th><th class="l ns">Stan</th><th class="ns">Przy ${usd(ACC())}</th><th class="ns">Wynik w R</th><th class="ns">Najwyżej</th><th class="l ns">Sygnał</th><th class="ns">Dzień sygnału</th></tr></thead><tbody>
-      ${rows.map(z => { const {r, t, x} = z, s = tthState(t, x), has = x.fill != null; return `<tr data-tth="${esc(r.t)}" class="${TTH.sel === r.t ? 'sel' : ''}" style="cursor:pointer"><td class="l tk">${esc(r.t)}${isW(r.t) ? ' ★' : ''}</td><td data-v="${has ? x.r : ''}">${has ? bigPct(x.r) : '<span class="mut">–</span>'}</td>
+      ${rows.map(z => { const {r, t, x} = z, s = tthState(t, x), has = x.fill != null; return `<tr data-tth="${esc(r.t)}" class="${TTH.sel === r.t ? 'sel' : ''}" style="cursor:pointer"><td class="l"><span class="tk">${esc(r.t)}</span>${isW(r.t) ? ' ★' : ''}</td><td data-v="${has ? x.r : ''}">${has ? bigPct(x.r) : '<span class="mut">–</span>'}</td>
         <td data-v="${x.fill ?? t.entry_lvl ?? ''}">${has ? num(x.fill) : t.entry_lvl ? `<span class="mut">od ${num(t.entry_lvl)}</span>` : '–'}</td><td data-v="${x.p ?? ''}">${pxF('y:' + r.t, x.p, arrP(x))}${x.live ? '<span class="livedot">●</span>' : ''}</td><td class="l"><span class="flag ${s[0]}">${s[1]}</span></td>
         <td data-v="${x.usd ?? ''}">${usdS(x.usd)}</td><td data-v="${x.R ?? ''}" class="${cls(x.R)}">${x.R != null ? num(x.R, 2) + ' R' : '–'}</td><td data-v="${has ? x.hi : ''}" class="${cls(x.hi)}">${has ? spct(x.hi) : '–'}</td><td class="l">${esc(tthKind(t))}</td><td data-v="${esc(day(z))}">${dmy(day(z))}</td></tr>`; }).join('')}
     </tbody></table></div>` : '<div class="empty" style="padding:16px">Brak sygnałów w tym widoku. Historia zbiera się od pierwszego pełnego skanu v11, więc na początku będzie krótka.</div>'}
@@ -2414,7 +2444,7 @@ function renderMF(){
     ${K ? `<div class="cards" style="padding:4px 0 8px">${card('Spółek w historii', hist.length)}${card('Średnio do dziś · % na plusie', hAvg != null ? `${spct(hAvg, 1)} · ${Math.round(hWin * 100)}%` : '–', hAvg != null ? cls(hAvg) : '')}${card(hl ? 'vs S&P 500 (po wieczornym skanie)' : 'vs S&P 500', G && G.exc != null ? spct(G.exc, 1) : '–', G ? cls(G.exc) : '')}${card('Po 5 sesjach', gc(G && G.h5))}${card('Po 10 sesjach', gc(G && G.h10))}${card('Po 20 sesjach', gc(G && G.h20))}</div>
       <div class="form"><label>Sortuj<select id="mfS">${[['d', 'najnowsze'], ['ret', 'największy zysk'], ['low', 'największa strata'], ['mfe', 'największy wzrost po drodze']].map(([v, l]) => `<option value="${v}"${MFS.sort === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
       ${hist.length ? `<div class="tablewrap"><table class="narrow" data-s="mfhist" style="min-width:820px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Weszła do filtra</th><th class="ns">Cena wtedy</th><th class="ns">Teraz</th><th class="ns">Zmiana</th><th class="ns">Najwyżej po drodze</th><th class="ns">Najniżej po drodze</th><th class="ns">Sesji</th><th class="ns">Dziś w filtrze</th></tr></thead><tbody>
-        ${hist.map(r => { const m = r.mfp, x = r.n; return `<tr><td class="l tk">${esc(r.t)}</td><td data-v="${esc(m.d)}">${dmy(m.d)}</td><td>${num(m.p0)}</td><td data-v="${x.p ?? ''}">${pxF('f:' + r.t, x.p, x.ret == null ? num(x.p) : arrP({fill: m.p0, p: x.p}))}${x.live ? '<span class="livedot">●</span>' : ''}</td><td data-v="${x.ret ?? ''}">${x.ret == null ? '<span class="mut">nowa</span>' : `<b class="${cls(x.ret)}">${spct(x.ret, 1)}</b>`}</td><td class="pos">${x.mfe != null && x.ret != null ? spct(x.mfe, 1) : '–'}</td><td class="neg">${x.mae != null && x.ret != null ? spct(x.mae, 1) : '–'}</td><td>${x.days}</td><td>${r.mfn ? '<span class="pos">tak</span>' : '<span class="mut">nie</span>'}</td></tr>`; }).join('')}
+        ${hist.map(r => { const m = r.mfp, x = r.n; return `<tr><td class="l"><span class="tk">${esc(r.t)}</span></td><td data-v="${esc(m.d)}">${dmy(m.d)}</td><td>${num(m.p0)}</td><td data-v="${x.p ?? ''}">${pxF('f:' + r.t, x.p, x.ret == null ? num(x.p) : arrP({fill: m.p0, p: x.p}))}${x.live ? '<span class="livedot">●</span>' : ''}</td><td data-v="${x.ret ?? ''}">${x.ret == null ? '<span class="mut">nowa</span>' : `<b class="${cls(x.ret)}">${spct(x.ret, 1)}</b>`}</td><td class="pos">${x.mfe != null && x.ret != null ? spct(x.mfe, 1) : '–'}</td><td class="neg">${x.mae != null && x.ret != null ? spct(x.mae, 1) : '–'}</td><td>${x.days}</td><td>${r.mfn ? '<span class="pos">tak</span>' : '<span class="mut">nie</span>'}</td></tr>`; }).join('')}
       </tbody></table></div>` : '<div class="empty" style="padding:16px">Historia zbiera się od pierwszego pełnego skanu v11.</div>'}
       <div class="note">${nw ? `<b>„nowa”</b> (${nw}) = spółka weszła do filtra na ostatniej sesji, więc jej wynik pojawi się od następnej. ` : ''}W trakcie sesji „Teraz” i „Zmiana” odświeżają się co minutę. „Cena wtedy” to zamknięcie z dnia, w którym spółka pierwszy raz spełniła filtr (wg wieczornego skanu). Spółki zostają w historii przez ok. 6 miesięcy, także gdy z filtra wypadną. Statystyki na górze nabiorą sensu po kilku tygodniach.</div>`
       : '<div class="empty" style="padding:16px">Ładuję historię…</div>'}</div>`;
@@ -2719,7 +2749,7 @@ async function remotePoll(force){
     else if(renderDue) softRender();
   }catch(e){
     msg.className = 'neg'; msg.textContent = DATA ? 'Brak połączenia – pokazuję ostatnio zapisane dane.' : 'Nie udało się połączyć z bazą. Sprawdź adres bazy i reguły odczytu (/swing).';
-  }finally{ btn.disabled = false; }
+  }finally{ btn.disabled = false; staleBar(); }
 }
 try{ const c = JSON.parse(localStorage.getItem('swing_pm') || 'null'); if(c && c.results) PM = normPM(c); }catch(e){}
 try{ const c = JSON.parse(localStorage.getItem('swing_bt') || 'null'); if(c) BT = normBT(c); }catch(e){}
