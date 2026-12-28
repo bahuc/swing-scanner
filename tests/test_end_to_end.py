@@ -274,6 +274,8 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     mv = out["colMove"]
     assert mv.pop("near")[1] == "score" and mv == {"tag": "Cena", "again": True, "sort": True, "w": 40, "hid": "none", "cells": True, "price": True, "ord": True, "panel": True, "tags": 0}
     assert out["drag"] == [-40, True] and out["colsBack"] == ['{"off":[],"w":{},"ord":[]}', True, ""]
+    assert out["sim2"].pop("off") == [["wait", [100], None, 1000], ["open", [125], 8, 1000], ["cut", [125], -240, 1000]]          # wiadomość po sesji: kupno na otwarciu
+    assert out["sim"].pop("off") == [["wait", None, 90, 0], ["open", 0.048, 90, 1], ["cut", -0.143, 90, 1], ["open", 0.048, 95, 1], ["low", 0.2, None, 1]]
     assert out["sim2"] == {"now": [["open", 1, 104, .04], ["open", 3, 111, .009], ["cut", 1, 95, -.05], ["cut", 1, 92, -.08], ["cut", 4, 99, -.025], ["stop", 2, 97, -.076]],
                            "rows": "A,B,C", "big": "+10 $", "cmp": ["−60 $ | +10 $", "-3.0% | +0.3%", "2,000 $ | 3,020 $", "1 / 1 | 1 / 1", "2 / 1 | 2 / 1"], "win": 2,
                            "verdict": "Na razie więcej dolarów zarabia Symulator 2, o 70 $. Ma też lepszy wynik na każde włożone 100 $.",

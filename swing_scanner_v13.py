@@ -495,7 +495,7 @@ def tech_metrics(df, light=False):
     return {
         "price": last,
         "avg_dollar_vol": dv20,
-        "avg_vol20": base1, "vol_last": float(v.iloc[-1]),
+        "avg_vol20": base1, "vol_last": float(v.iloc[-1]), "pin": pinned(df),
         "vol_ratio_3d": vol_ratio_3d,
         "vol_ratio_1d": vol_ratio_1d,
         "days_vol_up": days_up,
@@ -950,9 +950,22 @@ def strong_tickers(metrics):
     return {t: min(99, int(100 * (i + 1) / n)) for i, (_, t) in enumerate(xs) if (i + 1) / n > 0.8}
 
 
+PIN_FLAG = "kurs stoi: pewnie wykup"
+PIN_WHY = "kurs od 10 sesji stoi w miejscu, pewnie trwa wykup spółki po ustalonej cenie, więc nie ma już na czym zarobić"
+
+
+def pinned(df):
+    """Spółka w trakcie wykupu: przez 10 sesji cały ruch (od dołka do szczytu) poniżej 2%. Zwykłe akcje nigdy tak nie stoją:
+    na 3063 wykresach z 28.12.2026 wychodziły prawie same spółki z ogłoszonym przejęciem (np. BILL po 63,25 $, PTC)."""
+    x = df.dropna(subset=["High", "Low"]).tail(10)
+    return len(x) == 10 and float(x["Low"].min()) > 0 and float(x["High"].max()) / float(x["Low"].min()) - 1 < 0.02
+
+
 def entry_moment(m, strong=None, mf=False, earn_days=None):
     """(etykieta, wyjaśnienie) po ostatniej pełnej sesji: late | far = za późno, dip = korekta silnej spółki,
     ok = jeszcze dobry czas, earn = byłoby ok/dip, ale zaraz wyniki, wait = blisko wybicia, None."""
+    if m.get("pin"):
+        return None, PIN_WHY
     if m["ret_5d"] > 0.25:
         return "late", f"wzrost {m['ret_5d'] * 100:.0f}% w 5 dni"
     if m.get("gap", 0) > 0.05 and m["vol_ratio_1d"] > 3 and m.get("clv", 0) > 0.6:
@@ -1031,6 +1044,8 @@ def build_record(sym, name, m, social, hist, today, fv=None, ctx=None):
         flags.append("rozciągnięta")
     if m["ret_5d"] > 0.40 or (m["price"] < 2 and m["ret_5d"] > 0.20):
         flags.append("ryzyko pump")
+    if m.get("pin"):
+        flags.append(PIN_FLAG)
     if m["avg_dollar_vol"] < 3e6:
         flags.append("niska płynność")
     if m["sma50_dist"] < 0:
@@ -1553,7 +1568,7 @@ LIVE_EVERY = 60            # s: co ile odświeżać ceny w trakcie sesji
 LIVE_FALLBACK = 5 * 60     # s: wolniejsze tempo, gdy Yahoo przestaje odpowiadać
 LIVE_FULL_EVERY = 5 * 60   # s: co ile zapisywać też pełne wyniki (swing/latest); częściej tylko małe swing/live
 LIVE = {"base": None, "full_ts": 0.0, "ok": True}     # wyniki trzymane w pamięci między odświeżeniami
-PREV_CLOSE = {"date": None, "px": {}}                 # wczorajsze zamknięcia: potem wystarczy pobierać sam dzisiejszy dzień
+PREV_CLOSE = {"date": None, "px": {}, "off": {}, "try": 0.0}                 # wczorajsze zamknięcia: potem wystarczy pobierać sam dzisiejszy dzień
 
 
 # --------------------------------------------------------------------------- #
@@ -1708,8 +1723,33 @@ def liquid_tickers(prices):
 
 def charts_intraday_save():
     out = {t: c for t, c in ((t, chart_intraday(df)) for t, df in INTRA.items()) if c}
+    for t, c in out.items():                                                   # dzisiejszy wykres: to samo zamknięcie co przy cenie
+        if c.get("pc") and PREV_CLOSE["date"] and INTRA[t].index[-1].date() == PREV_CLOSE["date"] and prev_close(t):
+            c["pc"] = round(prev_close(t), 4)
     if out:
         fb_put("swing/chart5", out, critical=False)
+
+
+def official_prev(tickers):
+    """Oficjalne zamknięcia poprzedniej sesji, raz dziennie na spółkę. Ostatnia świeca 5-min nie zna aukcji na zamknięcie i myliła się nawet o 2% (MP 24.12)."""
+    need = [t for t in tickers if t not in PREV_CLOSE["off"]]
+    if not need or time.time() - PREV_CLOSE["try"] < 600:
+        return
+    PREV_CLOSE["try"] = time.time()
+    try:
+        for i in range(0, len(need), 200):
+            for x in yahoo_quotes(need[i:i + 200]):
+                v, ts = x.get("regularMarketPreviousClose"), x.get("regularMarketTime")
+                if v and ts and dt.datetime.fromtimestamp(ts, now_eastern().tzinfo).date() == now_eastern().date():          # bez dzisiejszej transakcji to jeszcze zamknięcie sprzed dwóch sesji
+                    PREV_CLOSE["off"][x["symbol"]] = float(v)
+    except Exception as e:
+        print(f"  ! oficjalne zamknięcia: {e.__class__.__name__}: {str(e)[:100]}")
+
+
+def prev_close(t):
+    """Zamknięcie poprzedniej sesji: oficjalne, a gdy go brak albo bardzo się różni (split), z ostatniej świecy."""
+    px, off = PREV_CLOSE["px"].get(t), PREV_CLOSE["off"].get(t)
+    return off if px and off and abs(off / px - 1) < 0.15 else px
 
 
 def live_quotes(tickers, chunk=80):
@@ -1718,7 +1758,8 @@ def live_quotes(tickers, chunk=80):
     now = now_eastern()
     today = now.date()
     if PREV_CLOSE["date"] != today:
-        PREV_CLOSE.update(date=today, px={})
+        PREV_CLOSE.update(date=today, px={}, off={}, **{"try": 0.0})
+    official_prev(tickers)
     known = [t for t in tickers if t in PREV_CLOSE["px"]]
     fresh = [t for t in tickers if t not in PREV_CLOSE["px"]]
     parts = [(p[i:i + chunk], period) for p, period in ((known, "1d"), (fresh, "5d")) for i in range(0, len(p), chunk)]
@@ -1753,7 +1794,7 @@ def live_quotes(tickers, chunk=80):
                 old = reg[reg.index.date < today]
                 if not old.empty:
                     PREV_CLOSE["px"][t] = float(old["Close"].iloc[-1])
-                prev = PREV_CLOSE["px"].get(t)
+                prev = prev_close(t)
                 if cur.empty or prev is None:
                     continue
                 last = cur.index[-1]
@@ -1828,7 +1869,7 @@ def live_refresh(args):
     only_px = history_tickers() - seen_t - live_extra()      # tylko cena, bez wykresów
     extra += [{"ticker": t} for t in sorted(only_px)]
     seen_t |= only_px
-    sect = {"SPY", *SECTOR_ETFS}
+    sect = {"SPY", "QQQ", "IWM", *SECTOR_ETFS}
     quotes = live_quotes(sorted(have | {r["ticker"] for r in extra} | sect))
     if LIVE.get("sec") is None:
         LIVE["sec"] = fb_get("swing/live/sec") or {}
@@ -1906,7 +1947,7 @@ def ext_check(base, price):
             ("nie jest za późno", bool(base) and base.get("moment") != "late")]
     more = [("Mój filtr", bool(base.get("mf"))), ("silniejsza niż 70% rynku", (base.get("rs_rank") or 0) >= 70),
             ("cena nad średnią z 50 dni", bool(sma50) and price > sma50), ("wybicie szczytu z 20 dni", bool(t.get("hi20")) and price > t["hi20"])]
-    return [n for n, ok in must + more if ok], [n for n, ok in must + more if not ok], all(ok for _, ok in must) and sum(ok for _, ok in more) >= 2
+    return [n for n, ok in must + more if ok], [n for n, ok in must + more if not ok], all(ok for _, ok in must) and sum(ok for _, ok in more) >= 2 and PIN_FLAG not in (base.get("flags") or [])          # w trakcie wykupu: bez wiadomości
 
 
 CAPS = {}                                          # wartość spółek sprawdzona w tym uruchomieniu
@@ -2545,15 +2586,26 @@ NEWS_TAGS = [
 ]
 NEWS_TAGS = [(n, w, re.compile(p, re.I)) for n, w, p in NEWS_TAGS]
 GENERIC = {"the", "new", "american", "first", "united", "global", "national", "general", "advanced", "digital", "us", "u.s."}
+# nazwy firm, które są zwykłymi słowami z gazety: samo słowo w tytule to za mało
+COMMON = set("bill box block gap target match unity root snap square ally progressive principal chart post ball best dollar energy critical rare trade travel discover "
+             "service super power applied old southern western eastern northern public universal international world real general live planet clear bright open "
+             "key gold silver capital credit industrial health medical home life street state star sun summit premier standard core data digital smart micro texas california "
+             "southwest alliance enterprise community royal precision strategic diversified select quantum nuclear solar oil gas water steel".split())
+NICK = {"SPCX": "SpaceX", "GOOG": "Google", "GOOGL": "Google", "META": "Facebook"}          # firma znana pod inną nazwą niż w rejestrze
+CO_SUFFIX = re.compile(r"Inc|Incorporated|Corp|Corporation|Holdings?|Co|Company|Group|Ltd|Limited|PLC|plc")
 
 
 def about_company(title, sym, name):
     """Czy nagłówek jest o tej spółce, a nie tylko podpięty pod jej ticker (Yahoo często tak robi)."""
     if re.search(rf"(?<![A-Za-z]){re.escape(sym)}(?![A-Za-z])", title):
         return True
+    if NICK.get(sym) and NICK[sym].lower() in title.lower():
+        return True
     w = re.findall(r"[A-Za-z0-9.&'-]+", name or "")
-    key = " ".join(w[:2] if w and w[0].lower() in GENERIC else w[:1])
-    return len(key) >= 3 and key.lower() in title.lower()
+    if w and w[0].lower() in COMMON and (len(w) < 2 or CO_SUFFIX.fullmatch(w[1])):          # Bill, Box, Target: zwykłe słowo, więc musi być widać, że chodzi o firmę
+        return bool(re.search(rf"\b(?:{re.escape(w[0])}|{re.escape(w[0].capitalize())})(?:'s|’s)?,? (?:{CO_SUFFIX.pattern}|[Ss]tock|[Ss]hares?|CEO|[Ee]arnings)\b", title))
+    key = " ".join(w[:2] if w and w[0].lower() in GENERIC | COMMON else w[:1])
+    return len(key) >= 3 and bool(re.search(rf"(?<![a-z0-9]){re.escape(key.lower())}(?:a|u|em|ie|owi|s)?(?![a-z0-9])", title.lower()))          # także „Microsoftu”, „Intela”
 
 
 def news_tags(titles, sym, name):
@@ -2793,6 +2845,19 @@ def signals_active():
     return {e["t"] for e in signals().values() if not e.get("end") or sim_open(e)}
 
 
+def sig_off(e):
+    """Wiadomość przyszła poza sesją z ceną zamknięcia. Po tej cenie nie dało się już kupić, więc symulatory kupują na otwarciu następnej sesji.
+    „pm” ma cenę z handlu poza sesją, a tam kupić się da."""
+    sent = dt.datetime.fromtimestamp(e["ts"], now_eastern().tzinfo)
+    if not e.get("a") and sent.date().isoformat() == e["d"] and sent.time() < dt.time(9, 30):
+        e["pr"] = 1                                      # wysłana przed sesją: strona liczy cały ten dzień, tak jak wieczorny skan
+    if e.get("k") == "pm" or e.get("a"):
+        return False
+    if e.get("o") is None:
+        e["o"] = int(us_session(sent) != "regular")
+    return bool(e["o"])
+
+
 def sim_open(e):
     return (e.get("sim") or {}).get("st", "open") == "open"
 
@@ -2853,6 +2918,7 @@ def signals_add(keys, results, min_score=70, approx=None):
              "lk": lesson_kind(*live_moment(r)) if key.startswith("moment:") else None}
         if approx:
             e["a"] = 1
+        sig_off(e)
         new[f"{d}_{t}_{k}"] = e
     if new:
         signals().update(new)
@@ -2897,14 +2963,18 @@ def sim_eval(e, df, spy=None):
     win = old.get("win") or (20 if first > 55 and H[first - 1] > H[first - 56:first - 1].max() else 10)
     level = lambda i: max(L[max(0, i - win):i].min(), stop or 0)                  # poziom wyjścia obowiązujący w sesji i
     s = {"win": win, "st": "open", "n": len(after)}
-    if stop and not pre and dates[first - 1] == e["d"] and C[first - 1] <= stop:   # już w dniu sygnału zamknięcie pod stopem
-        s.update(st="stop", x=r2(stop, 4), xd=e["d"], n=0, w=r2(stop / p - 1, 4))
+    off = sig_off(e)
+    if off and after:                                    # kupno na otwarciu pierwszej sesji po wiadomości; stop zostaje taki, jak w wiadomości
+        p = float(O[first])
+        s.update(b=r2(p, 4), bd=dates[first])
+    if stop and not off and not pre and dates[first - 1] == e["d"] and C[first - 1] <= stop:   # już w dniu sygnału zamknięcie pod stopem
+        s.update(st="stop", x=r2(stop, 4), xd=e["d"], n=0, w=r2(stop / p - 1, 4), r=r2(stop / p - 1, 4))
     else:
         for k, i in enumerate(after, 1):
             lv = level(i)
             if L[i] < lv or (stop and L[i] <= stop):
                 x = min(O[i], lv)
-                s.update(st="stop" if stop and lv <= stop else "low", x=r2(x, 4), xd=dates[i], n=k)
+                s.update(st="stop" if stop and lv <= stop else "low", x=r2(x, 4), xd=dates[i], n=k, r=r2(x / p - 1, 4))          # r: wynik na stałe, późniejszy split go nie zmieni
                 s.setdefault("w", r2(x / p - 1, 4))
                 break
             if k == SIM_WEEK:
@@ -3020,6 +3090,7 @@ def s2_book(sigs, prices, sectors, strict=False, cap=S2_CAP):
         dates, after, pre = signal_sessions(e, df)
         A = {k: df[k].astype(float).to_numpy() for k in ("Open", "High", "Low", "Close")}
         data[e["id"]] = (e, dates, A, after[0] if after else len(dates))
+        e["bd"] = (dates[after[0]] if after else None) if sig_off(e) else e["d"]                     # dzień kupna: wiadomość po sesji = otwarcie następnej
         sess |= {d for d in dates if d >= e["d"]}
     book, skip, hist = {}, [], []
     cash = base = acc = float(cap)
@@ -3044,7 +3115,7 @@ def s2_book(sigs, prices, sectors, strict=False, cap=S2_CAP):
                 continue
             i = dates.index(day)
             s2_walk(p, s2_bar(*(A[k][i] for k in ("Open", "High", "Low", "Close"))), A["Low"][max(0, i - p["win"]):i].min(), day, allow, A["Close"][i - 1] if i else None)
-        for e, dates, A, first in sorted((x for x in data.values() if x[0]["d"] == day or (x[0]["d"] not in x[1] and x[3] < len(x[1]) and x[1][x[3]] == day)), key=lambda x: x[0]["ts"]):
+        for e, dates, A, first in sorted((x for x in data.values() if x[0]["bd"] == day or (x[0]["bd"] and x[0]["bd"] not in x[1] and x[3] < len(x[1]) and x[1][x[3]] == day)), key=lambda x: x[0]["ts"]):
             if any(p["t"] == e["t"] and (p["st"] == "open" or p["xd"] >= e["d"]) for p in book.values()):
                 continue                                                       # jedna pozycja na spółkę, jak w Symulatorze 1
             sec = sectors.get(e["t"]) or "-"
@@ -3053,8 +3124,9 @@ def s2_book(sigs, prices, sectors, strict=False, cap=S2_CAP):
                 skip.append([e["id"], why])
                 continue
             win = (e.get("sim") or {}).get("win") or 10
-            p = {"id": e["id"], "t": e["t"], "d": e["d"], "n": e["n"], "win": win, "u": [[e["d"], e["p"]]], "stop": e["p"] - 2 * e["n"], "st": "open",
-                 "sec": sec if sec != "-" else "?" + e["t"], "q": base * RISK_1N / 100 / e["n"] if strict else S2_START / e["p"]}
+            buy = float(A["Open"][dates.index(day)]) if sig_off(e) else e["p"]
+            p = {"id": e["id"], "t": e["t"], "d": e["d"], "n": e["n"], "win": win, "u": [[e["bd"], buy]], "stop": e["p"] - 2 * e["n"], "st": "open",
+                 "sec": sec if sec != "-" else "?" + e["t"], "q": base * RISK_1N / 100 / e["n"] if strict else S2_START / buy}
             book[e["id"]] = p
             sent = dt.datetime.fromtimestamp(e["ts"], dt.timezone.utc).astimezone(now_eastern().tzinfo)
             if day in dates:
@@ -3083,6 +3155,10 @@ def s2_book(sigs, prices, sectors, strict=False, cap=S2_CAP):
                 base *= 0.8
                 need += base * 0.1
         hist.append([day, r2(eq, 2), r2(used, 0)])
+    for e, *_ in data.values():                                                 # wiadomość po ostatniej sesji: czeka na otwarcie
+        if not strict and not e["bd"] and not any(p["t"] == e["t"] and (p["st"] == "open" or p["xd"] >= e["d"]) for p in book.values()):
+            book[e["id"]] = {"id": e["id"], "t": e["t"], "d": e["d"], "n": e["n"], "win": (e.get("sim") or {}).get("win") or 10, "u": [[e["d"], e["p"]]], "o": 1,
+                             "stop": e["p"] - 2 * e["n"], "st": "open", "sec": sectors.get(e["t"]) or "?" + e["t"], "q": S2_START / e["p"]}
     for p in book.values():
         e, dates, A, _ = data[p["id"]]
         if p["st"] == "open":
@@ -3954,6 +4030,9 @@ def co_name(name):
 def company_news(t, name, big):
     """(newsy spółki, czy serwis nas przyhamował). Duże firmy dostają też polskie nagłówki."""
     q, now, rows, seen, slow = co_name(name) or t, time.time(), [], set(), False
+    w = re.findall(r"[A-Za-z0-9.&'-]+", name or "")
+    if len(w) > 1 and w[0].lower() in COMMON and CO_SUFFIX.fullmatch(w[1]):      # „BILL” znajduje ustawy, a „BILL Holdings” spółkę
+        q = f"{w[0]} {w[1]}"
     asks = [("en", {"q": f'"{q}" stock when:7d', "hl": "en-US", "gl": "US", "ceid": "US:en"})]
     if big:
         asks.append(("pl", {"q": f'"{q.split()[0]}" akcje when:7d', "hl": "pl", "gl": "PL", "ceid": "PL:pl"}))
@@ -5795,7 +5874,7 @@ def sys_update(prices, spy_df, recs):
     for t, df in prices.items():
         if len(df) < 245 or not re.fullmatch(r"[A-Z]{1,5}", t) or (EXCH and t not in EXCH) or not float(df["Close"].iloc[-1]) > SYS_PRICE:
             continue
-        if float((df["Close"] * df["Volume"]).tail(20).mean()) <= SYS_DV:
+        if float((df["Close"] * df["Volume"]).tail(20).mean()) <= SYS_DV or pinned(df):                 # w trakcie wykupu: kurs już nie urośnie
             continue
         f = sys_table(naive(df))
         if f is not None and f.index[-1] == day:
@@ -6253,6 +6332,8 @@ SITE = "https://bahuc.github.io/swing-scanner/"
 def live_moment(r):
     """Moment wejścia razem z trwającą sesją – te same zasady co moment(r) na stronie."""
     base, why = r.get("moment"), r.get("moment_why") or ""
+    if PIN_FLAG in (r.get("flags") or []):
+        return None, PIN_WHY
     s, lv, a, t = r.get("spark_close") or [], r.get("live") or {}, r.get("atr"), r.get("turtle") or {}
     if not (len(s) > 5 and a and lv.get("p") and lv.get("prev") and time.time() - (lv.get("ts") or 0) < 1200
             and abs(lv["prev"] / s[-1] - 1) < 0.01):
@@ -6369,7 +6450,7 @@ def sell_alerts(quotes):
                 continue
             if ref and q.get("prev") and abs(q["prev"] / ref - 1) > 0.2:          # split: dawny poziom jest w starej cenie, przeliczy go wieczorny skan
                 continue
-            lo = q.get("lo") if today > e["d"] else None                         # w dniu wiadomości dołek mógł być przed nią
+            lo = q.get("lo") if today > e["d"] or e.get("pr") else None                         # w dniu wiadomości dołek mógł być przed nią
             if not (px <= lv or (lo and lo < lv)):
                 continue
             stop = bool(e.get("stop")) and lv <= e["stop"] + 0.005

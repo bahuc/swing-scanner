@@ -608,6 +608,62 @@ def test_symulator2_ksiazka(sc, db):
     assert len(d["a"]["pos"]) == 5 and d["b"]["skip"] and d["a"]["pos"][0]["u"][1] == ["2026-12-16", 101]
 
 
+def test_wiadomosc_po_sesji_kupno_na_otwarciu(sc):
+    """Po zamknięciu giełdy nie dało się kupić po cenie zamknięcia: oba symulatory kupują na otwarciu następnej sesji."""
+    df = path_df([100.0] * 60 + [100, 104, 106, 90], start="2026-09-22")                            # 15, 16, 17, 18 grudnia; otwarcie = zamknięcie
+    e = lambda h="17:00", **o: dict({"id": "x", "t": "AAA", "k": "ok", "d": "2026-12-15", "ts": pd.Timestamp(f"2026-12-15 {h}", tz="America/New_York").timestamp(), "p": 100.0, "n": 4.0, "stop": 92.0, "lk": "brk"}, **o)
+    op = float(df["Open"].iloc[61])
+    x = sc.sim_eval(e(), df.iloc[:62])
+    assert x["o"] == 1 and x["sim"]["b"] == op and x["sim"]["bd"] == "2026-12-16" and x["p"] == 100
+    x = sc.sim_eval(e(), df)["sim"]
+    assert x["st"] != "open" and x["xd"] == "2026-12-18" and x["r"] == pytest.approx(x["x"] / op - 1, abs=1e-4)
+    assert "b" not in sc.sim_eval(e(), df.iloc[:61])["sim"]                                          # następnej sesji jeszcze nie było
+    for z in (e("11:00"), e(k="pm")):                                                               # w sesji i z handlu poza sesją: cena z wiadomości
+        assert "b" not in sc.sim_eval(z, df.iloc[:62])["sim"]
+    x = sc.sim_eval(e("08:00"), df.iloc[:62])
+    assert x["pr"] == 1 and x["sim"]["bd"] == "2026-12-15"                                          # przed sesją: otwarcie tego samego dnia
+    p = sc.s2_book([e()], {"AAA": df.iloc[:62]}, {})[0][0]
+    assert p["u"][0] == ["2026-12-16", op] and p["q"] == pytest.approx(1000 / op, abs=1e-4) and "o" not in p
+    p, _, h = sc.s2_book([e()], {"AAA": df.iloc[:61]}, {})
+    assert p[0]["o"] == 1 and all(x[1] == 1000 for x in h["eq"])                                     # czeka: jeszcze nic nie kupiono
+    assert sc.s2_book([e()], {"AAA": df.iloc[:61]}, {}, strict=True)[0] == []
+
+
+def test_oficjalne_zamkniecie_zamiast_ostatniej_swiecy(sc, clock, monkeypatch):
+    clock.set(2026, 12, 28, 11, 0)
+    ts = lambda d: pd.Timestamp(f"{d} 10:59", tz="America/New_York").timestamp()
+    Q = [{"symbol": "MP", "regularMarketPreviousClose": 41.56, "regularMarketTime": ts("2026-12-28")}, {"symbol": "OLD", "regularMarketPreviousClose": 9.0, "regularMarketTime": ts("2026-12-24")},
+         {"symbol": "SPL", "regularMarketPreviousClose": 50.0, "regularMarketTime": ts("2026-12-28")}]
+    monkeypatch.setattr(sc, "yahoo_quotes", lambda t: [x for x in Q if x["symbol"] in t])
+    monkeypatch.setattr(sc, "PREV_CLOSE", {"date": None, "px": {"MP": 40.85, "OLD": 10.0, "SPL": 100.0}, "off": {}, "try": 0.0})
+    sc.official_prev(["MP", "OLD", "SPL", "BRAK"])
+    assert [sc.prev_close(t) for t in ("MP", "OLD", "SPL", "BRAK")] == [41.56, 10.0, 100.0, None]     # stara data, split i brak danych: ostatnia świeca
+    monkeypatch.setattr(sc, "yahoo_quotes", lambda t: 1 / 0)
+    sc.PREV_CLOSE["try"] = 0.0
+    sc.official_prev(["OLD"])                                                                         # awaria nie zatrzymuje cen
+    assert sc.prev_close("MP") == 41.56
+
+
+def test_spolka_w_trakcie_wykupu(sc):
+    """Kurs przyklejony do ceny wykupu: bez „dobrego czasu”, bez wiadomości i bez Top typów."""
+    df = lambda w: path_df([61.7] * 30, spread=w)
+    assert sc.pinned(df(0.3)) and not sc.pinned(df(1.0)) and not sc.pinned(df(0.3).iloc[:8])
+    m = {"pin": True, "ret_5d": 0.0}
+    assert sc.entry_moment(m, None, True) == (None, sc.PIN_WHY)
+    assert sc.live_moment({"moment": "ok", "flags": [sc.PIN_FLAG]}) == (None, sc.PIN_WHY)
+    r = {"score": 90, "price": 50, "flags": [], "moment": "ok", "mf": 1, "rs_rank": 90, "sma50_dist": 0.1}
+    assert sc.ext_check(r, 50)[2] and not sc.ext_check(dict(r, flags=[sc.PIN_FLAG]), 50)[2]
+
+
+@pytest.mark.parametrize("title, sym, name, ok", [
+    ("Chip Bill, Then CXMT", "BILL", "BILL Holdings, Inc.", False), ("BILL to be acquired by TPG", "BILL", "BILL Holdings, Inc.", True), ("Bill Holdings stock jumps", "BILL", "BILL Holdings, Inc.", True),
+    ("AMC Stock Rises on Holiday Box Office", "BOX", "Box, Inc.", False), ("Even the Lowest Analyst Target Is Higher", "TGT", "Target Corporation", False), ("Target stock slides", "TGT", "Target Corporation", True),
+    ("Golden State Warriors - Minnesota", "STT", "State Street Corporation", False), ("Kurs Microsoftu: odbicie", "MSFT", "Microsoft Corporation", True), ("Metal prices rise", "META", "Meta Platforms, Inc.", False),
+    ("SpaceX Stock Slips", "SPCX", "Space Exploration Technologies Corp.", True), ("Dollar General beats", "DLTR", "Dollar Tree, Inc.", False)])
+def test_wiadomosc_naprawde_o_tej_spolce(sc, title, sym, name, ok):
+    assert sc.about_company(title, sym, name) is ok
+
+
 def test_symulator2_mniejsze_porcje_po_stracie(sc):
     et = lambda d: pd.Timestamp(f"{d} 11:00", tz="America/New_York").timestamp()
     df = path_df([100.0] * 60 + [100, 60, 60, 60], start="2026-09-22")
@@ -847,7 +903,7 @@ def test_chwilowy_brak_ceny_nie_usuwa_spolki_z_sygnalow(sc, db, clock, monkeypat
     args = argparse.Namespace(no_alerts=True)
     assert sc.live_refresh(args)
     q, sec = db.get("swing/live/q"), db.get("swing/live/sec")
-    assert set(sec) == {"SPY", *sc.SECTOR_ETFS} and sec["XLK"]["chg"] == 0.1 and "XLK" not in q and "XLK" not in sc.INTRA     # sektory na żywo
+    assert set(sec) == {"SPY", "QQQ", "IWM", *sc.SECTOR_ETFS} and sec["XLK"]["chg"] == 0.1 and "XLK" not in q and "XLK" not in sc.INTRA     # sektory na żywo
     missing.add("XLK")                                                       # brak odpowiedzi: zostaje ostatnia zmiana
     assert q["SIG"]["p"] == 21 and q["AAA"]["p"] == 22 and "OUT" not in q and "NIC" not in q
     assert q["HIS"]["p"] == q["TUR"]["p"] == 22 and "HIS" not in sc.INTRA and "AAA" in sc.INTRA       # brak odpowiedzi: ostatnia cena; spółka spoza list: usunięta
