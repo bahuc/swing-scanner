@@ -38,6 +38,9 @@ def test_pomylki_i_splity_w_raportach(sc):
     r = sc.facts_row(j, ["10:1", "2025-06-01"])
     assert r["cur"] == "USD" and r["q"] == [b] and r["r"]["rev"] == [[2000], []] and r["r"]["as"][0] == [5000] and r["r"]["eps"][0] == [.5] and r["r"]["sh"][0] == [1000]
     assert sc.facts_row({"facts": {}}) is None
+    # ADM 28.12.2026: umowy z klientami 6.6 mld, a cała sprzedaż 22.3 mld. Liczy się pełna kwota
+    j["facts"]["us-gaap"]["RevenueFromContractWithCustomerExcludingAssessedTax"] = u("USD", per(a, b, 6e8, "2025-04-30"))
+    assert sc.facts_row(j)["r"]["rev"][0] == [2000]
 
 
 def test_suma_czterech_kwartalow(sc):
@@ -188,6 +191,16 @@ def test_czeste_emisje_i_ryzyko(sc):
                    shares([("2025-11-10", 10e6), ("2026-11-10", 10e6)]), {"2026-05-05-0": "N"}, DAY)
     assert q["E"] == [] and q["k"] == 0 and [x["n"] for x in q["shf"]] == ["333-2"]
     assert sc.cap_row(subm([]), {}, {}, DAY)["k"] is None                  # brak danych to nie „niskie ryzyko”
+
+
+def test_skrajny_przyrost_akcji_wymaga_potwierdzenia(sc):
+    f = shares([("2025-11-10", 1e5), ("2026-11-10", 20e6)])
+    r = sc.cap_row(subm([]), f, {}, DAY)
+    assert r["g1"] is None and "g50" not in r["why"]                       # 200x więcej tylko z okładki raportu: pomyłka w jednostkach (CIGI)
+    W = lambda a, b: {"us-gaap": {"WeightedAverageNumberOfSharesOutstandingBasic": U([("2025-07-01", "2025-09-30", a, "2025-11-10"), ("2026-07-01", "2026-09-30", b, "2026-11-10")])}}
+    assert sc.cap_row(subm([]), {**f, **W(1e5, 9e6)}, {}, DAY)["g1"] == 199          # prawdziwy dodruk widać też w średniej
+    assert sc.cap_row(subm([]), {**f, **W(19e6, 20e6)}, {}, DAY)["g1"] is None
+    assert sc.cap_row(subm([]), shares([("2025-11-10", 20e6), ("2026-11-10", 4e6)]), {}, DAY)["g1"] is None          # split, którego spółka nie zgłosiła (AMCR)
 
 
 def test_gotowka_na_ile_miesiecy(sc):
@@ -365,6 +378,9 @@ def test_ocena_raportu(sc):
     assert z[1][1] == .3 and z[1][5] is None
     # sprzedaż z pomyłką (7 zamiast 700) i brak sprzedaży: pierwsze pomijamy, drugie bierzemy z Yahoo, a bez tego oceny nie ma
     assert sc.rap_score(1, 1, fin7(rev=[100, 100, 7, 110, 115, 120, 130]), 6)[1][1] is None
+    # AMT 28.12.2026: „marża" 627%, bo SEC miał tylko kawałek sprzedaży. Bierzemy Yahoo, a bez Yahoo oceny nie ma
+    part = fin7(rev=[10, 10, 10, 11, 11, 12, 13])
+    assert sc.rap_score(1.1, 1.0, part, 6, rev=130, grow=.3)[1][3] == .154 and sc.rap_score(1.1, 1.0, part, 6) is None
     assert sc.rap_score(1.1, 1.0, fin7(rev=None), 6, rev=130, grow=.3)[1][:5] == [.1, .3, None, .154, None] and sc.rap_score(1.1, 1.0, fin7(rev=None), 6) is None
 
 
@@ -378,6 +394,12 @@ def test_ocena_wiersz_i_reakcja(sc, monkeypatch):
     assert sc.rap_row("AAA", u, fin7())[8] == .1                             # raport przed sesją działa tego samego dnia
     monkeypatch.setitem(sc.RAP_PX, "AAA", ([], []))
     assert sc.rap_row("AAA", u, fin7(), r)[8] == -.1                        # bez cen zostaje reakcja policzona wcześniej
+    # DUK 28.12.2026: SEC nie ma dwóch ostatnich kwartałów, więc ocena z maja nie może udawać aktualnej. Świeży raport czeka na SEC 45 dni
+    monkeypatch.setattr(sc, "now_eastern", lambda: pd.Timestamp("2027-02-20", tz="America/New_York"))
+    u["q"] = [{"d": ts("2026-08-05 07:00"), "a": 1, "x": 1}, {"d": ts("2027-02-05 07:00"), "a": 1, "x": 1}]
+    assert sc.rap_row("AAA", u, fin7())[0] == "2026-08-05"
+    monkeypatch.setattr(sc, "now_eastern", lambda: pd.Timestamp("2027-04-01", tz="America/New_York"))
+    assert sc.rap_row("AAA", u, fin7()) is None
     u["q"] = [{"d": ts("2027-02-05 07:00"), "a": 1, "x": 1}]
     assert sc.rap_row("AAA", u, fin7()) is None and sc.rap_row("AAA", u, None) is None          # sprawozdania za ten kwartał jeszcze nie ma
 

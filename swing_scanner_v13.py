@@ -3778,7 +3778,7 @@ def fund_row(x, day):
     cal = (x.get("calendarEvents") or {}).get("earnings") or {}
     q = {}
     for z in fin.get("quarterly") or []:
-        q[z.get("date")] = {"q": z.get("date"), "r": z.get("revenue"), "e": z.get("earnings")}
+        q[z.get("date")] = {"q": z.get("date"), "r": z.get("revenue"), "e": z.get("earnings") or None}          # 0 = Yahoo nie ma zysku
     for z in ch.get("quarterly") or []:
         q.setdefault(z.get("date"), {"q": z.get("date")}).update(a=z.get("actual"), x=r2(z.get("estimate"), 3), d=z.get("reportedDate"))
     trend = next((z for z in (x.get("recommendationTrend") or {}).get("trend") or [] if z.get("period") == "0m"), {})
@@ -4378,6 +4378,9 @@ def sic_of(n):
     return next((x[2:] for x in SIC if x[0] <= n <= x[1]), ("", ""))
 
 
+PRO_SH = {}
+
+
 def pro_table(quotes):
     """swing/scr: cały rynek kolumnami (filtr, mapa, ruchy, listy). Tekst JSON, bo baza gubi puste pola w tablicach."""
     m = PRO["m"]
@@ -4392,10 +4395,15 @@ def pro_table(quotes):
             rv = f["r"]
         z = (sh.get("r") or {}).get(t) or [None] * 4
         fl = f.get("f") or q.get("sharesOutstanding")
+        si = r2(z[0] / fl, 4) if z[0] and fl else None
+        if si and si > .6:                                  # ponad 60% to zwykle zła liczba akcji w obrocie (po splicie, po debiucie): decyduje odsetek z Yahoo
+            if t not in PRO_SH:
+                PRO_SH[t] = fb_get(f"swing/fund/{t}/sh")
+            si = PRO_SH[t] if PRO_SH[t] and PRO_SH[t] <= 1 else None
         ed = q.get("earningsTimestampStart") or q.get("earningsTimestamp")
         for k, v in zip(C, (t, x["n"], ix(S, f.get("s") or s), ix(I, f.get("i") or i), ix(L, f.get("l") or ("United States" if loc in US_ST else None)), x["m"], x["pe"], x["fpe"], x["pb"], x["y"], x["hi"], x["lo"], x["s50"], x["s200"], x["dy"], x["av"],
                             rv, ni if ni is not None else f.get("n"), g if g is not None else f.get("g"), fq, dt.datetime.fromtimestamp(ed, dt.timezone.utc).date().isoformat() if ed else None,
-                            r2(z[0] / fl, 4) if z[0] and fl else None, z[1], z[2], z[3], f.get("b"), f.get("x"))):
+                            si, z[1], z[2], z[3], f.get("b"), f.get("x"))):
             C[k].append(v)
     if len(C["t"]) < 100:
         return 0
@@ -4521,6 +4529,9 @@ def facts_row(j, split=None, nq=20, ny=12):
             u = ((F.get(t) or {}).get("units") or {}).get(unit)
             if u:
                 a, b = fact_series(u, k in POINT, (cut[0], cut[1] if k == "eps" else 1 / cut[1]) if cut and k in ("eps", "sh") else None, k == "sh")
+                if k == "rev":                              # „sprzedaż z umów" bywa tylko częścią całej (AMT, ADM, AFRM): bierzemy pełniejszą kwotę
+                    q, y = ({e: max(A[e] for A in (o, n) if e in A) for e in {**o, **n}} for o, n in ((q, a), (y, b or {})))
+                    continue
                 q, y = {**a, **q}, {**(b or {}), **y}
         if q or y:
             S[k] = (q, y)
@@ -4778,6 +4789,18 @@ def cap_row(sub, facts, docs, day, split=None, bank=False, ycash=None):
         z = [d for d in D if abs(iso_gap(D[-1], d) - days) <= 70]
         return now / sh[min(z, key=lambda d: abs(iso_gap(D[-1], d) - days))] - 1 if z else None
     g1, g3 = (grow(365), grow(1095)) if D else (None, None)
+    if any(g is not None and (g > 5 or g < -.5) for g in (g1, g3)):          # taki skok to często pomyłka w jednostkach albo niezgłoszony split: potwierdza go średnia liczba akcji z raportów
+        W = {}
+        for t in ("WeightedAverageNumberOfDilutedSharesOutstanding", "WeightedAverageNumberOfSharesOutstandingBasic", "WeightedAverageNumberOfShareOutstandingBasicAndDiluted", "WeightedAverageShares", "AdjustedWeightedAverageShares"):
+            W = {**{x["end"]: x["val"] for x in cap_units(F, t) if x.get("val") and 75 <= iso_gap(x["end"], x.get("start") or x["end"]) <= 385}, **W}
+
+        def sure(g, days):
+            if g is None or -.5 <= g <= 5:
+                return g
+            e = max(W, default=None)
+            o = min((x for x in W if abs(iso_gap(e, x) - days) <= 70), key=lambda x: abs(iso_gap(e, x) - days), default=None) if e else None
+            return g if g > 5 and o and W[e] / W[o] > 2 else None
+        g1, g3 = sure(g1, 365), sure(g3, 1095)
     au = max((x for x in cap_units(F, "CommonStockSharesAuthorized") if x.get("val")), key=lambda x: (x["end"], x["filed"]), default=None)
     pf = max((x for x in cap_units(dei, "EntityPublicFloat", "USD") if x.get("val")), key=lambda x: x["end"], default=None)
     fr = facts_row({"facts": facts}) or {}
@@ -5077,7 +5100,7 @@ def pro_cap(t):
     return r
 
 
-KAP_FIX = "2026-12-28"                                      # dzień poprawki liczenia gotówki (v25.19)
+KAP_FIX = "2026-12-28"                                      # dzień poprawki liczenia gotówki i sprzedaży (v25.19): starsze wiersze skaner policzy od nowa
 
 
 def pro_capital(order):
@@ -5101,7 +5124,7 @@ def pro_capital(order):
     return n
 
 
-RAP_VER = 1                                                 # zmiana wzoru oceny: podnieś, a skaner policzy wszystkie spółki od nowa
+RAP_VER = 2                                                 # zmiana wzoru oceny: podnieś, a skaner policzy wszystkie spółki od nowa
 RAP_MAX = (25, 20, 10, 10, 10, 15, 10)                      # wynik a prognoza, wzrost sprzedaży, tempo wzrostu, zysk ze sprzedaży, jego zmiana, wolna gotówka, liczba akcji
 RAP_PTS = (((-.3, 0), (-.05, 7), (0, 12), (.05, 18), (.15, 23), (.4, 25)), ((-.2, 0), (0, 7), (.1, 12), (.25, 16), (.5, 20)), ((-.2, 0), (0, 5), (.2, 10)), ((-.3, 0), (0, 3), (.1, 6), (.25, 10)),
            ((-.1, 0), (0, 5), (.1, 10)), ((-.3, 0), (0, 5), (.15, 15)), ((-.02, 10), (0, 9), (.03, 7), (.1, 3), (.25, 0)))
@@ -5129,6 +5152,8 @@ def rap_score(a, x, F, q, bank=False, rev=None, grow=None):
     ok = lambda u, v: u is not None and v is not None and u > 1 and v > 1 and .2 < u / v < 12
     v, v4, v1, v5 = g("rev", q), g("rev", y), g("rev", p), g("rev", back(p, 365))
     if v is not None and v1 and v1 > 1 and v / v1 < .2:       # pomyłka w danych SEC, a nie prawdziwa sprzedaż
+        v = None
+    if v is not None and max(g("op", q) or 0, g("ni", q) or 0) > v and not (rev and rev < v * 1.25):          # zysk większy od sprzedaży: SEC ma tylko jej część, chyba że Yahoo podaje tyle samo
         v = None
     alt = v is None and rev and rev > 1
     v = rev if alt else v
@@ -5177,6 +5202,9 @@ def rap_row(t, u, F, old=None):
             k = rap_react(t, d, after)
             out.append([d, F["q"][q], *z, r.get("a"), r.get("x"), was.get(d) if k is None else k, after])
     if not out:
+        return None
+    new = max((dt.datetime.fromtimestamp(r["d"], dt.timezone.utc).date().isoformat() for r in u.get("q") or [] if r and r.get("d")), default="")
+    if iso_gap(new, out[0][0]) > 45 and iso_gap(now_eastern().date().isoformat(), new) > 45:          # jest nowszy raport, a SEC nie ma go w danych od ponad 45 dni (DUK, C): stara ocena wprowadza w błąd
         return None
     return [*out[0], [[r[0], r[2], r[8], r[9]] for r in out[1:]]]
 
@@ -5574,7 +5602,7 @@ def pro_update(mode):
         first = [r["ticker"] for r in ((LAST_PAYLOAD.get("obj") or {}).get("results") or [])]
         order = [t for t in dict.fromkeys(first + sorted(names, key=lambda t: -((RAWQ["q"].get(t) or {}).get("marketCap") or 0))) if t in names]
         k = 60 if mode == "ext" else 300
-        out.append(f"sprawozdania {pro_batch('fin', order, pro_facts, 30, k)}, powiązania {pro_batch('men', order, lambda t: pro_mentions(t, names[t]), 90, k // 3, 90)}")
+        out.append(f"sprawozdania {pro_batch('fin', order, pro_facts, 30, k, force=dict.fromkeys(order, KAP_FIX))}, powiązania {pro_batch('men', order, lambda t: pro_mentions(t, names[t]), 90, k // 3, 90)}")
         pump = [r["t"] for r in sorted((fb_get("swing/pump/rows") or {}).values(), key=lambda r: r.get("d") or "", reverse=True) if r.get("t")]
         out.append(f"dodruk i dług {pro_capital([t for t in dict.fromkeys([*pump, *order]) if t in (PRO['m'].get('cik') or {})])}")
         try:
