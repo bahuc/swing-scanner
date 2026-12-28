@@ -10,6 +10,7 @@ def loop(sc, db, clock, monkeypatch, tmp_path):
 
     def start(*when, minutes=330, scan_seconds=40):
         clock.set(*when)
+        (tmp_path / ".continue").unlink(missing_ok=True)          # każde uruchomienie na GitHubie zaczyna z pustym folderem
 
         def scan(a, out, today):
             runs.append((a.mode, clock.now().strftime("%H:%M")))
