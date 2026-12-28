@@ -155,7 +155,7 @@ def test_ceny_na_zywo_i_filtr_live(sc, clock, monkeypatch):
     rec = {"ticker": "AAA", "exch": "NYSE", "avg_vol": 2_000_000, "avg_dollar_vol": 2e8}
     gone = {"ticker": "ZZZ", "live": {"p": 1}, "mf_live": 1}
     sc.apply_live([rec, gone], q)
-    assert rec["live"]["chg"] == pytest.approx(0.15)
+    assert rec["live"]["chg"] == pytest.approx(0.15) and rec["live"]["open"] == q["AAA"]["open"] > 0          # strona liczy od otwarcia wynik typów i luki
     assert rec["live"]["rvol"] == pytest.approx(1e6 / (2e6 * 0.21), abs=0.01) and rec["mf_live"] == 1
     assert "live" not in gone and gone["mf_live"] is None
 

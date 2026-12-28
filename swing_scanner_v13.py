@@ -52,7 +52,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.25"
+VERSION = "v25.26"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -1785,6 +1785,8 @@ def apply_live(recs, quotes):
         r["live"] = {"p": r2(q["p"]), "chg": r2(q["p"] / q["prev"] - 1, 4) if q["prev"] else None,
                      "vol": int(q["vol"]), "rvol": r2(rvol), "hi": r2(q["hi"]), "lo": r2(q["lo"]),
                      "prev": r2(q["prev"]), "ts": q["ts"]}
+        if q.get("open"):                              # otwarcie: od niego liczy się wynik Top typów i sprzedaż w symulatorach po luce w dół
+            r["live"]["open"] = r2(q["open"], 4)
         r["mf_live"] = 1 if (r.get("exch") in f["exchanges"] and q["p"] > f["min_price"]
                              and avg > f["min_avg_vol"] and (r.get("avg_dollar_vol") or 0) > f["min_avg_dollar"]
                              and (rvol or 0) >= f["min_rel_vol"] and q["vol"] > f["min_last_vol"]) else 0

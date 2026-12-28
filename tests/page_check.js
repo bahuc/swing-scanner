@@ -437,6 +437,8 @@ srv.listen(0, '127.0.0.1', async () => {
       LQ = {ZZZ: {p: 110, ts: now, open: 105}}; setTab('top');
       r.rules = $('#sysRules li').parentNode.children.length >= 5 && $('#sysRules').textContent.includes('Sprawdzian na'); r.two = A.querySelectorAll('[data-sys]').length; r.cards = [...A.querySelectorAll('.simc')].map(x => x.querySelector('.pc').textContent); r.warn = A.querySelector('.simc').textContent.includes('wyniki za 3 d'); r.xss = !A.querySelector('.nm3 b');
       r.live = A.querySelector('[data-s=sysO] tbody tr').cells[1].textContent; r.done = $('#sysDone .kv').textContent.replace(/\s+/g, ' ').trim();
+      const one = {t: 'ZZZ', s: 'dip', d: day(1), p: 100, n: 4}, f1 = sysNow(one); r.first = [f1.en, f1.st, f1.r.toFixed(3)];          // pierwsza sesja typu: wejście i stop od dzisiejszego otwarcia
+      const lg = TOPD.log; TOPD.log = [one]; renderSys('top'); r.first.push([3, 5].map(i => A.querySelector('[data-s=sysO] tbody tr').cells[i].textContent).join()); TOPD.log = lg; renderSys('top');
       A.querySelector('.simc[data-top=ZZZ]').click(); r.det = $('#detail').classList.contains('open') && !!$('#detail [data-chart=ZZZ]') && $('#detail').textContent.includes('92.00 $'); closeDetail(); A.querySelector('.simc[data-top=AAA]').click(); r.known = selected === 'AAA'; closeDetail();
       A.querySelector('[data-sys=mom]').click(); r.sw = [...A.querySelectorAll('.simc')].map(x => x.dataset.top).join(); TV.top = null; TOPD.sys.dip = []; renderSys('top'); r.sw += '|' + A.querySelector('.simc').dataset.top;
       setTab('bear'); r.sleep = B.textContent.includes('Teraz nie ma bessy') && B.textContent.includes('10.0%') && B.textContent.includes('Pusto, bo teraz nie ma bessy');

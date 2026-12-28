@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v25.25</title>
+<title>Swing Scanner v25.26</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#050607">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -227,7 +227,7 @@
   footer{padding:14px 24px 30px;color:var(--muted);font-size:12px}
   svg text{fill:var(--muted);font-size:10px}
 </style>
-<link rel="stylesheet" href="terminal.css?v=25.25">
+<link rel="stylesheet" href="terminal.css?v=25.26">
 </head>
 <body data-g="t">
 <div id="cmd"><span class="pr" aria-hidden="true">&gt;</span><form id="cmdF" autocomplete="off"><input id="tmQ" type="search" placeholder="szukaj, np. NVDA" aria-label="Znajdź spółkę albo okno" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="search"><div id="tmHits" hidden></div></form><div id="cmdS"></div></div>
@@ -235,7 +235,7 @@
 <div id="fnbar" hidden></div>
 <header>
   <div>
-    <h1>Swing Scanner<small>v25.25</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v25.26</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -353,7 +353,7 @@
   To filtr do generowania pomysłów, nie rekomendacja kupna/sprzedaży ani doradztwo inwestycyjne. Dane z darmowych źródeł mogą być opóźnione lub niepełne.
 </footer>
 <script src="config.js"></script>
-<script src="terminal.js?v=25.25"></script>
+<script src="terminal.js?v=25.26"></script>
 <script>          // bez terminal.js (np. raport zapisany na dysku) reszta strony ma działać dalej
 if(typeof tmInit !== 'function'){ ['renderTM', 'tmPoll', 'tiLoad', 'tmCo', 'tmOpen', 'tmGo', 'fnBar', 'kmPoll', 'kmFlags'].forEach(k => window[k] = () => {}); window.kmList = () => []; window.gfTag = () => ''; window.kmSec = () => ''; Object.assign(window, {TM: null, tmCard: null, SX: {}, SETS: {ql(){}}}); }
 </script>
@@ -1880,7 +1880,7 @@ const sysSide = k => k === 'bs' ? -1 : 1;
 function sysNow(e){          // wynik trwającego typu: z wieczornego skanu, a w sesji z ceny na żywo
   const q = LQ[e.t], now = Date.now() / 1000, live = !e.end && q && q.p != null && now - q.ts < 4 * 86400 && etDay(q.ts) > (e.ld || e.d);
   if(!live) return {p: e.lp ?? e.p, r: e.r ?? null, n: e.i || 0};
-  const en = e.e ?? q.open; return {p: q.p, r: en ? sysSide(e.s) * (q.p / en - 1) : null, n: Math.min((e.i || 0) + 1, SYSI[e.s].h), live: now - q.ts < 1200};
+  const en = e.e ?? q.open; return {en: en || null, st: e.st ?? (en && e.n ? en - sysSide(e.s) * 2 * e.n : null), p: q.p, r: en ? sysSide(e.s) * (q.p / en - 1) : null, n: Math.min((e.i || 0) + 1, SYSI[e.s].h), live: now - q.ts < 1200};
 }
 const sysAvg = (L, f) => { const v = L.map(f).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; }, spctC = v => v == null ? '–' : `<span class="${Math.abs(v) < 5e-4 ? 'mut' : cls(v)}">${spct(v)}</span>`;
 const sysWarn = x => { const e = x.earn ? Math.round((new Date(x.earn) - new Date(etDay(Date.now() / 1000))) / 864e5) : null; return e != null && e >= 0 && e <= 14 ? `<span class="flag red">wyniki za ${e} d</span>` : ''; };
@@ -1910,7 +1910,7 @@ function renderSys(w){
       <div style="margin-top:9px">${sysWarn(x)}${x.sc != null ? `<span class="flag">Score ${num(x.sc, 0)}</span>` : ''}<span class="flag">wahania ${pct(x.atrp)} dziennie</span><span class="flag">obrót ${money(x.dv)} $</span></div></div>`; };
   const line = (x, i) => { const q = LQ[x.t], lv = q && q.p != null && Date.now() / 1000 - q.ts < 4 * 86400 && etDay(q.ts) > TOPD.d ? q.p : null, st = x.p - I.side * 2 * x.n;
     return `<tr data-top="${esc(x.t)}"><td class="l"><span class="mut">${i + 1}.</span> <span class="tk">${esc(x.t)}</span>${isW(x.t) ? ' ★' : ''}<div class="nmx">${esc(x.name || '')}</div>${sysWarn(x)}</td><td data-v="${lv ?? x.p}">${pxF('t:' + x.t, lv ?? x.p, pdP(lv ?? x.p))}</td>${I.cells(x).map(([l, v]) => `<td>${v}</td>`).join('')}<td data-v="${st}">${pdP(st)}</td><td class="wd">${pct(x.atrp)}</td><td class="wd">${money(x.dv)} $</td><td class="wd">${x.sc != null ? num(x.sc, 0) : '–'}</td><td class="l wd">${esc(x.sec || '–')}</td></tr>`; };
-  const tr = e => { const x = sysNow(e); return `<tr data-top="${esc(e.t)}" style="cursor:pointer"><td class="l"><span class="tk">${esc(e.t)}</span>${isW(e.t) ? ' ★' : ''}<div class="mut" style="font-size:11px">${esc((e.name || '').slice(0, 26))}</div></td><td data-v="${x.r ?? ''}"><b>${spctC(x.r)}</b></td><td data-v="${e.sp ?? ''}">${spctC(e.sp)}</td><td data-v="${e.e ?? ''}">${e.e ? pdP(e.e) : 'na otwarciu'}</td><td data-v="${x.p}">${pxF('w:' + e.t + e.d, x.p, pdP(x.p))}${x.live ? '<span class="livedot">●</span>' : ''}</td><td data-v="${e.st ?? ''}">${e.st ? pdP(e.st) : '–'}${e.hit ? ' <span class="flag red">był stop</span>' : ''}</td><td data-v="${e.d}">${dmy(e.d)}</td><td data-v="${x.n}">${x.n} z ${I.h}</td></tr>`; };
+  const tr = e => { const x = sysNow(e); return `<tr data-top="${esc(e.t)}" style="cursor:pointer"><td class="l"><span class="tk">${esc(e.t)}</span>${isW(e.t) ? ' ★' : ''}<div class="mut" style="font-size:11px">${esc((e.name || '').slice(0, 26))}</div></td><td data-v="${x.r ?? ''}"><b>${spctC(x.r)}</b></td><td data-v="${e.sp ?? ''}">${spctC(e.sp)}</td><td data-v="${e.e ?? x.en ?? ''}">${e.e || x.en ? pdP(e.e || x.en) : 'na otwarciu'}</td><td data-v="${x.p}">${pxF('w:' + e.t + e.d, x.p, pdP(x.p))}${x.live ? '<span class="livedot">●</span>' : ''}</td><td data-v="${e.st ?? x.st ?? ''}">${e.st || x.st ? pdP(e.st || x.st) : '–'}${e.hit ? ' <span class="flag red">był stop</span>' : ''}</td><td data-v="${e.d}">${dmy(e.d)}</td><td data-v="${x.n}">${x.n} z ${I.h}</td></tr>`; };
   const table = (id, R) => `<div class="tablewrap"><table class="narrow" data-s="${id}" data-lim="60" style="min-width:720px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Wynik</th><th class="ns">S&amp;P 500</th><th class="ns">Wejście</th><th class="ns">${id === 'sysD' ? 'Wyjście' : 'Teraz'}</th><th class="ns">Stop 2N</th><th class="ns">Typ z dnia</th><th class="ns">Sesja</th></tr></thead><tbody>${R.map(tr).join('')}</tbody></table></div>`;
   const why = !TOPD.ts ? 'Jeszcze pusto. Typy pojawią się po najbliższym pełnym skanie.' : I.w === 'bear' ? (M.up ? 'Pusto, bo teraz nie ma bessy. Gdy się zacznie, typy pojawią się tu same.' : I.wait) : k === 'mom' && !M.up ? 'System wstrzymany: S&amp;P 500 jest pod średnią z 200 dni, a wtedy ten sposób tracił. Zajrzyj do zakładki Bessa.' : 'Dziś żadna spółka nie spełnia wszystkich warunków. To normalne, lepiej poczekać niż brać na siłę.';
   const dr = sysAvg(done, e => e.r), ds = sysAvg(done, e => e.sp), dx = sysAvg(done, e => e.rs), or = sysAvg(open, e => sysNow(e).r);

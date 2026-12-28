@@ -281,6 +281,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
                            "c100": ["+1.00 $", "302 $", "100.20 $", 3, 0], "l1": [3, 0, "−6.00 $", '{"c":100,"v":"l"}'], "own": 250, "bad": 250, "back": [True, 1000, "k"], "open": True, "real": True}
     assert out["sig"] == {"rows": True, "det": True, "chart": True, "live": "+10.0%", "stop": "spadła do stopu", "filter": True}
     assert out["les"] == {"card": True, "box": True, "empty": True, "n": "80", "win": "50%", "verdict": {"duży": "na razie pomaga", "mały": "za mało danych (3 z 30)"}, "names": True}
+    assert out["top"].pop("first") == [105, 97, "0.048", "105.00 $,97.00 $"]
     assert out["top"] == {"rules": True, "two": 2, "cards": ["100.00 $", "110.00 $"], "warn": True, "xss": True, "live": "+10.0%", "done": "Zakończone: 2Średnio: +4.0%S&P 500 w tym czasie: +2.0%Na plusie: 50%Średnio ze stopem 2N: -5.0%",
                           "det": True, "known": True, "sw": "ZZY|ZZY", "sleep": True, "bear": True, "short": "-0.10"}
     assert out["ah"] == {"badge": "AH 110.00 (+10.0%)", "one": 1, "same": 1, "line": True, "old": True, "gone": True, "srcs": 10, "sg": True, "det": True, "none": True, "watch": True, "back": True}
