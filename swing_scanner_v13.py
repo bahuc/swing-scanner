@@ -52,7 +52,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.26"
+VERSION = "v25.27"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -164,6 +164,11 @@ def r2(x, nd=2):
     except TypeError:
         return x
     return round(float(x), nd)
+
+
+def rp(x):
+    """Cena do zapisu: poniżej 1 $ cztery miejsca po przecinku, bo 0,16 zamiast 0,1634 to już 2% różnicy."""
+    return r2(x, 4 if x is not None and abs(x) < 1 else 2)
 
 
 # --------------------------------------------------------------------------- #
@@ -1124,7 +1129,7 @@ def build_record(sym, name, m, social, hist, today, fv=None, ctx=None):
 
     rec = {
         "ticker": sym, "name": name,
-        "price": r2(m["price"]), "avg_dollar_vol": r2(m["avg_dollar_vol"], 0),
+        "price": rp(m["price"]), "avg_dollar_vol": r2(m["avg_dollar_vol"], 0),
         "exch": EXCH.get(sym, ""), "avg_vol": r2(m.get("avg_vol20"), 0), "vol_last": r2(m.get("vol_last"), 0),
         "mf": 1 if my_filter_ok(sym, m) else 0,
         "turtle": ({k: (r2(v, 4) if isinstance(v, float) else v) for k, v in m["turtle"].items()} if m.get("turtle") else None),
@@ -1324,18 +1329,30 @@ def rs_percentile(x, breaks):
     return int(max(0, min(99, bisect.bisect_right(breaks, x) - 1)))
 
 
+def quote_earn(q, day):
+    """Data najbliższych wyników z notowania Yahoo; None, gdy brak albo już minęła (Yahoo zostawia przy części spółek stare daty)."""
+    ts = (q or {}).get("earningsTimestampStart") or (q or {}).get("earningsTimestamp")
+    d = dt.datetime.fromtimestamp(ts, dt.timezone.utc).date().isoformat() if ts else None
+    return d if d and d >= day else None
+
+
 def fetch_earnings(tickers, cache, budget_s=90):
     """Daty najbliższych wyników kwartalnych z Yahoo. cache: ticker -> {d: data albo '-', c: dzień sprawdzenia}.
-    Pytamy ponownie, gdy data minęła albo wpis jest starszy niż 3 dni (Yahoo często zmienia daty szacunkowe)."""
+    Pytamy ponownie, gdy data minęła albo wpis jest starszy niż 3 dni, a bez daty 1 dzień (Yahoo często zmienia daty szacunkowe)."""
     import yfinance as yf
     today = now_eastern().date()
 
     def stale(e):
         try:
-            return (today - dt.date.fromisoformat(e["c"])).days >= 3 or (e["d"] != "-" and e["d"] < today.isoformat())
+            return (today - dt.date.fromisoformat(e["c"])).days >= (1 if e["d"] == "-" else 3) or (e["d"] != "-" and e["d"] < today.isoformat())
         except (KeyError, TypeError, ValueError):
             return True
     t0, added, fails = time.time(), 0, 0
+    for t in tickers:                                       # data z notowań całego rynku nie wymaga pytania o każdą spółkę osobno
+        d = quote_earn(RAWQ["q"].get(t), today.isoformat())
+        if d and cache.get(t) != {"d": d, "c": today.isoformat()}:
+            cache[t] = {"d": d, "c": today.isoformat()}
+            added += 1
     for t in tickers:
         if not stale(cache.get(t)):
             continue
@@ -1344,7 +1361,8 @@ def fetch_earnings(tickers, cache, budget_s=90):
         try:
             ds = (yf.Ticker(t).calendar or {}).get("Earnings Date") or []
             ds = sorted(d.isoformat()[:10] for d in (ds if isinstance(ds, (list, tuple)) else [ds]))
-            cache[t] = {"d": next((d for d in ds if d >= today.isoformat()), "-"), "c": today.isoformat()}
+            was = (cache.get(t) or {}).get("d", "-")
+            cache[t] = {"d": next((d for d in ds if d >= today.isoformat()), was if was >= today.isoformat() else "-"), "c": today.isoformat()}          # pusta odpowiedź nie kasuje znanej daty
             added, fails = added + 1, 0
         except Exception:
             fails += 1
@@ -1371,6 +1389,14 @@ def fetch_sectors(tickers, cache, limit=60):
     cache: dict ticker -> sektor ('-' = nieznany). Zwraca liczbę nowych wpisów."""
     todo = sorted((t for t in tickers if cache.get(t, "-") == "-"), key=lambda t: t in cache)[:limit]      # najpierw nowe, potem dotąd nieznane
     added = fails = 0
+    try:
+        known = (PRO["m"].get("meta") or fb_get("swing/fmeta") or {}) if todo else {}
+    except Exception:
+        known = {}
+    for t in [t for t in todo if (known.get(t) or {}).get("s")]:           # sektor, który zna już Terminal
+        cache[t] = known[t]["s"]
+        added += 1
+        todo.remove(t)
     for t in todo:
         try:
             sec = sv(yf_info(t).get("sector")) or "-"
@@ -1599,8 +1625,8 @@ def _bars(df, times):
     return out
 
 
-def chart_daily(df):
-    df = df.dropna(subset=["Open", "High", "Low", "Close"]).tail(260)
+def chart_daily(df, n=260):
+    df = df.dropna(subset=["Open", "High", "Low", "Close"]).tail(n)
     return _bars(df, [int(f"{x:%Y%m%d}") for x in df.index]) if len(df) >= 2 else None
 
 
@@ -1823,9 +1849,9 @@ def apply_live(recs, quotes):
             continue
         avg = r.get("avg_vol") or 0
         rvol = q["vol"] / (avg * frac) if avg else None
-        r["live"] = {"p": r2(q["p"]), "chg": r2(q["p"] / q["prev"] - 1, 4) if q["prev"] else None,
-                     "vol": int(q["vol"]), "rvol": r2(rvol), "hi": r2(q["hi"]), "lo": r2(q["lo"]),
-                     "prev": r2(q["prev"]), "ts": q["ts"]}
+        r["live"] = {"p": rp(q["p"]), "chg": r2(q["p"] / q["prev"] - 1, 4) if q["prev"] else None,
+                     "vol": int(q["vol"]), "rvol": r2(rvol), "hi": rp(q["hi"]), "lo": rp(q["lo"]),
+                     "prev": rp(q["prev"]), "ts": q["ts"]}
         if q.get("open"):                              # otwarcie: od niego liczy się wynik Top typów i sprzedaż w symulatorach po luce w dół
             r["live"]["open"] = r2(q["open"], 4)
         r["mf_live"] = 1 if (r.get("exch") in f["exchanges"] and q["p"] > f["min_price"]
@@ -2120,12 +2146,12 @@ def run_premarket(args, out_dir, today):
     for t in watch:
         names.setdefault(t, "")
     names = drop_funds(names, watch)
-    quotes, wide, checked = {}, set(), 0
+    quotes, wide, checked, moved = {}, set(), 0, None
     PUMP["ext"] = {}
     if not args.tickers and us_session() != "regular":           # cały rynek: kto naprawdę się rusza
         quotes = ext_quotes(sorted(set(EXCH) | set(names)))
         liquid = {t: q for t, q in quotes.items() if q["ref"] >= args.min_price and q["dollar"] >= args.min_dollar_vol}
-        checked = len(liquid)
+        checked, moved = len(liquid), sum(abs(q["chg"]) >= EXT_MOVE for q in liquid.values())
         try:
             EXTRA["extq"] = ext_all(quotes, prev_res)
         except Exception as e:
@@ -2189,7 +2215,7 @@ def run_premarket(args, out_dir, today):
             flags.append("★ / pozycja")
         ses = {}
         for k, v in (p.get("ses") or {}).items():
-            ses[k] = {"chg": r2(v["p"] / prev_close - 1, 4), "vr": r2(v["v"] / avg_vol, 4), "p": r2(v["p"])}
+            ses[k] = {"chg": r2(v["p"] / prev_close - 1, 4), "vr": r2(v["v"] / avg_vol, 4), "p": rp(v["p"])}
         if abs(gap) >= 0.02:
             sig.append(f"Zmiana {gap * 100:+.1f}% od zamknięcia sesji {p.get('ref_date', '')} ({prev_close:.2f} → {p['pm_price']:.2f})")
         steps = [f"{lbl} {ses[k]['chg'] * 100:+.1f}%" for k, lbl in (("after", "po sesji"), ("night", "noc"), ("pre", "premarket")) if k in ses]
@@ -2204,10 +2230,10 @@ def run_premarket(args, out_dir, today):
         for f in base.get("flags", []):
             if f in ("ryzyko pump", "rozciągnięta", "niska płynność"):
                 flags.append(f)
-        rows.append({"ticker": t, "name": names.get(t, ""), "prev_close": r2(prev_close),
-                     "pm_price": r2(p["pm_price"]), "gap": r2(gap, 4), "pm_vol": int(p["pm_vol"]),
+        rows.append({"ticker": t, "name": names.get(t, ""), "prev_close": rp(prev_close),
+                     "pm_price": rp(p["pm_price"]), "gap": r2(gap, 4), "pm_vol": int(p["pm_vol"]),
                      "pm_vol_ratio": r2(ratio, 4) if dollar else None, "pm_dollar": int(dollar) if dollar else None, "wide": 1 if t in wide else 0,
-                     "pm_high": r2(p["pm_high"]), "pm_low": r2(p["pm_low"]), "bars": p["bars"],
+                     "pm_high": rp(p["pm_high"]), "pm_low": rp(p["pm_low"]), "bars": p["bars"],
                      "base_score": base.get("score"), "pm_score": r2(pm_score, 1),
                      "ref_date": p.get("ref_date"), "ses": ses, "last_et": p.get("last_et"), "last_ts": p.get("last_ts"),
                      "vol_ratio_3d": base.get("vol_ratio_3d"), "ret_5d": base.get("ret_5d"),
@@ -2232,7 +2258,7 @@ def run_premarket(args, out_dir, today):
     payload = {"version": VERSION, "kind": "ext", "session": sess, "session_pl": SESSION_PL.get(sess, sess),
                "date": et.date().isoformat(),
                "et_time": et.strftime("%H:%M"), "generated": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
-               "generated_ts": time.time(), "live_ts": LAST_PAYLOAD.get("live_ts"), "universe": max(len(tick), checked), "with_premarket": max(len(pm), checked),
+               "generated_ts": time.time(), "live_ts": LAST_PAYLOAD.get("live_ts"), "universe": max(len(tick), checked), "with_premarket": len(pm) if moved is None else moved, "move_min": None if moved is None else EXT_MOVE,
                "count": len(rows), "sources": SOURCE_STATUS, "results": rows}
     return payload, time.time() - t0
 
@@ -4257,10 +4283,11 @@ REV_TAGS = ("RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues", "
 
 def ttm(A, Q, y, q):
     """Suma z ostatnich 4 kwartałów do końca kwartału q roku y: pełny rok + nowe kwartały − te same sprzed roku. A = {rok: kwota}, Q = {(rok, kw.): kwota}."""
+    small = lambda a, L: sum(abs(v) for v in L if v is not None) > 50 * abs(a) > 0          # rok wpisany w tysiącach albo milionach (tak bywa w dokumentach na walne zgromadzenie)
     if q == 4:
-        return A.get(y)
+        return None if A.get(y) is None or small(A[y], [Q.get((y, i)) for i in (1, 2, 3)]) else A[y]
     new, old = [Q.get((y, i)) for i in range(1, q + 1)], [Q.get((y - 1, i)) for i in range(1, q + 1)]
-    if A.get(y - 1) is None or None in new or None in old or sum(map(abs, old)) > 50 * abs(A[y - 1]) > 0:      # zdarzają się raporty z kwotami w tysiącach
+    if A.get(y - 1) is None or None in new or None in old or small(A[y - 1], old):
         return None
     return A[y - 1] + sum(new) - sum(old)
 
@@ -4533,18 +4560,33 @@ def sic_of(n):
 PRO_SH = {}
 
 
+def fin_pick(fin, f, old):
+    """Sprzedaż, zysk, wzrost i okres do filtra spółek: z SEC, a z Yahoo wtedy, gdy SEC nie ma danych, ma sprzed roku albo w złej skali."""
+    rv, ni, g, fq = fin or [None] * 4
+    if not f.get("u"):                                      # Yahoo podaje w obcej walucie: tych kwot nie porównujemy
+        return rv, ni if ni is not None else f.get("n") or None, g if g is not None else f.get("g"), fq
+    r, n = f.get("r"), f.get("n") or None                   # zysk 0 z Yahoo znaczy „brak danych”
+    if r and fq and fq <= old:
+        return r, n if n is not None else ni if rv and .5 < r / rv < 2 else None, f.get("g"), None
+    if r and (rv is None or rv < r / 3):                    # ramki SEC nie mają wszystkich nazw pozycji (np. banki)
+        rv = r
+    if ni and n and (abs(ni) < abs(n) / 30 and abs(ni) < .005 * (rv or 0) or abs(ni) > 30 * abs(n) and abs(ni) > 3 * abs(rv or 0)):
+        ni = n
+    return rv, ni if ni is not None else n, g if g is not None else f.get("g"), fq
+
+
 def pro_table(quotes):
     """swing/scr: cały rynek kolumnami (filtr, mapa, ruchy, listy). Tekst JSON, bo baza gubi puste pola w tablicach."""
     m = PRO["m"]
     meta, cik, fin, sh = (m.get(k) or {} for k in ("meta", "cik", "fin", "short"))
     S, I, L, C = {}, {}, {}, {k: [] for k in "t n s i l m pe fp pb y hi lo a5 a2 dy av r e g fq ed si dc sg sv b x".split()}
     ix = lambda D, v: D.setdefault(v, len(D)) if v else None
+    day = now_eastern().date()
+    old = f"{day.year - 1}Q{(day.month - 1) // 3 + 1}"       # ten sam kwartał rok temu: takie dane są już o rok stare
     for t, x in sorted(co_rows(quotes).items()):
         q, f, (ck, sic, loc) = quotes[t], meta.get(t) or {}, cik.get(t) or [None, 0, ""]
-        rv, ni, g, fq = fin.get(str(ck)) or [None] * 4
+        rv, ni, g, fq = fin_pick(fin.get(str(ck)), f, old)
         s, i = sic_of(sic)
-        if f.get("u") and f.get("r") and (rv is None or rv < f["r"] / 3):                       # ramki SEC nie mają wszystkich nazw pozycji (np. banki)
-            rv = f["r"]
         z = (sh.get("r") or {}).get(t) or [None] * 4
         fl = f.get("f") or q.get("sharesOutstanding")
         si = r2(z[0] / fl, 4) if z[0] and fl else None
@@ -4552,9 +4594,9 @@ def pro_table(quotes):
             if t not in PRO_SH:
                 PRO_SH[t] = fb_get(f"swing/fund/{t}/sh")
             si = PRO_SH[t] if PRO_SH[t] and PRO_SH[t] <= 1 else None
-        ed = q.get("earningsTimestampStart") or q.get("earningsTimestamp")
+        ed = quote_earn(q, day.isoformat())
         for k, v in zip(C, (t, x["n"], ix(S, f.get("s") or s), ix(I, f.get("i") or i), ix(L, f.get("l") or ("United States" if loc in US_ST else None)), x["m"], x["pe"], x["fpe"], x["pb"], x["y"], x["hi"], x["lo"], x["s50"], x["s200"], x["dy"], x["av"],
-                            rv, ni if ni is not None else f.get("n"), g if g is not None else f.get("g"), fq, dt.datetime.fromtimestamp(ed, dt.timezone.utc).date().isoformat() if ed else None,
+                            rv, ni, g, fq, ed,
                             si, z[1], z[2], z[3], f.get("b"), f.get("x"))):
             C[k].append(v)
     if len(C["t"]) < 100:
@@ -4750,13 +4792,13 @@ def pro_bench():
     data = yf_download_bars(list(BENCH), "1y", "1d")
     for t in BENCH:
         if data is not None and not data.empty and t in set(data.columns.get_level_values(0)):
-            b = chart_daily(data[t])
+            b = chart_daily(data[t], 370)                   # Bitcoin ma też weekendy: rok to 365 dni
             if b:
                 out[t] = b
     for t in [t for t in BENCH if t not in out][:6]:        # yfinance gubi czasem pojedynczy ticker z paczki
         try:
             import yfinance as yf
-            b = chart_daily(yf.Ticker(t).history(period="1y", interval="1d", auto_adjust=False))
+            b = chart_daily(yf.Ticker(t).history(period="1y", interval="1d", auto_adjust=False), 370)
             if b:
                 out[t] = b
         except Exception as e:
@@ -5045,6 +5087,15 @@ DEBT = {"tot": ("DebtLongtermAndShorttermCombinedAmount", "LongTermDebtAndCapita
 MATUR = ("InNextTwelveMonths", "InYearTwo", "InYearThree", "InYearFour", "InYearFive", "AfterYearFive")
 
 
+def debt_cost(C):
+    """Koszt długu dziś z kwartałów (w skali roku). Jeden kwartał dużo powyżej reszty to zwykle opłata za wcześniejszą spłatę albo korekta: wtedy typowy z czterech ostatnich."""
+    now, last = [x for x in (C or [])[-2:] if x is not None], sorted(x for x in (C or [])[-4:] if x is not None)
+    if not now:
+        return None
+    mid = (last[(len(last) - 1) // 2] + last[len(last) // 2]) / 2
+    return r2(mid, 4) if len(last) >= 3 and now[-1] > 1.5 * mid else r2(now[-1], 4)
+
+
 def cap_debt(facts, day, nq=20):
     """Dług z raportów (mln USD): kwota, odsetki razem z doliczanymi do budowy, koszt w skali roku, wycena rynkowa, terminy spłat."""
     F = {**(facts.get("ifrs-full") or {}), **(facts.get("us-gaap") or {})}
@@ -5292,8 +5343,7 @@ def pro_cap(t):
                 lambda: (lambda f: f["cash"] / 1e6 if f.get("cash") and (f.get("cur") or "USD") == "USD" else None)(fb_get(f"swing/fund/{t}") or {}))
     r["dlg"] = None if bank else cap_debt(facts, day)
     r["bank"] = 1 if bank else None
-    C = [x for x in ((r["dlg"] or {}).get("c") or [])[-2:] if x is not None]
-    PRO["m"].setdefault("kapm", {})[t] = [r["k"], r["oft"], r["n1"], r["n3"], r2(r["g1"], 3), r2(r["run"], 0), r2(C[-1], 4) if C else None, 1 if r["sp"] else 0]
+    PRO["m"].setdefault("kapm", {})[t] = [r["k"], r["oft"], r["n1"], r["n3"], r2(r["g1"], 3), r2(r["run"], 0), debt_cost((r["dlg"] or {}).get("c")), 1 if r["sp"] else 0]
     return r
 
 
@@ -5304,7 +5354,13 @@ def pro_capital(order):
     """Dodruk i dług: najpierw spółki ze świeżą emisją, z Pump & dump i ze skanera, potem reszta rynku."""
     M = PRO["m"]
     if "kapm" not in M:
-        M["kapm"] = json.loads((fb_get("swing/kapm") or {}).get("j") or "{}")
+        b = fb_get("swing/kapm") or {}
+        M["kapm"] = json.loads(b.get("j") or "{}")
+        if not b.get("v"):                                  # raz po poprawce z v25.27: drogi dług policz od nowa z zapisanych już kwartałów
+            for t, k in M["kapm"].items():
+                if len(k) > 6 and (k[6] or 0) > .08:
+                    row = json.loads(fb_get(f"swing/kap/{t}") or "{}")
+                    k[6] = debt_cost((row.get("dlg") or {}).get("c")) if row else k[6]
     if not M.get("docs"):                                   # bez listy prospektów nie odróżnimy akcji od obligacji
         return 0
     ev = json.loads((fb_get("swing/ev") or {}).get("j") or "{}").get("rows") or []
@@ -5317,7 +5373,7 @@ def pro_capital(order):
             fresh[t] = max(KAP_FIX, fresh.get(t, ""))
     n = pro_batch("kap", order, pro_cap, 21, 300, 200, fresh)
     if n:
-        fb_put("swing/kapm", {"ts": time.time(), "j": json.dumps(clean(M["kapm"]), separators=(",", ":"))}, critical=False)
+        fb_put("swing/kapm", {"v": 1, "ts": time.time(), "j": json.dumps(clean(M["kapm"]), separators=(",", ":"))}, critical=False)
     return n
 
 

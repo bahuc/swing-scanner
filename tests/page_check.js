@@ -105,7 +105,7 @@ srv.listen(0, '127.0.0.1', async () => {
         await page.selectOption(sel, o); const a = await page.evaluate(js);
         await page.click(dir); const b = await page.evaluate(js);
         const num = v => v.filter(x => typeof x === 'number'), ok = (v, d) => num(v).every((x, i, t) => !i || (x - t[i - 1]) * d >= 0) && v.slice(num(v).length).every(x => typeof x !== 'number');
-        if(typeof a.find(x => x != null) === 'number' && !(ok(a, -1) && ok(b, 1))) out.badSort.push([tab, o]);
+        if(typeof a.find(x => x != null) === 'number' && !(ok(a, -1) && ok(b, 1)) && !(ok(a, 1) && ok(b, -1))) out.badSort.push([tab, o]);
       }
       out.cards[tab] = opts;
       await page.selectOption(sel, tab === 'scan' ? 'atr' : 'gap');
@@ -116,7 +116,7 @@ srv.listen(0, '127.0.0.1', async () => {
     for(const v of ['ret', 'low', 'mfe', 'd']) await page.selectOption('#mfS', v);
     // daty wyników: kolumna, sortowanie od najbliższych i filtr
     out.earn = await page.evaluate(() => {
-      const has = DATA.results.filter(r => earnDays(r) != null).map(r => r.ticker), was = {...sort};
+      const has = DATA.results.filter(r => earnDays(r) != null && earnDays(r) <= 7).map(r => r.ticker), was = {...sort};
       setTab('scan'); ['onlyMF', 'onlyWatch', 'onlyRS'].forEach(i => { $('#' + i).checked = false; });
       sort = {key: 'earn', dir: firstDir(COLS, 'earn')}; render();
       const top = document.querySelector('#tableArea tbody tr'), n = COLS.findIndex(c => c.k === 'earn');
@@ -297,6 +297,12 @@ srv.listen(0, '127.0.0.1', async () => {
       setTab('tt'); r.box = [...document.querySelectorAll('#ttLim tbody tr')].map(x => x.cells[2].textContent.trim()).join();
       ST = {watch: {}, cfg: {}, trades: {a: T('QQA', 60, null, 8)}}; r.loss = planBox({t: 'ZZZ', entry: 120, N: 5, why: 'x', exit: 'x'}).includes('Po stratach w tym roku');
       ST = {watch: {}, cfg: {}, trades: {}}; setTab('tt'); r.tt = $('#ttAcc').value === '1000'; r.merge = mergeState({cfg: {acc: {v: 5, m: 1}}}, {cfg: {acc: {v: 7, m: 2}}}).cfg.acc.v;
+      const jr = {t: 'QQJ', sd: 'L', en: 10, st: 9, q: 5, od: '2026-12-22', xp: null}, js = {t: 'QQK', sd: 'S', en: 10, st: 12, q: 5, od: '2026-12-22', xp: null}, pr0 = window.prompt;
+      ST = {watch: {}, cfg: {}, trades: {a: jr, b: js}}; colDragT = 0; setTab('j'); renderJournal(); window.prompt = () => '11,5'; document.querySelector('[data-jstop="a"]')?.click(); window.prompt = pr0;
+      r.jr = [jr.st, jr.s0, tradeCalc(jr, 13).R, tradeCalc(jr, 13).risk$, tradeCalc(js, 8).R, tradeCalc(js, 8).risk$, num(.16342), num(13.065), num(.5, 2)];
+      const kSX = SX.QQK, kCH = CH.QQK, kLQ = LQ.QQK; SX.QQK = {si: .478}; CH.QQK = {d: {t: [20261222, 20261223], o: [2.8, 2.9], h: [3, 3], l: [2.7, 2.8], c: [2.9, 2.94], v: [1, 1]}}; LQ.QQK = {p: 3.61, prev: 2.94, hi: 3.85, lo: 2.97, ts: Date.now() / 1000};
+      const bar = chRows('QQK', '3m').pop(); r.fx = [shOf('QQK', {sh: .167}), shOf('BRAK', {sh: .167}), bar.o >= bar.l && bar.o <= bar.h, debtC([.055, .059, .071, .219]) < .08, debtC([.05, .06, .07, .08]), cashAll({cash: 29, burn: 1, q: null}, 'QQK')];
+      SX.QQK = kSX; CH.QQK = kCH; LQ.QQK = kLQ;
       ST = was; b.querySelector('[data-planj]').click(); r.journal = [$('#jEn').value, $('#jSt').value].join(); b.remove(); saveLocal();
       const g = DATA.results.find(isGood), n = DATA.results.find(isLate) || DATA.results.find(x => !moment(x).k);
       r.line = planLine(g).includes('stop') && !!planFor(g); r.none = planLine(n) === '' && planFor(n) === null; return r;

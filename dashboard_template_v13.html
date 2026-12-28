@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v25.26</title>
+<title>Swing Scanner v25.27</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#050607">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -227,7 +227,7 @@
   footer{padding:14px 24px 30px;color:var(--muted);font-size:12px}
   svg text{fill:var(--muted);font-size:10px}
 </style>
-<link rel="stylesheet" href="terminal.css?v=25.26">
+<link rel="stylesheet" href="terminal.css?v=25.27">
 </head>
 <body data-g="t">
 <div id="cmd"><span class="pr" aria-hidden="true">&gt;</span><form id="cmdF" autocomplete="off"><input id="tmQ" type="search" placeholder="szukaj, np. NVDA" aria-label="Znajdź spółkę albo okno" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="search"><div id="tmHits" hidden></div></form><div id="cmdS"></div></div>
@@ -235,7 +235,7 @@
 <div id="fnbar" hidden></div>
 <header>
   <div>
-    <h1>Swing Scanner<small>v25.26</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v25.27</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -353,7 +353,7 @@
   To filtr do generowania pomysłów, nie rekomendacja kupna/sprzedaży ani doradztwo inwestycyjne. Dane z darmowych źródeł mogą być opóźnione lub niepełne.
 </footer>
 <script src="config.js"></script>
-<script src="terminal.js?v=25.26"></script>
+<script src="terminal.js?v=25.27"></script>
 <script>          // bez terminal.js (np. raport zapisany na dysku) reszta strony ma działać dalej
 if(typeof tmInit !== 'function'){ ['renderTM', 'tmPoll', 'tiLoad', 'tmCo', 'tmOpen', 'tmGo', 'fnBar', 'kmPoll', 'kmFlags'].forEach(k => window[k] = () => {}); window.kmList = () => []; window.gfTag = () => ''; window.kmSec = () => ''; Object.assign(window, {TM: null, tmCard: null, SX: {}, SETS: {ql(){}}}); }
 </script>
@@ -404,7 +404,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/&amp;/g, '&').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pct = (x, d=1) => x == null ? '–' : (x*100).toFixed(d) + '%';
 const spct = (x, d=1) => { if(x == null) return '–'; const v = (x*100).toFixed(d); return +v ? (x > 0 ? '+' : '') + v + '%' : (0).toFixed(d) + '%'; };          // bez „-0.0%”
-const num = (x, d=2) => x == null ? '–' : Number(x).toFixed(d);
+const num = (x, d) => x == null ? '–' : Number(x).toFixed(d ?? (x && Math.abs(x) < 1 ? 4 : 2)), rp = x => +num(x);          // cena poniżej 1 $: cztery miejsca po przecinku
 const usd = x => x == null ? '–' : (x<0?'−':'') + Math.abs(x).toLocaleString('en-US',{maximumFractionDigits:0}) + ' $';
 const money = x => x == null ? '–' : x >= 1e9 ? (x/1e9).toFixed(1)+' mld' : x >= 1e6 ? (x/1e6).toFixed(1)+' mln' : (x/1e3).toFixed(0)+' tys';
 const cls = x => x == null ? 'mut' : x >= 0 ? 'pos' : 'neg';
@@ -1139,8 +1139,8 @@ function openDetail(t){
     const acc = +$('#cAcc').value, rk = +$('#cRisk').value/100, e = +$('#cEntry').value, k = +$('#cK').value;
     const stop = e - k*r.atr, risk$ = acc*rk, per = e - stop;
     const sh = per > 0 ? qty(risk$/per) : 0, val = sh*e;
-    last = {t: r.ticker, en: e, st: +stop.toFixed(2), q: sh};
-    $('#cOut').innerHTML = `Stop: <b>${stop.toFixed(2)}</b> (−${(per/e*100).toFixed(1)}%)<br>Ryzyko: <b>${risk$.toFixed(0)} USD</b><br>Liczba akcji: <b>${sh}</b> · wartość pozycji: <b>${val.toFixed(0)} USD</b> (${acc?(val/acc*100).toFixed(0):0}% kapitału)${val>acc?'<br><span class="neg">Pozycja większa niż kapitał – zmniejsz ryzyko lub poszerz stop.</span>':''}`;
+    last = {t: r.ticker, en: e, st: rp(stop), q: sh};
+    $('#cOut').innerHTML = `Stop: <b>${num(stop)}</b> (−${(per/e*100).toFixed(1)}%)<br>Ryzyko: <b>${risk$.toFixed(0)} USD</b><br>Liczba akcji: <b>${sh}</b> · wartość pozycji: <b>${val.toFixed(0)} USD</b> (${acc?(val/acc*100).toFixed(0):0}% kapitału)${val>acc?'<br><span class="neg">Pozycja większa niż kapitał – zmniejsz ryzyko lub poszerz stop.</span>':''}`;
   };
   ['cAcc','cRisk','cEntry','cK'].forEach(id => $('#'+id).addEventListener('input', calc));
   calc();
@@ -1270,7 +1270,7 @@ function renderPM(){
     return;
   }
   const sp = PM.session_pl || SESPL[PM.session] || 'premarket';
-  intro.innerHTML = `Skan: <b>${esc(sp)}</b>, ${esc(lt(PM.generated_ts))} (${ago(PM.generated_ts)}) · sprawdzono ${PM.universe} spółek, ruch poza sesją miało ${PM.with_premarket}. `
+  intro.innerHTML = `Skan: <b>${esc(sp)}</b>, ${esc(lt(PM.generated_ts))} (${ago(PM.generated_ts)}) · sprawdzono ${PM.universe} spółek z ceną poza sesją${PM.move_min ? `, ruch co najmniej ${pct(PM.move_min)} miało ${PM.with_premarket}` : ''}. `
     + (pmFresh() ? '' : `<span class="warnc">Dane mają ponad 1,5 godziny. W czasie sesji głównej i przerwy ta zakładka pokazuje ostatni stan sprzed otwarcia.</span> `)
     + (PM.sources && PM.sources.yahoo_noc && /brak/.test(PM.sources.yahoo_noc) ? `<span class="warnc">Yahoo nie podało danych z sesji nocnej.</span> ` : '')
     + `<br><span class="mut">Zmiana = ostatnia cena względem zamknięcia ostatniej sesji głównej. Kolumna „Po sesji · noc · pre" pokazuje, gdzie była cena na koniec każdej części (też względem zamknięcia). „Wol." = wolumen poza sesją jako % normalnego, całego dnia. Yahoo często nie podaje obrotu poza sesją, wtedy jest „brak danych”. Handel poza sesją jest cienki: to filtr, który mówi, na jaki wykres spojrzeć, a nie sygnał do wejścia. Godziny (czas UK, zimą): po sesji 21:00–01:00, noc 02:00–09:00, premarket 09:00–14:30.</span>`;
@@ -1357,7 +1357,7 @@ function chRows(t, range){          // świece: {x: podpis, o, h, l, c, v}
   let rows = (un(long ? (c.l || {}).w5 : c.d) || []).map(r => { const s = String(r.t), iso = s.slice(0, 4) + '-' + s.slice(4, 6) + '-' + s.slice(6); return {...r, iso, x: dmy(iso) + '.' + s.slice(0, 4), s: mon ? s.slice(4, 6) + '.' + s.slice(2, 4) : dmy(iso)}; });
   if(rows.length && lv && lv.p != null){                 // trwająca sesja jako ostatnia świeca
     const iso = new Date(lv.ts * 1000).toLocaleDateString('sv-SE', {timeZone: 'America/New_York'}), m = (c.i || {}).m5;
-    if(iso > rows[rows.length - 1].iso) rows.push({iso, o: m && new Date(m.t[0] * 300000).toLocaleDateString('sv-SE', {timeZone: 'America/New_York'}) === iso ? m.o[0] : lv.prev ?? lv.p, h: lv.hi ?? lv.p, l: lv.lo ?? lv.p, c: lv.p, v: lv.vol || 0, x: dmy(iso) + '.' + iso.slice(0, 4) + ' (teraz)', s: mon ? iso.slice(5, 7) + '.' + iso.slice(2, 4) : dmy(iso)});
+    if(iso > rows[rows.length - 1].iso){ const o = m && new Date(m.t[0] * 300000).toLocaleDateString('sv-SE', {timeZone: 'America/New_York'}) === iso ? m.o[0] : lv.open || lv.prev || lv.p, h = Math.max(lv.hi ?? lv.p, lv.p), l = Math.min(lv.lo ?? lv.p, lv.p); rows.push({iso, o: Math.min(h, Math.max(l, o)), h, l, c: lv.p, v: lv.vol || 0, x: dmy(iso) + '.' + iso.slice(0, 4) + ' (teraz)', s: mon ? iso.slice(5, 7) + '.' + iso.slice(2, 4) : dmy(iso)}); }          // świeca zawsze w granicach dnia, także gdy znamy tylko wczorajsze zamknięcie
   }
   return rows.slice({'1m': -22, '3m': -64, '6m': -127}[range] || 0);
 }
@@ -1906,7 +1906,7 @@ function renderSys(w){
     : `<div class="intro" style="padding-left:0"><b>Top typy</b> = mój wybór. Codziennie po zamknięciu giełdy skaner sprawdza cały rynek${TOPD && TOPD.univ ? ` (${TOPD.univ} spółek z dużym obrotem)` : ''} i wybiera najlepsze według dwóch systemów, które wygrały z ok. 60 sprawdzonymi, także z zasadami znanych traderów. To podpowiedź, a nie pewniak: przewaga jest mała i widać ją dopiero po wielu pozycjach.</div>`;
   if(!TOPD){ area.innerHTML = intro + '<div class="empty" style="padding:24px">Ładuję…</div>'; return; }
   const M = TOPD.mkt, k = TV[w] || keys.find(s => TOPD.sys[s].length) || keys[0], I = SYSI[k], L = TOPD.sys[k], log = s => TOPD.log.filter(e => e.s === s), mine = log(k), open = mine.filter(e => !e.end).sort((a, b) => (sysNow(b).r ?? -9) - (sysNow(a).r ?? -9)), done = mine.filter(e => e.end && e.r != null).sort((a, b) => a.ld < b.ld ? 1 : -1), dist = M.m200 ? M.p / M.m200 - 1 : null;
-  const baro = bear && M.p ? `<div class="box"><h3>${M.up ? '☀️ Teraz nie ma bessy' : '🐻 Teraz jest bessa'}</h3><div style="margin:6px 0">S&amp;P 500 (fundusz SPY) kosztuje <b>${num(M.p)} $</b>, a jego średnia z 200 dni to <b>${num(M.m200)} $</b>. ${M.up ? `Musiałby spaść o <b>${pct(1 - M.m200 / M.p)}</b>, żeby włączyć te systemy.` : `Jest pod nią od <b>${M.days}</b> sesji.`}</div><div class="kv"><div><span>Od szczytu z roku:</span> ${spctC(M.hi)}</div><div><span>Średnia z 50 dni:</span> ${M.p > M.m50 ? '<span class="pos">rynek nad nią</span>' : '<span class="neg">rynek pod nią</span>'}</div>${M.br != null ? `<div><span>Spółki nad średnią z 50 dni:</span> ${pct(M.br, 0)}</div>` : ''}<div><span>Nastrój (RSI z 2 dni):</span> ${num(M.rsi2, 0)} ${M.rsi2 < 10 ? '<span class="neg">panika</span>' : M.rsi2 > 90 ? '<span class="pos">euforia</span>' : ''}</div></div></div>` : '';
+  const baro = bear && M.p ? `<div class="box"><h3>${M.up ? '☀️ Teraz nie ma bessy' : '🐻 Teraz jest bessa'}</h3><div style="margin:6px 0">S&amp;P 500 (fundusz SPY) kosztuje <b>${num(M.p)} $</b>, a jego średnia z 200 dni to <b>${num(M.m200)} $</b> (liczona razem z dywidendami, więc na innych stronach bywa trochę wyższa). ${M.up ? `Musiałby spaść o <b>${pct(1 - M.m200 / M.p)}</b>, żeby włączyć te systemy.` : `Jest pod nią od <b>${M.days}</b> sesji.`}</div><div class="kv"><div><span>Od szczytu z roku:</span> ${spctC(M.hi)}</div><div><span>Średnia z 50 dni:</span> ${M.p > M.m50 ? '<span class="pos">rynek nad nią</span>' : '<span class="neg">rynek pod nią</span>'}</div>${M.br != null ? `<div><span>Spółki nad średnią z 50 dni:</span> ${pct(M.br, 0)}</div>` : ''}<div><span>Nastrój (RSI z 2 dni):</span> ${num(M.rsi2, 0)} ${M.rsi2 < 10 ? '<span class="neg">panika</span>' : M.rsi2 > 90 ? '<span class="pos">euforia</span>' : ''}</div></div></div>` : '';
   const seg = `<div class="syss">${keys.map(s => { const d = log(s).filter(e => e.end && e.r != null), a = sysAvg(d, e => e.r); return `<button type="button" data-sys="${s}" class="${s === k ? 'pri' : ''}" aria-pressed="${s === k}"><b>${SYSI[s].ic} ${SYSI[s].n}</b><span>dziś: ${TOPD.sys[s].length} · trwa: ${log(s).filter(e => !e.end).length} · ${d.length ? `zakończone ${d.length}, średnio ${spct(a)}` : 'jeszcze nic nie zakończone'}</span></button>`; }).join('')}</div>`;
   const S = I.st, rules = `<details class="box" ${sysRulesOpen ? 'open' : ''} id="sysRules"><summary><b>Według czego wybieram i jak wypadł sprawdzian</b></summary><ul class="sig">${I.c.map(x => `<li>✔ ${x}</li>`).join('')}</ul><div style="margin:8px 0"><b>Jak to grać:</b> ${I.how}</div><div style="margin:8px 0"><b>Skąd pomysł:</b> ${I.src}</div>
     <div style="margin:10px 0 4px"><b>Sprawdzian na ${S[0].toLocaleString('pl-PL')} pozycjach</b> <span class="mut">(${I.per})</span></div><div class="kv"><div><span>Średnio na pozycję:</span> ${spctC(S[1])}</div><div><span>S&amp;P 500 w tym czasie:</span> ${spctC(S[2])}</div><div><span>Na plusie:</span> ${pct(S[3], 0)}</div><div><span>Co dziesiąta gorsza niż:</span> ${spctC(S[4])}</div><div><span>Średnio ze stopem 2N:</span> ${spctC(S[5])}</div></div>
@@ -1956,7 +1956,7 @@ const SGRP = {'Technology': 1, 'Communication Services': 1, 'Consumer Cyclical':
 const SGN = {1: 'technologia, komunikacja, dobra cykliczne', 2: 'przemysł, surowce, energia', 3: 'finanse, nieruchomości', 4: 'zdrowie, media komunalne, dobra podstawowe'};
 const secOf = t => { const r = DATA && DATA.results.find(x => x.ticker === t); return r ? r.sector : null; };
 function unitsOpen(C = capInfo()){
-  return openTrades().map(t => { const r = DATA && DATA.results.find(x => x.ticker === t.t), N = r && r.turtle && r.turtle.n || Math.abs(t.en - t.st) / 2, sec = secOf(t.t) || t.sc || null; return {t: t.t, sd: t.sd, sec, g: SGRP[sec] || null, u: t.q * N / C.usd1N}; });
+  return openTrades().map(t => { const r = DATA && DATA.results.find(x => x.ticker === t.t), N = r && r.turtle && r.turtle.n || Math.abs(t.en - (t.s0 ?? t.st)) / 2, sec = secOf(t.t) || t.sc || null; return {t: t.t, sd: t.sd, sec, g: SGRP[sec] || null, u: t.q * N / C.usd1N}; });
 }
 function limitsFor(t, add = 1, sec = secOf(t)){          // których limitów nowa pozycja by nie zmieściła
   const U = unitsOpen().filter(x => x.sd !== 'S'), sum = f => U.filter(f).reduce((s, x) => s + x.u, 0), g = SGRP[sec];
@@ -1968,7 +1968,7 @@ function planFor(r){
   const m = moment(r), t = r.turtle, N = t && t.n ? t.n : r.atr;
   if(!N || !['best', 'dip', 'ok', 'wait'].includes(m.k)) return null;
   const s2 = ttStatus(r) === 's2', x = s2 ? r.low20 : r.low10, days = s2 ? 20 : 10;
-  const entry = m.k === 'wait' ? +(t.hi20 + .01).toFixed(2) : curPrice(r);
+  const entry = m.k === 'wait' ? rp(t.hi20 + .01) : curPrice(r);
   const exit = m.k === 'dip' ? 'Po 10 sesjach, bo tak liczone było badanie, albo wcześniej na stopie.'
     : `Gdy cena spadnie poniżej najniższej ceny z ${days} ostatnich sesji (teraz ${num(x)}). Sprawdzaj ją wieczorem: gdy jest wyżej niż Twój stop, podnieś stop do niej. Stopu nigdy nie obniżaj.`;
   return {t: r.ticker, entry, N, exit, why: MOM[m.k][2].replace('⭐ ', ''), wait: m.k === 'wait'};
@@ -2140,9 +2140,10 @@ function lastPrice(t){
   if(q && q.p != null && Date.now() / 1000 - q.ts < 5 * 86400) return {p: q.p, src: Date.now() / 1000 - q.ts < 1200 ? 'na żywo' : 'ostatnia z giełdy'};
   return a ? {p: a.r, src: 'zamknięcie'} : null;          // spółka spoza listy Skanera: cena z notowań całego rynku
 }
+const stopRisk = t => Math.max(0, (t.en - t.st) * (t.sd === 'S' ? -1 : 1)) * t.q || 0;          // ile można stracić do obecnego stopu; stop po stronie zysku = 0
 function tradeCalc(tr, price){
-  const sign = tr.sd === 'S' ? -1 : 1, risk = Math.abs(tr.en - tr.st) || null;
-  return {pl: (price - tr.en) * tr.q * sign, plp: (price / tr.en - 1) * sign, R: risk ? (price - tr.en) * sign / risk : null, risk$: risk ? risk * tr.q : null};
+  const sign = tr.sd === 'S' ? -1 : 1, risk = Math.abs(tr.en - (tr.s0 ?? tr.st)) || null;          // s0 = stop z dnia wejścia: R liczy się od ryzyka początkowego, także po przesunięciu stopu
+  return {pl: (price - tr.en) * tr.q * sign, plp: (price / tr.en - 1) * sign, R: risk ? (price - tr.en) * sign / risk : null, risk$: stopRisk(tr)};
 }
 const daysBetween = (a, b) => Math.max(0, Math.round((new Date(b) - new Date(a)) / 864e5));
 function jStats(closed){
@@ -2160,7 +2161,7 @@ function renderJournal(){
   const area = $('#jArea');
   const opens = openTrades().sort((a, b) => (b.od || '').localeCompare(a.od || '')), closed = closedTrades().sort((a, b) => (b.cd || '').localeCompare(a.cd || ''));
   const S = jStats(closed);
-  const openRisk = opens.reduce((s, t) => s + (Math.abs(t.en - t.st) * t.q || 0), 0);
+  const openRisk = opens.reduce((s, t) => s + stopRisk(t), 0);
   const pf = jPrefill || {}; jPrefill = null;
   const stat = (k, v, c) => `<div class="card"><div class="k">${k}</div><div class="v ${c || ''}">${v}</div></div>`;
   const cards = S ? [stat('Zamknięte transakcje', S.n), stat('Trafność', Math.round(S.win * 100) + '%'), stat('Wynik razem', usd(S.total), cls(S.total)),
@@ -2184,9 +2185,9 @@ function renderJournal(){
       <div class="form">
         <label>Ticker<input id="jT" maxlength="5" style="text-transform:uppercase" value="${esc(pf.t || '')}"></label>
         <label>Kierunek<select id="jSd"><option value="L">Long (kupno)</option><option value="S">Short (sprzedaż)</option></select></label>
-        <label>Wejście<input id="jEn" type="number" step="0.01" value="${pf.en != null ? pf.en : ''}"></label>
-        <label>Stop<input id="jSt" type="number" step="0.01" value="${pf.st != null ? pf.st : ''}"></label>
-        <label>Cel (opcjonalnie)<input id="jTg" type="number" step="0.01" value="${pf.tg != null ? pf.tg : ''}"></label>
+        <label>Wejście<input id="jEn" type="number" step="any" value="${pf.en != null ? pf.en : ''}"></label>
+        <label>Stop<input id="jSt" type="number" step="any" value="${pf.st != null ? pf.st : ''}"></label>
+        <label>Cel (opcjonalnie)<input id="jTg" type="number" step="any" value="${pf.tg != null ? pf.tg : ''}"></label>
         <label>Liczba akcji<input id="jQ" type="number" step="any" min="0" value="${pf.q != null ? pf.q : ''}"></label>
         <label>Data wejścia<input id="jOd" type="date" value="${todayISO()}"></label>
         <label>Notatka (dlaczego?)<input id="jNt" class="w3" maxlength="200" value="${esc(pf.nt || '')}"></label>
@@ -2251,20 +2252,20 @@ function ttPlan(r, sys){
   const fresh = liveOk(r) && (!DATA || !DATA.last_bar || etDay(r.live.ts) > DATA.last_bar);          // trwa nowa sesja
   const lvl = !fresh && was ? (S2 ? t.prior55 : t.prior20) : S2 ? t.hi55 : t.hi20;                // poziom wybicia: maksimum sprzed dnia wybicia
   const broke = fresh ? r.live.hi > lvl : was;
-  let entry = +(lvl + 0.01).toFixed(2), late = false;
-  if(broke){ entry = +Math.max(p, lvl).toFixed(2); late = p > lvl + 0.5 * N; }   // cena wróciła pod poziom: zlecenie i tak wypełniłoby się na poziomie wybicia
+  let entry = rp(lvl + 0.01), late = false;
+  if(broke){ entry = rp(Math.max(p, lvl)); late = p > lvl + 0.5 * N; }   // cena wróciła pod poziom: zlecenie i tak wypełniłoby się na poziomie wybicia
   const C = capInfo(), risk$ = C.usd1N, q = qty(risk$ / N), capByCash = qty(C.free / entry), tooBig = q * entry > C.free;
   const units = [];
   let cum = 0;
   for(let k = 0; k < TT.units; k++){
-    const px = +(entry + k * 0.5 * N).toFixed(2);
+    const px = rp(entry + k * 0.5 * N);
     cum = +(cum + q).toFixed(3);
-    units.push({k: k + 1, px, q, cum, stop: +(px - 2 * N).toFixed(2), risk: cum * 2 * N - (k ? 0 : 0)});
+    units.push({k: k + 1, px, q, cum, stop: rp(px - 2 * N), risk: cum * 2 * N - (k ? 0 : 0)});
   }
   // po każdej dokładce stop całej pozycji = 2N poniżej ostatniej dokładki
   units.forEach(u => { u.totalRisk = units.slice(0, u.k).reduce((s, x) => s + x.q * (x.px - u.stop), 0); });
   const exit = S2 ? t.lo20 : t.lo10;
-  return {N, lvl, entry, broke, late, q, risk$, stop: +(entry - 2 * N).toFixed(2), exit, units, tooBig, capByCash, skipS1: !S2 && t.s1_last === 'win', C, afford: units.filter(u => u.cum * u.px <= C.free).length};
+  return {N, lvl, entry, broke, late, q, risk$, stop: rp(entry - 2 * N), exit, units, tooBig, capByCash, skipS1: !S2 && t.s1_last === 'win', C, afford: units.filter(u => u.cum * u.px <= C.free).length};
 }
 function renderTurtle(){
   const area = $('#tArea');
@@ -2279,7 +2280,7 @@ function renderTurtle(){
   const rows = filt.map(r => { const t = r.turtle, st = ttStatus(r), P = ttPlan(r, TT.sys), F = ttFrom(r);
     return `<tr data-tt="${esc(r.ticker)}" class="${ttSel === r.ticker ? 'sel' : ''}"><td class="l"><span class="tk">${esc(r.ticker)}</span>${isW(r.ticker) ? ' ★' : ''}<div class="mut" style="font-size:11px">${esc((r.name || '').slice(0, 26))}</div></td>
       <td class="${TTST[st][1]}" data-v="${4 - ord[st]}"><b>${TTST[st][0]}</b>${liveOk(r) && (st === 's1' || st === 's2') && t.st !== st ? ' <span class="livedot">●</span>' : ''}</td><td data-v="${F ? F.r : ''}">${F ? bigPct(F.r) : '<span class="mut">–</span>'}</td>
-      <td>${prH(r)}</td>${momentCell(r)}${dayCell(r)}<td data-v="${t.n / curPrice(r)}">${num(t.n)} <span class="mut">(${pct(t.n / curPrice(r), 1)})</span></td>
+      <td>${prH(r)}</td>${momentCell(r)}${dayCell(r)}<td data-v="${t.n / curPrice(r)}">${num(t.n, curPrice(r) < 1 ? 4 : 2)} <span class="mut">(${pct(t.n / curPrice(r), 1)})</span></td>
       <td>${num(P.lvl)}</td><td>${st === 'near' ? num(t.dist, 2) + ' N' : '–'}</td>
       <td><b>${num(P.entry)}</b>${P.late ? ' <span class="warnc">za daleko</span>' : ''}</td><td>${num(P.stop)}</td><td>${P.q}</td><td>${num(P.exit)}</td>
       <td>${TT.sys === 'S1' ? (t.s1_last === 'win' ? '<span class="warnc">pomiń S1</span>' : t.s1_last === 'loss' ? '<span class="pos">OK</span>' : '<span class="mut">–</span>') : '<span class="mut">n/d</span>'}</td>
@@ -2482,7 +2483,7 @@ function ttDetail(tk){
     ${P.tooBig ? `<div class="note warnc" style="margin:0 0 8px">Jedna jednostka (${P.q} akcji × ${num(P.entry)}) kosztuje więcej, niż masz wolnej gotówki. Za wolne ${usd(P.C.free)} kupisz najwyżej ${P.capByCash} akcji.</div>` : P.afford < P.units.length ? `<div class="note warnc" style="margin:0 0 8px">Wolnej gotówki (${usd(P.C.free)}) starczy na ${P.afford} z ${P.units.length} jednostek.</div>` : ''}
     ${P.q < 1 ? '<div class="note warnc" style="margin:0 0 8px">Jednostka to mniej niż 1 akcja. Potrzebny broker, który sprzedaje ułamki akcji.</div>' : ''}${capNote(P.C)}${limNote(r.ticker, P.q * P.N / P.C.usd1N)}
     <div class="kv">
-      <div><span>N (20-dniowa zmienność):</span> ${num(P.N)} USD na akcję (${pct(P.N / curPrice(r), 1)} ceny)</div>
+      <div><span>N (20-dniowa zmienność):</span> ${num(P.N, P.entry < 1 ? 4 : 2)} USD na akcję (${pct(P.N / curPrice(r), 1)} ceny)</div>
       <div><span>Poziom wybicia ${TT.sys === 'S2' ? '55' : '20'} dni:</span> ${num(P.lvl)}</div>
       ${F ? `<div><span>${st === 'trend' ? 'Od wejścia' : 'Od wybicia'} (${num(F.l)}):</span> ${bigPct(F.r)}</div>` : ''}
       <div><span>Wejście:</span> <b>${num(P.entry)}</b> ${P.broke ? (curPrice(r) > P.lvl ? '(wybicie już nastąpiło, liczę od bieżącej ceny)' : '(wybicie było w trakcie sesji, cena wróciła pod poziom, liczę od poziomu wybicia)') : '(zlecenie stop-buy tuż nad poziomem wybicia)'}</div>
@@ -2592,7 +2593,7 @@ document.addEventListener('click', e => {
   const js = e.target.closest('[data-jstop]');
   if(js){ const tr = ST.trades[js.dataset.jstop]; if(!tr) return;
     const v = parseFloat(String(prompt(`Nowy stop dla ${tr.t} (obecny ${tr.st}):`, tr.st) || '').replace(',', '.'));
-    if(v > 0){ tr.st = v; tr.m = Date.now(); changed(); renderJournal(); } return; }
+    if(v > 0){ tr.s0 ??= tr.st; tr.st = v; tr.m = Date.now(); changed(); renderJournal(); } return; }
   const jd = e.target.closest('[data-jdel]');
   if(jd){ const tr = ST.trades[jd.dataset.jdel]; if(tr && confirm(`Usunąć wpis ${tr.t} z dziennika?`)){ tr.d = true; tr.m = Date.now(); changed(); renderJournal(); } return; }
   const id = e.target.id;

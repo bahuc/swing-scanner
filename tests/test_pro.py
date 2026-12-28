@@ -625,3 +625,31 @@ def test_wykresy_rynkow_od_doby_do_5_lat(sc, db, clock, monkeypatch):
     monkeypatch.setattr(sc, "yf_download_bars", lambda *a: None)
     sc.pro_mk_more(clock.t + 86400)
     assert json.loads(db.get("swing/mkd/j")) == d                                       # awaria: zostają poprzednie dane
+
+
+def test_zysk_w_zlej_skali_i_dane_sprzed_roku(sc, db):
+    # Arista: w dokumencie na walne zgromadzenie roczny zysk 3511 (w milionach), a w raportach pełne kwoty
+    Q = {(y, i): 8e8 + 1e8 * i for y in (2025, 2026) for i in (1, 2, 3)}
+    assert sc.ttm({2025: 3511}, Q, 2025, 4) is None and sc.ttm({2025: 3511}, Q, 2026, 3) is None and sc.ttm({2025: 3.5e9}, Q, 2025, 4) == 3.5e9
+    assert sc.ttm({2025: 5e9}, {}, 2025, 4) == 5e9 and sc.ttm({}, Q, 2025, 4) is None                                  # bez kwartałów nie ma z czym porównać
+    y = {"u": 1, "r": 1.18e10, "n": 4.75e9, "g": .3}
+    assert sc.fin_pick([1.189e10, 3511, .28, "2026Q3"], y, "2025Q4") == (1.189e10, 4.75e9, .28, "2026Q3")
+    assert sc.fin_pick([6.6e7, -9.7e9, .1, "2026Q3"], {"u": 1, "r": 6.6e7, "n": 2e6}, "2025Q4")[1] == 2e6             # jeden kwartał podany tysiąc razy za duży
+    assert sc.fin_pick([1.4e8, -1.35e8, .1, "2026Q3"], {"u": 1, "r": 1.4e8, "n": 0}, "2025Q4")[1] == -1.35e8          # 0 z Yahoo to brak danych, a duża strata jest prawdziwa
+    assert sc.fin_pick(None, {"u": 1, "r": 1.9e6, "n": 0}, "2025Q4") == (1.9e6, None, None, None)
+    assert sc.fin_pick([5e8, 2e7, .5, "2025Q4"], {"u": 1, "r": 9e8, "n": 6e7, "g": .1}, "2025Q4") == (9e8, 6e7, .1, None)     # sprzed roku: nowsze z Yahoo
+    assert sc.fin_pick([5e8, 2e7, .5, "2025Q4"], {"u": 0, "r": 9e11}, "2025Q4") == (5e8, 2e7, .5, "2025Q4")           # obca waluta: nie mieszamy
+
+
+def test_cena_ponizej_dolara(sc):
+    assert (sc.rp(.16342), sc.rp(13.0649), sc.rp(None), sc.rp(float("nan"))) == (.1634, 13.06, None, None)
+
+
+def test_koszt_dlugu_bez_jednorazowych(sc, db, monkeypatch):
+    assert sc.debt_cost([.055, .0591, .0714, .2191]) == round((.0591 + .0714) / 2, 4)          # CF: jeden kwartał z opłatą za wcześniejszą spłatę
+    assert (sc.debt_cost([.05, .06, .07, .08]), sc.debt_cost([None, .2]), sc.debt_cost([.05, .05, None, None]), sc.debt_cost(None)) == (.08, .2, None, None)
+    db.put("swing/kapm", {"j": json.dumps({"CF": [0, 0, 0, 0, 0, None, .2191, 0], "OK": [0, 0, 0, 0, 0, None, .05, 0]})})
+    db.put("swing/kap/CF", json.dumps({"dlg": {"c": [.055, .0591, .0714, .2191]}}))
+    monkeypatch.setitem(sc.PRO, "m", {"cik": {}})
+    sc.pro_capital([])
+    assert (sc.PRO["m"]["kapm"]["CF"][6], sc.PRO["m"]["kapm"]["OK"][6]) == (round((.0591 + .0714) / 2, 4), .05)

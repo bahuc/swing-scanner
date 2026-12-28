@@ -130,7 +130,7 @@ def test_poza_sesja_caly_rynek(sc, clock, monkeypatch):
     a = types.SimpleNamespace(no_social=True, tickers=None, min_price=2.0, min_dollar_vol=3e6)
     p, _ = sc.run_premarket(a, None, "2026-12-23")
     rows = {r["ticker"]: r for r in p["results"]}
-    assert set(got) == {"AAA", "BBB", "FLAT"} and list(rows)[:2] == ["AAA", "BBB"] and p["universe"] == 3
+    assert set(got) == {"AAA", "BBB", "FLAT"} and list(rows)[:2] == ["AAA", "BBB"] and p["universe"] == 3 and (p["with_premarket"], p["move_min"]) == (2, .015)          # FLAT stoi w miejscu
     r = rows["AAA"]
     assert (r["prev_close"], r["pm_price"], r["gap"], r["pm_dollar"], r["wide"]) == (100, 112, 0.12, None, 1) and "mały obrót" not in r["flags"]
     b = rows["BBB"]
@@ -196,8 +196,15 @@ def test_daty_wynikow(sc, clock, monkeypatch):
     assert [cache[t]["d"] for t in ("AAA", "BBB", "CCC")] == ["2026-12-23", "-", "-"] and "OLD" not in asked
     clock.set(2026, 12, 24, 10, 0)                        # data minęła: pytamy ponownie tylko o AAA
     asked.clear()
-    assert sc.fetch_earnings(["AAA", "BBB", "CCC", "OLD"], cache) == 1 and asked == ["AAA", "OLD"]     # OLD: 3 dni, pytanie nieudane
+    assert sc.fetch_earnings(["AAA", "BBB", "CCC", "OLD"], cache) == 3 and asked == ["AAA", "BBB", "CCC", "OLD"]     # bez daty: pytamy co dzień; OLD: 3 dni, pytanie nieudane
     assert cache["AAA"]["d"] == "2026-12-28"
+    # data z notowań całego rynku wystarcza, stara się nie liczy, a pusta odpowiedź nie kasuje znanej daty
+    ts = lambda *d: dt.datetime(*d, 21, tzinfo=dt.timezone.utc).timestamp()
+    monkeypatch.setitem(sc.RAWQ, "q", {"BBB": {"earningsTimestampStart": ts(2027, 1, 28)}, "CCC": {"earningsTimestamp": ts(2026, 3, 19)}})
+    cache["CCC"] = {"d": "2027-02-02", "c": "2026-12-20"}
+    asked.clear()
+    assert sc.fetch_earnings(["AAA", "BBB", "CCC"], cache) == 2 and asked == ["CCC"]
+    assert (cache["BBB"]["d"], cache["CCC"]["d"]) == ("2027-01-28", "2027-02-02")
     sc.SOURCE_STATUS.clear()
     sc.fetch_earnings([f"X{i}" for i in range(20)], {})
     assert sc.SOURCE_STATUS["daty_wynikow"] == "zablokowane"

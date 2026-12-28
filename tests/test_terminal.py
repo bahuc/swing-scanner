@@ -215,3 +215,10 @@ def test_odmowa_yahoo_to_nie_brak_sektora(sc, monkeypatch):
     today = sc.now_eastern().date().isoformat()
     facts = sc.fetch_facts(["PANW", "BAD", "MU"], {"PANW": {"c": today, "m": None, "f": None}, "MU": {"c": today, "m": 1, "f": 1}}, 30)
     assert set(facts) == {"PANW"} and facts["PANW"]["m"] == 1e11
+
+
+def test_nieznany_sektor_z_danych_terminala(sc, monkeypatch):
+    monkeypatch.setattr(sc, "yf_info", lambda t: (_ for _ in ()).throw(AssertionError("zbędne pytanie do Yahoo")))
+    monkeypatch.setitem(sc.PRO, "m", {"meta": {"MRVL": {"s": "Technology"}}})
+    cache = {"MRVL": "-"}
+    assert sc.fetch_sectors(["MRVL"], cache) == 1 and cache["MRVL"] == "Technology"

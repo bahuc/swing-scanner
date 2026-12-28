@@ -78,7 +78,7 @@ def scanned(sc, db, clock, monkeypatch, tmp_path):
             c = float(fy.full(t)["Close"].iloc[-1]) if t in NAMES else 0
             if c:
                 out.append({"symbol": t, "longName": f"{t} <b>Inc</b>", "regularMarketPrice": 1.4 if t == "ABB" else c, "regularMarketChangePercent": 40 if t == "ABB" else 0.5,
-                            "regularMarketVolume": 9e6 if t == "ABB" else 1e6, "averageDailyVolume3Month": 1e6, "marketCap": 4e7 if t == "ABB" else 3e9, "sharesOutstanding": 1e8, "earningsTimestamp": clock.t + 3 * 86400, "fiftyTwoWeekHigh": 2 * c, "regularMarketTime": clock.t - 30})
+                            "regularMarketVolume": 9e6 if t == "ABB" else 1e6, "averageDailyVolume3Month": 1e6, "marketCap": 4e7 if t == "ABB" else 3e9, "sharesOutstanding": 1e8, "earningsTimestamp": clock.t + (4 if t[:2] == "AA" else 40) * 86400, "fiftyTwoWeekHigh": 2 * c, "regularMarketTime": clock.t - 30})
         return out
     monkeypatch.setattr(sc, "yahoo_quotes", quotes)
 
@@ -260,7 +260,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
                   "facts": [True, True], "web": False, "own": True, "chart": True, "keep": True, "news1": "https:", "fa": "Zysk brutto 53.0 50.0 51.0 52.0", "fcf": "Wolna gotówka 20.0 20.0 20.0 20.0", "fy": "Gotówka z działalności 120.0 120.0", "beta": True,
                   "cmp": "AAA,SPY,XLK", "cmp2": [4, 4, 3], "hp": True, "draw": [1, 1, 0], "rsi": True, "net": True, "cf": True, "back": True, "from": True, "xss": True}
     assert out["plan"] == {"calc": [2, 240, 110, 20], "frac": 0.2, "cash": 8, "def": [1000, 1000], "risk": True, "base": [1000, 1000, 800, 640, 800, 1000, 1000],
-                           "lim": [3, 2, 0, 1], "box": "4.0 / 4,6.0 / 6,10.0 / 10,10.0 / 12", "loss": True, "tt": True, "merge": 7, "amt": True, "journal": "120,110", "line": True, "none": True}
+                           "lim": [3, 2, 0, 1], "box": "4.0 / 4,6.0 / 6,10.0 / 10,10.0 / 12", "loss": True, "tt": True, "merge": 7, "amt": True, "journal": "120,110", "jr": [11.5, 9, 3, 0, 1, 10, "0.1634", "13.06", "0.50"], "fx": [0.478, 0.167, True, True, None, 29], "line": True, "none": True}
     assert out["chart"] == {"daily": True, "ranges": [True] * 10, "labels": "1 min,5 min,1 godz.,1 dzień,1 tydz.,1 mies.,3 mies.,6 mies.,1 rok,5 lat", "pc": True, "hours": True, "line": True, "candles": True, "vol": True, "stop": True, "read": True, "back": True, "none": True, "saved": "5y"}
     assert out["t2"] == {"big": "1,100 $", "cards": ["▲ LONG20 dni", "▼ SHORT55 dni", "▲ LONG20 dni"], "sum": ["+100 $", "0 $"], "four": 3,
                          "txt": ["Zakupy: 01.12 po 100.00 · 02.12 po 101.00 (zamknięta na stopie)Stop: 97.00 · koniec trendu poniżej 99.00Bliżej jest koniec trendu. Już nie dokładam",
