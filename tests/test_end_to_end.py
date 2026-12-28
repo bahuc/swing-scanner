@@ -291,6 +291,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
                              "zone": ["ok", "", "far", "earn", "wait", "ok", ""], "verdict": ["za mało danych (3 z 30)", "za mało danych (5 z 30)", "na razie się sprawdza", "bez różnicy", "na razie się nie sprawdza"]}
     assert out["live"] == {"price": True, "scroll": 120, "form": "NVDA,12.5,S", "typing": True, "after": True, "detail": "true,3,150"}
     assert out["lq"] == {"load": True, "same": True, "sig": 0.1, "none": [True, False], "close": [0.1, False], "full": [True, None]}
+    assert out["sim"].pop("cut") == [True] * 4 and out["sim"].pop("cutOff")          # po wyjściu: cena sprzedaży i osobno cena teraz
     assert out["sim"] == {"now": {"eve": ["open", 0.04, 95, 2], "live": ["open", 0.1, 95, 3], "cut": ["cut", -0.05, 95, 3], "gap": ["cut", -0.08, 95, 3], "sold": ["low", 0.3, None, 9],
                                   "fresh": ["wait", None, 90, 0], "first": ["open", 0.01, 90, 0]}, "rows": "A,B,B2", "cards": ["−60 $", "▼ -3.0%", "+40 $", "−100 $", "-10.0%", "+1.0%"],
                           "col": ["simc up", "simc dn", "simc "], "pc": "▼ -10.0%", "flat": "pc mut0.0%", "rest": ["bez zmian: 1 · czekają na sesję: 1 · razem spółek: 3", 0, 33], "sort": "A,B,B2",
