@@ -1056,3 +1056,36 @@ def test_glosno_wybor_spolek(sc):
     assert sc.buzz_pick(n, {"OPEN"}) == ["AAPL", "IT", "DJT", "OPEN", "BYND"]
     many = {f"T{i}": v(5) for i in range(sc.BUZZ_MAX + 9)}
     assert len(sc.buzz_pick({**many, "TOP": v(99)})) == sc.BUZZ_MAX and sc.buzz_pick({**many, "TOP": v(99)})[0] == "TOP"
+
+
+def test_wiadomosc_o_sprzedazy(sc, db, clock, monkeypatch):
+    clock.set(2026, 12, 28, 12, 0)
+    e = lambda t, **k: {"t": t, "k": "ok", "d": "2026-12-24", "ts": clock.t - 4 * 86400, "p": 34.61, "stop": 32.51, "sim": {"st": "open", "lv": 33.38, "ld": "2026-12-24", "p": 34.97, "win": 10}, **k}
+    row = lambda **k: {"p": 33.9, "lo": 33.37, "prev": 34.97, "ts": clock.t - 60, **k}
+    def sell(x, q=None):
+        sc.SIGS["rows"] = {f"{x['d']}_{x['t']}_{x['k']}": x}
+        return sc.sell_alerts({x["t"]: q} if q else {})
+    (key, txt), = sell(e("BEP"), row())
+    assert key == "sell:2026-12-24_BEP_ok:BEP"
+    assert all(z in txt for z in ("🔴 BEP: SPRZEDAJ", "do 33.37 $", "wyjścia to 33.38 $", "najniższa cena z 10 sesji", "Teraz: 33.90 $ (-2.1% od wiadomości)", "24.12 po 34.61 $"))
+    assert "stop 2N" in sell(e("BEP", sim=None), row(lo=32.4, p=32.45))[0][1]                      # jeszcze bez wieczornego skanu: sam stop
+    assert sell(e("BEP"), row(lo=33.38)) == []                                                    # dotknięcie minimum to jeszcze nie przebicie
+    assert sell(e("BEP"), row(ts=clock.t - 3600)) == [] and sell(e("BEP")) == []                  # stara albo brak ceny
+    assert sell(e("BEP"), row(p=16.9, lo=16.7, prev=17.48)) == []                                 # split 2:1 to nie spadek
+    today = e("BEP", d="2026-12-28", ts=clock.t - 600, sim=None)
+    assert sell(today, row(lo=30.0)) == [] and len(sell(today, row(p=32.5))) == 1                 # dołek sprzed wiadomości się nie liczy
+    done = {"st": "low", "x": 33.38, "xd": "2026-12-28", "win": 10}
+    assert "w symulatorze sprzedaż po 33.38 $" in sell(e("BEP", sim=done))[0][1]                  # wieczorny skan dopisuje przegapione
+    assert sell(e("BEP", sim=dict(done, xd="2026-12-24")), row()) == []                           # dawne sprzedaże bez wiadomości
+    # druga wiadomość o tej samej spółce nie daje drugiej sprzedaży; każda idzie raz, do właściciela i na kanał
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")
+    db.put("private/tg_chat", "77"), db.put("private/alert_state", {"date": "2026-12-28", "keys": [], "seen": {}, "seeded": True}), db.put("private/alert_state_ch", {"date": "2026-12-28", "keys": [], "seen": {}, "ok": 1})
+    own, chan = [], []
+    monkeypatch.setattr(sc, "tg_send", lambda text, silent=False, chat=None: (chan if chat else own).append(text) or True)
+    monkeypatch.setattr(sc, "tg_channel", lambda force=False: "-1001")
+    sc.SIGS["rows"] = {"2026-12-24_BEP_ok": e("BEP"), "2026-12-24_BEP_best": e("BEP", k="best", ts=clock.t - 3 * 86400)}
+    sc.LIVE["q"] = {"BEP": row()}
+    for _ in range(2):
+        sc.run_alerts("live", {"results": []})
+    assert len(own) == len(chan) == 1 and own[0].count("SPRZEDAJ") == 1 and "SPRZEDAJ" in chan[0]
+    sc.LIVE["q"] = None

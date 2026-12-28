@@ -52,7 +52,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.24"
+VERSION = "v25.25"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -6335,6 +6335,50 @@ def moment_alerts(res, watch):
     return sorted(out, key=lambda x: not x[0].startswith("moment:best"))
 
 
+def sig_positions():
+    """Jedna pozycja na spółkę, jak simRows() na stronie: kolejna wiadomość liczy się dopiero po sprzedaży poprzedniej. {id: wpis}"""
+    last, out = {}, {}
+    for k, e in sorted(signals().items(), key=lambda x: x[1].get("ts") or 0):
+        w = last.get(e["t"])
+        if w and ((w.get("sim") or {}).get("xd") or "9") >= e["d"]:
+            continue
+        last[e["t"]] = out[k] = e
+    return out
+
+
+def sell_alerts(quotes):
+    """🔴 Sprzedaj: spółka z wysłanego sygnału zeszła do poziomu wyjścia (stop 2N albo minimum z 10/20 sesji), tak samo jak simNow() na stronie.
+    W sesji sprawdzane co minutę. Wieczorny skan dopisuje te, których ceny na żywo nie złapały."""
+    out, now = [], now_eastern()
+    today = now.date().isoformat()
+    for k, e in sig_positions().items():
+        t, p0, m, q = e["t"], e.get("p"), e.get("sim") or {}, quotes.get(e["t"]) or {}
+        if not p0:
+            continue
+        px = q.get("p") if q.get("ts") and dt.datetime.fromtimestamp(q["ts"], now.tzinfo).date() == now.date() else None
+        d = lambda v: f"{v:.{4 if p0 < 1 else 2}f}"
+        if not sim_open(e):                                # wieczorem: sprzedaż z dzisiejszej sesji policzona ze świecy dziennej
+            if m.get("xd") != today or not m.get("x"):
+                continue
+            stop, lv, what = m["st"] == "stop", m["x"], f"Dzisiejsza sesja przebiła poziom wyjścia, w symulatorze sprzedaż po {d(m['x'])} $"
+        else:
+            lv, ref = m.get("lv") or e.get("stop"), m.get("p") or e.get("c0")
+            if not px or not lv or today <= (m.get("ld") or "") or time.time() - q["ts"] > 1800:
+                continue
+            if ref and q.get("prev") and abs(q["prev"] / ref - 1) > 0.2:          # split: dawny poziom jest w starej cenie, przeliczy go wieczorny skan
+                continue
+            lo = q.get("lo") if today > e["d"] else None                         # w dniu wiadomości dołek mógł być przed nią
+            if not (px <= lv or (lo and lo < lv)):
+                continue
+            stop = bool(e.get("stop")) and lv <= e["stop"] + 0.005
+            what = f"Cena zeszła dziś do {d(min(px, lo or px))} $, a poziom wyjścia to {d(lv)} $"
+        why = "to stop 2N, czyli strata, na którą był plan" if stop else f"to najniższa cena z {m.get('win') or 10} sesji, czyli koniec trendu"
+        out.append((f"sell:{k}:{t}", f"🔴 {t}: SPRZEDAJ, jeśli masz tę spółkę\n   {what} ({why})\n"
+                                     + (f"   Teraz: {d(px)} $ ({_pct(px / p0 - 1)} od wiadomości)\n" if px else "")
+                                     + f"   Wiadomość o kupnie: {e['d'][8:]}.{e['d'][5:7]} po {d(p0)} $"))
+    return out
+
+
 def cond_note(c):
     """Linijka do wiadomości: ile naszych warunków spełnia spółka i czego brakuje. c = {ok, no} z ext_check."""
     ok, no = c.get("ok") or [], c.get("no") or []
@@ -6427,9 +6471,10 @@ def build_alerts(kind, payload, prev_latest, min_score, pm_gap, watch, opens):
                                           + (f"\n   {r['headlines'][0]}" if r.get("headlines") else "")))
     if kind in ("full", "quick", "live"):
         out += moment_alerts(res, watch)
+        out += sell_alerts(LIVE.get("q") or {})
     elif kind == "buzz":
         out += buzz_alerts(res, {r["ticker"]: r for r in (prev_latest or {}).get("results", []) if r.get("ticker")})
-    return sorted(out, key=lambda x: not x[0].startswith(("stop:", "tgt:")))         # najpierw Twoje pozycje
+    return sorted(out, key=lambda x: not x[0].startswith(("stop:", "tgt:", "sell:")))         # najpierw Twoje pozycje i sprzedaż
 
 
 MCAP_MIN = 1e8                                     # na Telegram idą spółki warte co najmniej 100 mln $
@@ -6491,12 +6536,12 @@ def channel_alerts(kind, payload):
     lines = []
     for key, text in ready:
         t = key.split(":")[-1]
-        if t in small:
+        if t in small and not key.startswith("sell:"):
             continue
         c = caps.get(t)
         if c and key.startswith(("pm", "buzz:")):
             text += f"\n   Wartość spółki: {c / 1e9:.1f} mld $" if c >= 1e9 else f"\n   Wartość spółki: {c / 1e6:.0f} mln $"
-        if key.startswith(("moment:", "buzz:")):
+        if key.startswith(("moment:", "buzz:", "sell:")):
             seen[key] = day
         else:
             sent.add(key)
@@ -6546,12 +6591,12 @@ def own_alerts(kind, payload):
     ready = build_alerts(kind, payload, PREV.get("latest"), min_score, pm_gap, watch_tickers(), opens)
     small, caps = too_small(ready, sent | set(seen), watch_tickers() | set(opens))
     for key, text in ready:
-        if key.split(":")[-1] in small and not key.startswith(("stop:", "tgt:")):
+        if key.split(":")[-1] in small and not key.startswith(("stop:", "tgt:", "sell:")):
             continue
         c = caps.get(key.split(":")[-1])
         if c and key.startswith(("pm", "buzz:")):
             text += f"\n   Wartość spółki: {c / 1e9:.1f} mld $" if c >= 1e9 else f"\n   Wartość spółki: {c / 1e6:.0f} mln $"
-        slow = key.startswith(("moment:", "buzz:"))
+        slow = key.startswith(("moment:", "buzz:", "sell:"))
         if key in sent or key in seen or key.replace("moment:ok:", "moment:best:") in seen:      # po „najlepszym” nie piszemy już „dobry”
             continue
         if slow:
