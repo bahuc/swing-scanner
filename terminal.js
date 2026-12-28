@@ -30,10 +30,10 @@ const NTOP = [['', 'wszystkie tematy'], ['fed', 'Fed i stopy procentowe'], ['mak
 const CPAL = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b'];          // porównanie: stała kolejność, sprawdzona dla daltonistów
 
 // ===================== dane =====================
-function lz(p, js){          // węzeł bazy doczytywany raz na pół godziny: undefined = trwa, null = nie ma
-  const c = LZ[p]; if(!DB || (c && (c.busy || Date.now() - c.at < 18e5))) return c && c.d;
+function lz(p, js, ttl = 18e5){          // węzeł bazy doczytywany raz na pół godziny: undefined = trwa, null = nie ma
+  const c = LZ[p]; if(!DB || (c && (c.busy || Date.now() - c.at < ttl))) return c && c.d;
   LZ[p] = {d: c && c.d, busy: 1, at: Date.now()};
-  getJ(p).then(d => { LZ[p] = {d: js && typeof d === 'string' ? JSON.parse(d) : d, at: Date.now()}; }, () => { LZ[p] = {d: c && c.d, err: 1, at: Date.now() - 174e4}; }).then(tmAgain);
+  getJ(p).then(d => { LZ[p] = {d: js && typeof d === 'string' ? JSON.parse(d) : d, at: Date.now()}; }, () => { LZ[p] = {d: c && c.d, err: 1, at: Date.now() - ttl + 6e4}; }).then(tmAgain);
   return c && c.d;
 }
 const lzTxt = (p, none) => { const c = LZ[p]; return `<div class="empty">${!c || c.busy ? 'Ładuję…' : c.err ? 'Nie udało się pobrać danych. Spróbuję jeszcze raz za chwilę.' : none}</div>`; };
@@ -670,11 +670,23 @@ const mkRows = I => { const N = Object.fromEntries(TMT.flatMap(g => g[1]).map(x 
 function mkTab(id, R, cur, set){ const pc = (k, l, w) => ({k, l, w, v: r => r[k], f: r => `<span class="${cz(r[k])}">${spct(r[k])}</span>`});
   return tbl(id, [{k: 'n', l: 'Nazwa', a: 'l wr', v: r => r.n, f: r => `<button type="button" class="tkb${r.k === cur ? ' on' : ''}" data-set="${set}|${r.k}">${esc(r.n)}</button>`}, {k: 'p', l: 'Kurs', f: r => `<b>${pxF('k:' + r.k, r.q.p, big$(r.q.p, r.d))}</b>`}, {k: 'u', l: 'Jednostka', a: 'l mut k1', w: 1, f: r => r.u}, {k: 'c', l: 'Dziś', v: r => r.q.c, f: r => `<span class="${cz(r.q.c)}">${spct(r.q.c)}</span>`}, pc('w', 'Tydzień', 1), pc('m', 'Miesiąc'), pc('h', '3 mies.', 1), pc('y', 'Rok'), {k: 'z', l: 'Dołek–szczyt z roku', a: 'k2', w: 1, v: r => r.z, f: r => r.z == null ? '–' : `<span class="mkz" title="${Math.round(r.z * 100)} na 100, gdzie 0 to dołek z roku, a 100 szczyt"><i style="left:${(r.z * 100).toFixed(0)}%"></i></span>`}], R, {n: 40, none: 'Brak notowań dla tego wyboru.'}); }
 const dkOf = () => { const I = {...MKI, ...FXI, ...IDXI}, k = TW.dk; return k && I[k] ? [mkRows({[k]: I[k]})[0], I[k]] : []; };          // rynek wybrany na Pulpicie
-function mkChart(r, i, top = ''){          // wykres wybranej pozycji i kilka liczb
-  const n = +MK.r, P = r.P.slice(-n), avg = r.P.length >= 200 ? r.P.slice(-200).reduce((s, p) => s + p[1], 0) / 200 : null, x = v => big$(v, r.d), cz_ = v => cz(r.inv && v ? -v : v);
-  return X(esc(r.n).toUpperCase(), r.u, `${top}<div class="big">${pxF('g:' + r.k, r.inv ? -r.q.p : r.q.p, x(r.q.p))} <small class="${cz_(r.q.c)}">${spct(r.q.c, 2)} dziś</small></div>${r.P.length > 5 ? `<div class="wtool">${chips('mk.r', [['21', 'Miesiąc'], ['63', '3 mies.'], ['126', '6 mies.'], ['250', 'Rok']], MK.r)}</div><div class="dr" data-dr="fn" id="mkC" data-k="${r.k}" style="min-height:240px"></div>${kv([['W wybranym okresie', spct(P[P.length - 1][1] / P[0][1] - 1), cz_(P[P.length - 1][1] / P[0][1] - 1)], ['Szczyt z roku', x(r.hi)], ['Dołek z roku', x(r.lo)], avg && ['Wobec średniej z 200 dni', spct(r.q.p / avg - 1), cz_(r.q.p / avg - 1)]])}` : lzTxt('mk/j', mkAll() && !IDXI[r.k] ? 'Yahoo nie podaje historii tej pozycji, więc nie ma wykresu.' : 'Wykres z roku pojawi się po najbliższym skanie.')}<div class="note">${i[2]}</div>`);
+const MKR = [['d', '1 dzień', 'dnia'], ['w', 'Tydzień', 'tygodnia'], ['21', 'Miesiąc', 'miesiąca'], ['63', '3 mies.', '3 miesięcy'], ['126', '6 mies.', '6 miesięcy'], ['250', 'Rok', 'roku'], ['5', '5 lat', '5 lat']], MKN = {d: ['mkd', 3e5], w: ['mkw', 18e5], 5: ['mkl', 18e5]};
+function mkPts(r){          // [[czas w ms, cena]] dla wybranego zakresu, na końcu ostatni kurs; undefined = jeszcze się ładuje
+  const n = MKN[MK.r]; if(!n) return r.P.slice(-MK.r).map(p => [Date.parse(p[0] + 'T12:00Z'), p[1]]);
+  const b = lz(n[0] + '/j', 1, n[1]), z = b && b[r.k]; if(!z) return b === undefined ? undefined : [];
+  const P = z[0].map((t, i) => [t * 3e5, z[1][i]]), l = P[P.length - 1], q = r.q; if(q.p && q.t && q.t * 1000 > l[0]) P.push([q.t * 1000, q.p]);
+  return P;
 }
-function mkDraw(r){ const el = $('#mkC'); if(!el || !r) return; const P = r.P.slice(-MK.r); el._k = [r.k, MK.r, P.length, r.q.p].join(); el._f = e => kpLines(e, P.map(p => p[0]), [{n: esc(r.n), c: CPAL[0], v: P.map(p => p[1])}], {a: `${r.n}, dzienne zamknięcia`, H: 240, d: r.hi >= 1000 ? 0 : r.d > 2 ? 3 : r.d, dd: r.d, u: ''}); }
+function mkChart(r, i, top = ''){          // wykres wybranej pozycji i kilka liczb
+  const P = mkPts(r) || [], V = P.map(p => p[1]), ok = P.length > 2, per = MKR.find(m => m[0] === MK.r)[2], ch = MK.r === 'd' ? r.q.c : ok ? V[V.length - 1] / V[0] - 1 : null, avg = r.P.length >= 200 ? r.P.slice(-200).reduce((s, p) => s + p[1], 0) / 200 : null, x = v => big$(v, r.d), cz_ = v => cz(r.inv && v ? -v : v);
+  return X(esc(r.n).toUpperCase(), r.u, `${top}<div class="big">${pxF('g:' + r.k, r.inv ? -r.q.p : r.q.p, x(r.q.p))} <small class="${cz_(r.q.c)}">${spct(r.q.c, 2)} dziś</small></div><div class="wtool">${chips('mk.r', MKR, MK.r)}</div>${ok ? `<div class="dr" data-dr="fn" id="mkC" data-k="${r.k}" style="min-height:240px"></div>${kv([[MK.r === 'd' ? 'Od poprzedniego zamknięcia' : 'W wybranym okresie', spct(ch, MK.r === 'd' ? 2 : 1), cz_(ch)], ['Szczyt z ' + per, x(MK.r === '250' ? r.hi : Math.max(...V))], ['Dołek z ' + per, x(MK.r === '250' ? r.lo : Math.min(...V))], avg && ['Wobec średniej z 200 dni', spct(r.q.p / avg - 1), cz_(r.q.p / avg - 1)]])}` : lzTxt((MKN[MK.r] || ['mk'])[0] + '/j', (MKN[MK.r] ? lz(MKN[MK.r][0] + '/j', 1, MKN[MK.r][1]) : mkAll() && !IDXI[r.k]) ? 'Yahoo nie podaje historii tej pozycji, więc nie ma wykresu.' : 'Ten widok pojawi się po najbliższym odświeżeniu danych.')}<div class="note">${i[2]}</div>`);
+}
+function mkDraw(r){          // na 1 dzień i tydzień punkty idą równo, bez pustych nocy i weekendów; wyżej według dat
+  const el = $('#mkC'); if(!el || !r) return; const P = mkPts(r) || []; if(P.length < 3) return; const k = MK.r, L = P.length - 1, a = P[0][0], z = P[L][0] - a || 1, sh = k === 'd' || k === 'w', X_ = P.map((p, i) => sh ? i / L : (p[0] - a) / z), V = P.map(p => p[1]), st = (Math.max(...V) - Math.min(...V)) / 4, d = st >= 2 ? 0 : st >= .2 ? 1 : st >= .02 ? 2 : st >= .002 ? 3 : 4;
+  const f = o => t => new Date(t).toLocaleString('pl-PL', o), ax = f(k === 'd' ? {hour: '2-digit', minute: '2-digit'} : ['w', '21', '63'].includes(k) ? {day: '2-digit', month: '2-digit'} : k === '5' ? {year: 'numeric'} : {month: '2-digit', year: '2-digit'}), rd = f({day: '2-digit', month: '2-digit', year: 'numeric', ...(sh ? {hour: '2-digit', minute: '2-digit'} : {})}), pc = k === 'd' && r.q.c != null ? r.q.p / (1 + r.q.c) : null, lb = [.06, .35, .65, .94].map(q => [q, ax(sh ? P[Math.round(q * L)][0] : a + q * z)]);
+  el._k = [r.k, k, P.length, r.q.p].join(); el._f = e => { const W = e.clientWidth; e.innerHTML = lineSvg([{c: CPAL[0], P: P.map((p, i) => [X_[i], p[1]])}], W, 240, v => big$(v, d), {a: `${r.n}, ${MKR.find(m => m[0] === k)[1]}`, h: pc, x: lb.filter((q, i) => !i || q[1] !== lb[i - 1][1])}) + `<div class="kpr"></div>${pc != null ? '<div class="note">Przerywana linia to poprzednie zamknięcie.</div>' : ''}`;
+    kpRead(e, P.length, W, i => X_[i] * (W - 54), i => `<span class="mut">${rd(P[i][0])}</span><span><i style="background:${CPAL[0]}"></i>${esc(r.n)} <b>${big$(P[i][1], r.d)}</b></span>`); };
+}
 function mkNews(re, n){ const L = arr(TN && TN.r).filter(x => re.test(x.t)).slice(0, n); return L.length ? `<ul class="tmn">${L.map(x => newsRow(x)).join('')}</ul>` : '<div class="empty">Dziś nie ma newsów na ten temat.</div>'; }
 const mkTop = (R, l) => { const S = R.filter(r => r.m != null).sort((a, b) => b.m - a.m), T = S.length > 8 ? [...S.slice(0, 4), ...S.slice(-4)] : S; return T.length ? X(l, 'ostatni miesiąc', bars(T.map(r => ({n: esc(r.n), c: r.m})), v => spct(v))) : ''; };
 const mkWait = () => `<div class="empty">${TM && TM.q ? 'Te notowania pojawią się po najbliższym przebiegu skanera.' : 'Ładuję…'}</div>`;

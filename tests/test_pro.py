@@ -453,7 +453,7 @@ def test_skrot_spolek_przezywa_znacznik_skanu(sc, db, clock, monkeypatch):
     clock.set(2026, 12, 26, 12, 0)
     monkeypatch.setattr(sc, "load_universe", lambda: None)
     monkeypatch.setattr(sc, "market_quotes", lambda **k: {})
-    monkeypatch.setattr(sc, "PRO", {"m": None, "ts": {k: clock.t for k in sc.PRO_EVERY}})
+    monkeypatch.setattr(sc, "PRO", {"m": None, "ts": {k: clock.t for k in [*sc.PRO_EVERY, *sc.MK_MORE]}})
     monkeypatch.setattr(sc, "an_scan", lambda *a: {})
     for f in ("pro_batch", "pro_capital", "pro_reports", "pro_hist", "pro_docs", "pro_newdebt"):
         monkeypatch.setattr(sc, f, lambda *a, **k: 0)
@@ -595,3 +595,33 @@ def test_surowce_i_waluty_rok_wstecz(sc, db, monkeypatch):
     old = db.get("swing/mk/j")
     monkeypatch.setattr(sc, "yf_download_bars", lambda *a: None)
     assert sc.pro_markets() is None and db.get("swing/mk/j") == old          # awaria: zostają poprzednie dane
+
+
+def test_wykresy_rynkow_od_doby_do_5_lat(sc, db, clock, monkeypatch):
+    clock.set(2026, 12, 28, 5, 45)
+    row = sc.mk_row(sc.fut_ok("es", pd.Series([7196.25, 7215.06, 7414.75], pd.to_datetime(["2026-12-17", "2026-12-18", "2026-12-21"]))), False)
+    assert row == {"2026-12-17": 7196.25, "2026-12-21": 7414.75}                       # dzień wygaśnięcia kontraktu to nie ząbek na wykresie
+    assert len(sc.fut_ok("spx", pd.Series([7215.06]))) == 1 and len(sc.fut_ok("es", pd.Series([7215.06, 7100.1, 7300.4]))) == 3
+    asked = []
+
+    def bars(syms, period, step):
+        asked.append((period, step))
+        idx = {"5m": pd.date_range("2026-12-23 14:30", "2026-12-28 10:40", freq="5min", tz="UTC"), "60m": pd.date_range("2026-11-30", "2026-12-28 10:00", freq="60min", tz="UTC"), "1wk": pd.date_range("2022-01-03", periods=250, freq="7D")}[step]
+        d = {s: pd.DataFrame({"Close": pd.Series(100.0, idx)}) for s in syms}
+        if step == "5m":
+            d["^GSPC"].loc[idx >= pd.Timestamp("2026-12-24 18:00", tz="UTC"), "Close"] = np.nan              # indeks: ostatnia sesja była w Wigilię
+        return pd.concat(d, axis=1)
+    monkeypatch.setattr(sc, "yf_download_bars", bars)
+    monkeypatch.setattr(sc, "PRO", {"m": None, "ts": {}})
+    sc.pro_mk_more(clock.t)
+    d, w, y = (json.loads(db.get(f"swing/{n}/j")) for n in ("mkd", "mkw", "mkl"))
+    et = lambda t: pd.Timestamp(t * 300, unit="s", tz="UTC").tz_convert("America/New_York")
+    assert len(d["es"][0]) == 288 and et(d["es"][0][-1]).strftime("%d %H:%M") == "28 05:40"                                   # futures: ostatnie 24 godziny
+    assert {et(t).day for t in d["spx"][0]} == {24} and len(w["gold"][0]) == 168 and len(y["nq"][0]) == 250 and set(d) == set(sc.MK_KEYS)
+    sc.pro_mk_more(clock.t + 300)
+    assert len(asked) == 3
+    sc.pro_mk_more(clock.t + 601)
+    assert len(asked) == 4
+    monkeypatch.setattr(sc, "yf_download_bars", lambda *a: None)
+    sc.pro_mk_more(clock.t + 86400)
+    assert json.loads(db.get("swing/mkd/j")) == d                                       # awaria: zostają poprzednie dane

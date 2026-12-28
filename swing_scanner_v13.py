@@ -52,7 +52,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.21"
+VERSION = "v25.22"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -3766,7 +3766,7 @@ def term_sparks():
     """Ostatnie 30 zamknięć dla kafelków."""
     px, out = download_prices(list(TERM_SYMS.values()), chunk=40, period="3mo", track=False), {}
     for k, s in TERM_SYMS.items():
-        c = px[s]["Close"].dropna().tail(30) if s in px else []
+        c = fut_ok(k, px[s]["Close"].dropna()).tail(30) if s in px else []
         if len(c) >= 10:
             out[k] = [float(f"{x:.5g}") for x in c]
     return out
@@ -4063,7 +4063,7 @@ def term_safe(mode):
 SEC_UA = {"User-Agent": "swing-scanner hobby project", "Accept-Encoding": "gzip, deflate"}
 EFTS, FRAMES = "https://efts.sec.gov/LATEST/search-index", "https://data.sec.gov/api/xbrl/frames/us-gaap/{}/USD/{}.json"
 PRO = {"m": None, "ts": {}}
-PRO_EVERY = {"ev": 3600, "mood": 3600, "short": 12 * 3600, "fin": 20 * 3600, "bench": 20 * 3600, "mk2": 20 * 3600, "cik": 7 * 86400, "docs": 20 * 3600, "nd": 20 * 3600, "an": 20 * 3600, "yld": 20 * 3600, "zak": 20 * 3600, "gro": 20 * 3600, "proba": 156 * 3600}
+PRO_EVERY = {"ev": 3600, "mood": 3600, "short": 12 * 3600, "fin": 20 * 3600, "bench": 20 * 3600, "mk3": 20 * 3600, "cik": 7 * 86400, "docs": 20 * 3600, "nd": 20 * 3600, "an": 20 * 3600, "yld": 20 * 3600, "zak": 20 * 3600, "gro": 20 * 3600, "proba": 156 * 3600}
 US_ST = set("AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR".split())
 # kod branży SEC (SIC) -> (sektor, branża) nazwami Yahoo; pierwszy pasujący przedział wygrywa
 SIC = ((1000, 1099, "Basic Materials", "Other Industrial Metals & Mining"), (1200, 1299, "Energy", "Thermal Coal"), (1311, 1311, "Energy", "Oil & Gas E&P"), (1381, 1389, "Energy", "Oil & Gas Equipment & Services"), (1400, 1499, "Basic Materials", "Building Materials"),
@@ -4670,6 +4670,13 @@ def pro_bench():
     return len(out)
 
 
+def fut_ok(k, c):
+    """Futures na S&P 500 i Nasdaq chodzą co 0,25 pkt. W dniu wygaśnięcia Yahoo podaje rozliczenie starego kontraktu (np. 7215,06): taki dzień pomijamy.
+    Gdy nie pasuje więcej niż co dziesiąta cena, to Yahoo zmieniło zapis, a nie kontrakt: wtedy nic nie wyrzucamy."""
+    ok = ((c * 4 - (c * 4).round()).abs() < 1e-3) | c.isna()
+    return c[ok] if k in ("es", "nq") and (~ok).sum() <= max(1, len(c) / 10) else c
+
+
 def mk_row(c, fx):
     """{dzień: zamknięcie} bez weekendów. W walutach Yahoo gubi czasem jeden dzień (kurs z kosmosu): taki dzień pomijamy."""
     v = [(d.date().isoformat() if hasattr(d, "date") else str(d)[:10], float(x)) for d, x in c.dropna().items() if x > 0 and d.weekday() < 5]
@@ -4683,11 +4690,11 @@ def pro_markets():
     data, R = yf_download_bars([TERM_SYMS[k] for k in MK_KEYS], "1y", "1d"), {}
     have = set(data.columns.get_level_values(0)) if data is not None and not data.empty else set()
     for k in MK_KEYS:
-        r = mk_row(data[TERM_SYMS[k]]["Close"], k in MK_FX) if TERM_SYMS[k] in have else {}
+        r = mk_row(fut_ok(k, data[TERM_SYMS[k]]["Close"]), k in MK_FX) if TERM_SYMS[k] in have else {}
         if len(r) < 30 and have:                           # yfinance gubi czasem pojedynczy symbol z paczki
             one = yf_download_bars([TERM_SYMS[k]], "1y", "1d")
             if one is not None and not one.empty and TERM_SYMS[k] in one.columns.get_level_values(0):
-                r = mk_row(one[TERM_SYMS[k]]["Close"], k in MK_FX)
+                r = mk_row(fut_ok(k, one[TERM_SYMS[k]]["Close"]), k in MK_FX)
         if len(r) >= 30:
             R[k] = r
     if len(R) < len(MK_KEYS) * .6:                         # awaria Yahoo: zostają wczorajsze dane
@@ -4695,6 +4702,44 @@ def pro_markets():
     D = sorted({d for r in R.values() for d in r})
     fb_put("swing/mk", {"ts": time.time(), "j": json.dumps({"d": D, "k": {k: [r.get(d) for d in D] for k, r in R.items()}}, separators=(",", ":"))}, critical=False)
     return len(R)
+
+
+# Wykresy rynków poza rokiem: mkd = doba co 5 minut, mkw = tydzień co godzinę, mkl = 5 lat co tydzień. (okres, świece, co ile sekund pobieramy)
+MK_MORE = {"mkd": ("5d", "5m", 600), "mkw": ("1mo", "60m", 3600), "mkl": ("5y", "1wk", 20 * 3600)}
+MK_SES = "spx ndq dow rut vix tnx".split()                    # mają sesję: „1 dzień” to ostatnia sesja, u reszty ostatnie 24 godziny
+
+
+def mk_cut(k, node, c):
+    """Zamknięcia do wykresu: [[czas UNIX / 300], [cena]]."""
+    c = fut_ok(k, c.dropna()) if node != "mkl" else c.dropna()          # tydzień może się kończyć wygaśnięciem, ale na 5 latach tego nie widać
+    c = c[c > 0]
+    if len(c) < 2:
+        return None
+    c = c.set_axis(c.index.tz_localize("UTC") if c.index.tz is None else c.index.tz_convert("UTC"))
+    if node == "mkd":
+        et = c.index.tz_convert("America/New_York")
+        c = c[et.date == et[-1].date()] if k in MK_SES else c[c.index > c.index[-1] - pd.Timedelta(hours=24)]
+    elif node == "mkw":
+        c = c[c.index > c.index[-1] - pd.Timedelta(days=7)]
+    return [[int(x.timestamp()) // 300 for x in c.index], [float(f"{x:.7g}") for x in c]] if len(c) >= 2 else None
+
+
+def pro_mk_more(now):
+    """swing/mkd, mkw, mkl: {ts, j: {klucz: [[czas], [cena]]}}. Po awarii zostają poprzednie dane i kolejna próba przy następnym terminie, najwyżej za godzinę."""
+    for node, (period, step, every) in MK_MORE.items():
+        if now - PRO["ts"].get(node, 0) < every - 10:
+            continue
+        PRO["ts"][node] = now - max(0, every - 3600)
+        try:
+            data = yf_download_bars([TERM_SYMS[k] for k in MK_KEYS], period, step)
+            have = set(data.columns.get_level_values(0)) if data is not None and not data.empty else set()
+            R = {k: r for k in MK_KEYS if TERM_SYMS[k] in have for r in [mk_cut(k, node, data[TERM_SYMS[k]]["Close"])] if r}
+            if len(R) >= len(MK_KEYS) * .6:
+                old = json.loads((fb_get(f"swing/{node}/j") or "{}")) if len(R) < len(MK_KEYS) else {}
+                fb_put(f"swing/{node}", {"ts": now, "j": json.dumps({**{k: v for k, v in old.items() if k in MK_KEYS}, **R}, separators=(",", ":"))}, critical=False)
+                PRO["ts"][node] = now
+        except Exception as e:
+            print(f"  ! wykresy rynków {node}: {e.__class__.__name__}: {str(e)[:140]}")
 
 
 # ---------- KAPITAŁ: DODRUK AKCJI I DŁUG (SEC) ----------
@@ -5156,7 +5201,7 @@ def pro_cap(t):
     return r
 
 
-KAP_FIX = "2026-12-28"                                      # dzień poprawki liczenia gotówki i sprzedaży (v25.21): starsze wiersze skaner policzy od nowa
+KAP_FIX = "2026-12-28"                                      # dzień poprawki liczenia gotówki i sprzedaży (v25.22): starsze wiersze skaner policzy od nowa
 
 
 def pro_capital(order):
@@ -5595,6 +5640,7 @@ def pro_update(mode):
     now, day, out = time.time(), now_eastern().date(), []
     if mode != "closed":
         pro_halts(now)
+    pro_mk_more(now)
     if mode == "live":                                      # w pętli minutowej tylko ceny, razem z ruchami dnia
         if RAWQ["q"] and RAWQ["ts"] > PRO["ts"].get("px", 0):
             PRO["ts"]["px"] = RAWQ["ts"]
@@ -5638,7 +5684,7 @@ def pro_update(mode):
         job("fin", lambda: {str(c): v for c, v in pro_fin(day).items() if c in {x[0] for x in (PRO["m"].get("cik") or {}).values()}})
         job("short", lambda: (lambda z: z if z["r"] else None)(pro_short(day)))
         job("bench", pro_bench, save=False)
-        job("mk2", pro_markets, save=False)          # mk2: od v25.21 także indeksy, więc pobiera od razu po wgraniu
+        job("mk3", pro_markets, save=False)          # nowa nazwa po zmianie danych (v25.22: futures bez dni wygaśnięcia), więc pobiera od razu po wgraniu
         job("yld", lambda: pro_yields(day), save=False)
     if mode in ("closed", "full", "ext"):
         job("docs", lambda: pro_docs(day))

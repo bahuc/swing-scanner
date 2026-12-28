@@ -232,6 +232,10 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert "Starczy na\xa0*" in a and "* Jak to liczę: 100.0 mln $ : 10.0 mln $ miesięcznie = ok. 10 miesięcy." in a and "Skąd to wiem" in b and "*" not in c
     r = out["rynek"]                                          # Pulpit: klik w rynek pokazuje jego wykres, przycisk wraca do spółki
     assert r["a"] == ["spx", True, True, "on"] and r["b"] == ["", False] and r["c"] == [None, 6.2, None] and r["d"] == []
+    z = out["zakres"]                                         # wykres rynku od doby do 5 lat, każdy z sensowną osią czasu
+    assert list(sorted(z)) == ["126", "21", "250", "5", "63", "d", "w"] and all(v[0] == 1 for v in z.values())
+    assert all(re.fullmatch(r"\d\d:\d\d", x) for x in z["d"][1]) and z["d"][3] and not z["w"][3] and "Od poprzedniego zamknięcia-0.50%" in z["d"][2]
+    assert all(re.fullmatch(r"\d\d\.\d\d", x) for k in ("w", "21", "63") for x in z[k][1]) and len(set(z["21"][1])) == 4 and all(re.fullmatch(r"20\d\d", x) for x in z["5"][1][1:])
     a, b, c, d = out["przed"]                                # listy: cena, zmiana i liczba akcji przed otwarciem
     assert a[0] == "Przed otwarciem" and "6.70" in a[1] and "+9.9%" in a[1] and "1.2 mln akcji" in a[1]
     assert "akcji" not in b[1] and c[0] == "Po sesji" and "akcji" not in c[1] and d is None
