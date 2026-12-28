@@ -52,7 +52,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.20"
+VERSION = "v25.21"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -1975,6 +1975,57 @@ def ext_all(quotes, listed):
             for t, q in quotes.items() if re.fullmatch(r"[A-Z]{1,5}", t) and (t in mine or q["dollar"] >= EXT_ALL_DV)}
 
 
+def nq_pre_vol(d, day):
+    """Liczba akcji sprzed otwarcia z odpowiedzi Nasdaq. Bez potwierdzonej dzisiejszej daty zwraca None, bo to może być wczorajszy handel."""
+    d = d.get("data") if isinstance(d, dict) else None
+    rows = ((d or {}).get("infoTable") or {}).get("rows") or []
+    txt = json.dumps(d)
+    if not rows or not any(x in txt for x in (f"{day:%b} {day.day}, {day.year}", f"{day:%b} {day:%d}, {day.year}", f"{day:%m/%d/%Y}", day.isoformat())):
+        return None
+    v = next((re.sub(r"[^\d]", "", str(x)) for k, x in rows[0].items() if "vol" in k.lower()), "")
+    return int(v) if v and int(v) > 0 else None
+
+
+def pre_volume(rows, extra=(), cap=150):
+    """Yahoo nie podaje wolumenu przed otwarciem, więc pytamy Nasdaq o spółki z największym ruchem i z naszych publicznych list.
+    Wynik trafia tylko na stronę (extq → pv), nie zmienia punktów ani powiadomień."""
+    from concurrent.futures import ThreadPoolExecutor
+    xq, day = EXTRA.get("extq") or {}, now_eastern().date()
+    tick = [t for t in dict.fromkeys([*sorted(extra), *(r["ticker"] for r in sorted(rows, key=lambda r: -abs(r["gap"] or 0)))]) if t in xq][:cap]
+    if us_session() != "pre" or not tick:
+        return
+    end = time.time() + 45
+
+    def one(t):
+        if time.time() > end:
+            return None
+        r = requests.get(f"https://api.nasdaq.com/api/quote/{t}/extended-trading", params={"markettype": "pre", "assetclass": "stocks"},
+                         headers={**SEC_UA, "Accept": "application/json"}, timeout=10)
+        r.raise_for_status()
+        return r.json()
+
+    def safe(t):
+        try:
+            return nq_pre_vol(one(t), day)
+        except Exception:
+            return None
+    try:
+        first = one(tick[0])                                   # najpierw jedno pytanie: gdy strona odmawia, nie pytamy dalej
+    except Exception as e:
+        SOURCE_STATUS["nasdaq_wolumen_przed_otwarciem"] = f"brak ({e.__class__.__name__})"
+        return
+    d = first.get("data") if isinstance(first, dict) else None
+    print(f"      Nasdaq, układ odpowiedzi: {json.dumps(d)[:600]}")
+    got = {tick[0]: nq_pre_vol(first, day)}
+    with ThreadPoolExecutor(4) as ex:
+        got.update(zip(tick[1:], ex.map(safe, tick[1:])))
+    for t, v in got.items():
+        if v:
+            xq[t]["pv"] = v
+    n = sum(bool(v) for v in got.values())
+    SOURCE_STATUS["nasdaq_wolumen_przed_otwarciem"] = f"ok ({n} z {len(tick)} spółek)" if n else "brak danych"
+
+
 def ext_merge(m, q):
     """Uzupełnia ruch ze świec (m, może być None) o świeższe notowanie; zamknięcie z notowania jest oficjalne (po aukcji)."""
     et = lambda ts: pd.Timestamp(ts, unit="s", tz="UTC").tz_convert("America/New_York")
@@ -2111,6 +2162,11 @@ def run_premarket(args, out_dir, today):
                      "flags": flags, "signals": sig, "headlines": [], "watch": t in watch, "cond": dict(zip(("ok", "no", "send"), ext_check(base, p["pm_price"])))})
     rows.sort(key=lambda r: -(r["pm_score"] or 0))
     rows = rows[:EXT_ROWS]
+    if not args.no_social:
+        try:
+            pre_volume(rows, {e["t"] for e in signals().values()})
+        except Exception as e:
+            print(f"  ! wolumen przed otwarciem pominięty: {e.__class__.__name__}: {e}")
     if not args.no_social:                                # nagłówki wyjaśniające ruch – tylko dla czołówki
         for r in rows[:15]:
             try:
@@ -3552,7 +3608,7 @@ TERM_SYMS = {"spx": "^GSPC", "ndq": "^IXIC", "dow": "^DJI", "rut": "^RUT", "vix"
              "irx": "^IRX", "fvx": "^FVX", "tyx": "^TYX", "ftse": "^FTSE", "dax": "^GDAXI", "cac": "^FCHI", "stoxx": "^STOXX50E", "wig20": "WIG20.WA", "nikkei": "^N225", "hsi": "^HSI", "china": "000001.SS", "kospi": "^KS11", "india": "^NSEI", "brazil": "^BVSP",
              "dxy": "DX-Y.NYB", "eurusd": "EURUSD=X", "gbpusd": "GBPUSD=X", "usdpln": "USDPLN=X", "gbppln": "GBPPLN=X", "jpy": "JPY=X", "eurpln": "EURPLN=X", "chfpln": "CHFPLN=X", "eurgbp": "EURGBP=X", "chf": "CHF=X", "cad": "CAD=X", "aud": "AUDUSD=X", "cny": "CNY=X", "btc": "BTC-USD", "eth": "ETH-USD", "sol": "SOL-USD"}
 MK_FX = "dxy eurusd gbpusd usdpln gbppln jpy eurpln chfpln eurgbp chf cad aud cny".split()          # waluty; w bazie obok nich surowce i krypto (swing/mk)
-MK_KEYS = "oil brent gas gasoline heating gold silver copper platinum palladium alum corn wheat soy coffee cocoa sugar cotton cattle hogs oj lumber btc eth sol".split() + MK_FX
+MK_KEYS = "oil brent gas gasoline heating gold silver copper platinum palladium alum corn wheat soy coffee cocoa sugar cotton cattle hogs oj lumber btc eth sol".split() + MK_FX + "spx ndq dow rut vix es nq tnx".split()          # na końcu to, co na Pulpicie
 GNEWS = "https://news.google.com/rss/search"
 # (nazwa, język, adres). Tylko kanały RSS, które serwisy same udostępniają; bierzemy tytuł, link i godzinę.
 NEWS_FEEDS = (
@@ -4007,7 +4063,7 @@ def term_safe(mode):
 SEC_UA = {"User-Agent": "swing-scanner hobby project", "Accept-Encoding": "gzip, deflate"}
 EFTS, FRAMES = "https://efts.sec.gov/LATEST/search-index", "https://data.sec.gov/api/xbrl/frames/us-gaap/{}/USD/{}.json"
 PRO = {"m": None, "ts": {}}
-PRO_EVERY = {"ev": 3600, "mood": 3600, "short": 12 * 3600, "fin": 20 * 3600, "bench": 20 * 3600, "mk": 20 * 3600, "cik": 7 * 86400, "docs": 20 * 3600, "nd": 20 * 3600, "an": 20 * 3600, "yld": 20 * 3600, "zak": 20 * 3600, "gro": 20 * 3600, "proba": 156 * 3600}
+PRO_EVERY = {"ev": 3600, "mood": 3600, "short": 12 * 3600, "fin": 20 * 3600, "bench": 20 * 3600, "mk2": 20 * 3600, "cik": 7 * 86400, "docs": 20 * 3600, "nd": 20 * 3600, "an": 20 * 3600, "yld": 20 * 3600, "zak": 20 * 3600, "gro": 20 * 3600, "proba": 156 * 3600}
 US_ST = set("AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR".split())
 # kod branży SEC (SIC) -> (sektor, branża) nazwami Yahoo; pierwszy pasujący przedział wygrywa
 SIC = ((1000, 1099, "Basic Materials", "Other Industrial Metals & Mining"), (1200, 1299, "Energy", "Thermal Coal"), (1311, 1311, "Energy", "Oil & Gas E&P"), (1381, 1389, "Energy", "Oil & Gas Equipment & Services"), (1400, 1499, "Basic Materials", "Building Materials"),
@@ -4623,7 +4679,7 @@ def mk_row(c, fx):
 
 
 def pro_markets():
-    """swing/mk: rok dziennych zamknięć surowców, walut i krypto do okien „Surowce” i „Waluty”. {d: [dni], k: {klucz: [cena albo null]}}"""
+    """swing/mk: rok dziennych zamknięć surowców, walut, krypto i indeksów do okien „Surowce”, „Waluty” i wykresu na Pulpicie. {d: [dni], k: {klucz: [cena albo null]}}"""
     data, R = yf_download_bars([TERM_SYMS[k] for k in MK_KEYS], "1y", "1d"), {}
     have = set(data.columns.get_level_values(0)) if data is not None and not data.empty else set()
     for k in MK_KEYS:
@@ -5100,7 +5156,7 @@ def pro_cap(t):
     return r
 
 
-KAP_FIX = "2026-12-28"                                      # dzień poprawki liczenia gotówki i sprzedaży (v25.20): starsze wiersze skaner policzy od nowa
+KAP_FIX = "2026-12-28"                                      # dzień poprawki liczenia gotówki i sprzedaży (v25.21): starsze wiersze skaner policzy od nowa
 
 
 def pro_capital(order):
@@ -5582,7 +5638,7 @@ def pro_update(mode):
         job("fin", lambda: {str(c): v for c, v in pro_fin(day).items() if c in {x[0] for x in (PRO["m"].get("cik") or {}).values()}})
         job("short", lambda: (lambda z: z if z["r"] else None)(pro_short(day)))
         job("bench", pro_bench, save=False)
-        job("mk", pro_markets, save=False)
+        job("mk2", pro_markets, save=False)          # mk2: od v25.21 także indeksy, więc pobiera od razu po wgraniu
         job("yld", lambda: pro_yields(day), save=False)
     if mode in ("closed", "full", "ext"):
         job("docs", lambda: pro_docs(day))

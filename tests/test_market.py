@@ -278,3 +278,31 @@ def test_strona_zna_te_same_dni_bez_handlu(sc):
     page = (Path(sc.__file__).parent / "index.html").read_text(encoding="utf-8")
     days = [set(re.findall(r"\d{4}-\d\d-\d\d", re.search(rf"\b{k} = \[(.*?)\]", page).group(1))) for k in ("USH", "USE")]
     assert days == [sc.US_HOLIDAYS, sc.US_EARLY_CLOSE]
+
+
+def test_wolumen_przed_otwarciem_z_nasdaq(sc, clock, monkeypatch):
+    clock.set(2026, 12, 28, 5, 30)
+    ans = lambda v, d="Dec 28, 2026 5:29 AM ET": {"data": {"infoTable": {"rows": [{"consolidated": "$6.70", "volume": v}]}, "lastTradeTimestamp": d}}
+    day = sc.now_eastern().date()
+    assert sc.nq_pre_vol(ans("1,234,567"), day) == 1234567
+    assert sc.nq_pre_vol(ans("1,234,567", "Dec 24, 2026"), day) is None and sc.nq_pre_vol(ans("N/A"), day) is None       # wczorajszy handel nie udaje dzisiejszego
+    assert sc.nq_pre_vol({"data": None}, day) is None and sc.nq_pre_vol([], day) is None
+    asked = []
+
+    class R:
+        def __init__(self, t): self.t = t
+        def raise_for_status(self): pass
+        def json(self): return ans({"USAR": "900", "CRML": "N/A"}[self.t])
+    monkeypatch.setattr(sc.requests, "get", lambda u, **k: asked.append(u) or R(u.split("/")[-2]))
+    rows = [{"ticker": "CRML", "gap": .02}, {"ticker": "USAR", "gap": -.1}, {"ticker": "OBCA", "gap": .5}]
+    sc.EXTRA["extq"] = {"USAR": {"p": 1}, "CRML": {"p": 1}}
+    sc.pre_volume(rows)
+    assert sc.EXTRA["extq"] == {"USAR": {"p": 1, "pv": 900}, "CRML": {"p": 1}} and len(asked) == 2 and "1 z 2" in sc.SOURCE_STATUS["nasdaq_wolumen_przed_otwarciem"]
+    asked.clear()
+    monkeypatch.setattr(sc.requests, "get", lambda u, **k: asked.append(u) or 1 / 0)                                       # strona odmawia: jedno pytanie i koniec
+    sc.pre_volume(rows)
+    assert len(asked) == 1 and sc.SOURCE_STATUS["nasdaq_wolumen_przed_otwarciem"].startswith("brak")
+    clock.set(2026, 12, 28, 11, 0)
+    asked.clear()
+    sc.pre_volume(rows)
+    assert asked == []

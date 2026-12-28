@@ -228,6 +228,13 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     # gotówka na górze Finansów: pewna liczba albo uczciwe „nie wiem", nigdy kasa pustej spółki
     assert out["gotowka"] == [["zuzywa", 100, 10, None], ["zuzywa", 500, 50, None], ["plus", 100, None, None], ["plus", 100, None, 80], ["sp", 65, None, None], ["bank", 100, None, None], ["stare", 100, None, None],
                               ["zuzywa", 100, 10, None], "licze", "brak", "mniej niż miesiąc", "ok. 4 miesiące", "ok. 2 lata", "ponad 5 lat"]
+    a, b, c = out["gwiazdka"]                                # gwiazdka tylko tam, gdzie jest co wyliczyć
+    assert "Starczy na\xa0*" in a and "* Jak to liczę: 100.0 mln $ : 10.0 mln $ miesięcznie = ok. 10 miesięcy." in a and "Skąd to wiem" in b and "*" not in c
+    r = out["rynek"]                                          # Pulpit: klik w rynek pokazuje jego wykres, przycisk wraca do spółki
+    assert r["a"] == ["spx", True, True, "on"] and r["b"] == ["", False] and r["c"] == [None, 6.2, None] and r["d"] == []
+    a, b, c, d = out["przed"]                                # listy: cena, zmiana i liczba akcji przed otwarciem
+    assert a[0] == "Przed otwarciem" and "6.70" in a[1] and "+9.9%" in a[1] and "1.2 mln akcji" in a[1]
+    assert "akcji" not in b[1] and c[0] == "Po sesji" and "akcji" not in c[1] and d is None
     assert out["fut"]["time"] and out["fut"]["once"] == 2 and out["fut"]["rows"][0].startswith("S&P 500, futures 7,490") and out["fut"]["rows"][1].startswith("Nasdaq, futures 28,24")
     assert out["odsw"] == [0, 1, True, False, True, True, "25.9"]          # nic nie zatrzymuje odświeżania na stałe
     assert out["halt"] == [True, True, "NEW"]              # świeższe wstrzymania zastępują starsze, a starsze nie nadpisują nowych
