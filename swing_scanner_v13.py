@@ -52,7 +52,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.18"
+VERSION = "v25.19"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -4721,8 +4721,9 @@ def cap_docs(day, days, who):
     return out
 
 
-def cap_row(sub, facts, docs, day, split=None, bank=False):
-    """Dodruk akcji: czym spółka może sprzedawać nowe akcje, jak często to robi, ile akcji przybyło, na ile wystarczy gotówki."""
+def cap_row(sub, facts, docs, day, split=None, bank=False, ycash=None):
+    """Dodruk akcji: czym spółka może sprzedawać nowe akcje, jak często to robi, ile akcji przybyło, na ile wystarczy gotówki.
+    ycash() = gotówka z lokatami według Yahoo (mln USD): SEC często ma pod standardową nazwą samą gotówkę, bez obligacji."""
     r, F, dei = (sub.get("filings") or {}).get("recent") or {}, {**(facts.get("ifrs-full") or {}), **(facts.get("us-gaap") or {})}, facts.get("dei") or {}
     y1, y3, cik = iso_add(day, -365), iso_add(day, -1095), int(sub.get("cik") or 0)
     R = [dict(zip(("f", "d", "i", "n", "a", "p"), x)) for x in zip(*(r.get(k) or [] for k in ("form", "filingDate", "items", "fileNumber", "accessionNumber", "primaryDocument")))]
@@ -4786,7 +4787,16 @@ def cap_row(sub, facts, docs, day, split=None, bank=False):
     cash = cash if cash is None else cash + (last("sti") or 0)
     cfo = [v for v in ((fr.get("r") or {}).get("cfo") or [[]])[0][-4:] if v is not None]
     burn = -sum(cfo) / len(cfo) / 3 if len(cfo) >= 2 and not bank else None          # w banku ten przepływ to kredyty i lokaty klientów
+    if Q and iso_gap(day, Q[-1]) > 250:                     # raport sprzed wielu miesięcy: stan kasy i zużycie są już inne
+        burn = None
     run = cash / burn if burn and burn > 0.01 and cash is not None else None
+    y = ycash() if ycash and run is not None and run < 36 else None
+    late = [x for x in R if x["f"].startswith("8-K") and Q and x["d"] > Q[-1]]
+    sp = max((x["d"] for x in late if "5.06" in sv(x["i"]) or "2.01" in sv(x["i"]) and "3.02" in sv(x["i"]) and y and y > 10 * cash), default=None)
+    if sp:                                                  # połączenie ze SPAC-iem po dniu raportu: liczby są pustej spółki, a nie firmy, którą kupujemy (AGLT 28.12.2026)
+        cash = burn = run = None
+    elif y and y > cash * 1.25:
+        cash, run = y, y / burn
     iss = [v for v in ((fr.get("r") or {}).get("iss") or [[]])[0][-4:] if v is not None]
     n1, n3 = sum(d > y1 for d in G), len(G)
     rs = sum(1 for a, b, k in spl if k > 1.4 and b > y3)
@@ -4803,7 +4813,7 @@ def cap_row(sub, facts, docs, day, split=None, bank=False):
             p += w
     return {"d": day, "f": 1 if max((x for x in R if x["f"] in ("10-K", "10-Q", "20-F", "40-F")), key=lambda x: x["d"], default={"f": ""})["f"] in ("20-F", "40-F") else 0, "E": E[::-1][:30], "n1": n1, "n3": n3, "oft": oft, "shf": shelf[:3], "atm": atm, "nas": note, "rs": rs,
             "sh": [[d, round(sh[d])] for d in D if d > iso_add(day, -1500)][-18:], "g1": r2(g1, 4), "g3": r2(g3, 4), "au": au and [au["val"], au["end"]], "pf": pf and [pf["val"], pf["end"]],
-            "cash": r2(cash, 2), "burn": r2(burn, 3), "run": r2(run, 1), "iss": r2(sum(iss), 2) if sum(iss) > 0 else None, "q": Q[-1] if Q else None, "p": p, "k": 2 if p >= 3 else 1 if p else None if g1 is None and run is None and not E else 0, "why": why}          # None: za mało danych na ocenę
+            "cash": r2(cash, 2), "burn": r2(burn, 3), "run": r2(run, 1), "iss": r2(sum(iss), 2) if sum(iss) > 0 else None, "q": Q[-1] if Q else None, "sp": sp, "p": p, "k": 2 if p >= 3 else 1 if p else None if sp or g1 is None and run is None and not E else 0, "why": why}          # None: za mało danych na ocenę
 
 
 DEBT = {"tot": ("DebtLongtermAndShorttermCombinedAmount", "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities", "LongTermDebt", "DebtInstrumentCarryingAmount", "ConvertibleNotesPayable", "NotesPayable", "Borrowings"),
@@ -5058,12 +5068,16 @@ def pro_cap(t):
     facts = (sec_get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{c[0]:010d}.json") or {}).get("facts") or {}
     day = now_eastern().date().isoformat()
     bank = 6000 <= (c[1] or 0) < 6300 and c[1] != 6199      # w banku odsetki to zwykły koszt działalności, a nie cena długu. 6199 to m.in. kopalnie bitcoina
-    r = cap_row({**sub, "cik": c[0]}, facts, PRO["m"].get("docs") or {}, day, ((PRO["m"].get("meta") or {}).get(t) or {}).get("s2"), bank)
+    r = cap_row({**sub, "cik": c[0]}, facts, PRO["m"].get("docs") or {}, day, ((PRO["m"].get("meta") or {}).get(t) or {}).get("s2"), bank,
+                lambda: (lambda f: f["cash"] / 1e6 if f.get("cash") and (f.get("cur") or "USD") == "USD" else None)(fb_get(f"swing/fund/{t}") or {}))
     r["dlg"] = None if bank else cap_debt(facts, day)
     r["bank"] = 1 if bank else None
     C = [x for x in ((r["dlg"] or {}).get("c") or [])[-2:] if x is not None]
-    PRO["m"].setdefault("kapm", {})[t] = [r["k"], r["oft"], r["n1"], r["n3"], r2(r["g1"], 3), r2(r["run"], 0), r2(C[-1], 4) if C else None]
+    PRO["m"].setdefault("kapm", {})[t] = [r["k"], r["oft"], r["n1"], r["n3"], r2(r["g1"], 3), r2(r["run"], 0), r2(C[-1], 4) if C else None, 1 if r["sp"] else 0]
     return r
+
+
+KAP_FIX = "2026-12-28"                                      # dzień poprawki liczenia gotówki (v25.19)
 
 
 def pro_capital(order):
@@ -5078,6 +5092,9 @@ def pro_capital(order):
     for k, t, d, *_ in ev:
         if k == "emisja" and t in known:
             fresh[t] = max(d, fresh.get(t, ""))
+    for t, k in M["kapm"].items():                          # poprawka gotówki: te spółki policz od nowa, bez czekania 3 tygodni
+        if k[5] is not None and k[5] < 24:
+            fresh[t] = max(KAP_FIX, fresh.get(t, ""))
     n = pro_batch("kap", order, pro_cap, 21, 300, 200, fresh)
     if n:
         fb_put("swing/kapm", {"ts": time.time(), "j": json.dumps(clean(M["kapm"]), separators=(",", ":"))}, critical=False)

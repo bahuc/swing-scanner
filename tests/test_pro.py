@@ -198,6 +198,23 @@ def test_gotowka_na_ile_miesiecy(sc):
     r = sc.cap_row(subm([("10-Q", "2026-11-01")]), F, {}, DAY)
     assert (r["cash"], r["burn"], r["run"], r["why"], r["k"]) == (12, 3, 4, ["run6"], 1)
     assert sc.cap_row(subm([]), F, {}, DAY, bank=True)["run"] is None      # w banku to pieniądze klientów
+    # pieniądze w obligacjach, których SEC nie ma pod standardową nazwą (EWTX: 69 mln zamiast 1.7 mld)
+    y = sc.cap_row(subm([("10-Q", "2026-11-01")]), F, {}, DAY, ycash=lambda: 300)
+    assert (y["cash"], y["run"], y["why"], y["k"], y["sp"]) == (300, 100, [], 0, None)
+    assert sc.cap_row(subm([]), F, {}, DAY, ycash=lambda: 11)["run"] == 4 and sc.cap_row(subm([]), F, {}, DAY, ycash=lambda: None)["run"] == 4
+    # stary raport (POET: koniec 2023) nie mówi nic o dzisiejszej kasie
+    assert sc.cap_row(subm([]), F, {}, "2027-08-01")["run"] is None
+
+
+def test_gotowka_po_polaczeniu_ze_spac(sc):
+    # AGLT 28.12.2026: „gotówki starczy na 1 miesiąc" z raportu pustej spółki, a połączenie przyniosło setki milionów
+    F = {"us-gaap": {"Assets": U([(None, "2026-09-30", 4e8, "2026-11-12")], "USD"), "CashAndCashEquivalentsAtCarryingValue": U([(None, "2026-09-30", 2e5, "2026-11-12")], "USD"),
+                     "NetCashProvidedByUsedInOperatingActivities": U([("2026-01-01", f"2026-{b}", -8e5 * (i + 1), "2026-11-12") for i, b in enumerate(("03-31", "06-30", "09-30"))], "USD")}}
+    for items, y in (("2.01,3.02,5.06", None), ("2.01,3.02", 64.9)):
+        r = sc.cap_row(subm([("8-K", "2026-11-06", items)]), F, {}, DAY, ycash=lambda: y)
+        assert (r["sp"], r["cash"], r["burn"], r["run"], r["why"], r["k"]) == ("2026-11-06", None, None, None, [], None)
+    assert sc.cap_row(subm([("8-K", "2026-11-06", "2.01,3.02")]), F, {}, DAY)["run"] is not None          # zwykłe przejęcie za akcje
+    assert sc.cap_row(subm([("8-K", "2026-06-06", "2.01,3.02,5.06")]), F, {}, DAY)["sp"] is None          # raport już po połączeniu
 
 
 def test_dlug_i_jego_koszt(sc):
