@@ -52,7 +52,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.17"
+VERSION = "v25.18"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -7111,7 +7111,8 @@ def run_loop(args, out_dir):
                 print(f"\n=== Pętla: dzienny pełny skan ({now:%H:%M} ET) ===")
                 a.mode = "full"
                 run_scan_once(a, out_dir, today)
-                break                                   # poza sesją główną: jeden przebieg na uruchomienie
+                (out_dir / ".continue").write_text("1")  # pełny skan kończy turę, a ceny po sesji i w nocy bierze od razu następna
+                break
             elif sess == "regular":
                 if time.time() - last_quick >= 29 * 60:
                     print(f"\n=== Pętla: odświeżenie skanu ({now:%H:%M} ET) ===")
@@ -7154,21 +7155,23 @@ def run_loop(args, out_dir):
                     print(f"Czekam {pause / 60:.0f} min na dzienny pełny skan.")
                     time.sleep(pause)
                     continue
-                break                                   # noc / po sesji: jeden przebieg na uruchomienie
+                wait = 15 * 60                          # po sesji i w nocy też co 15 min (GitHub sam uruchamiał skaner co ok. godzinę)
             else:
                 print("Przerwa w handlu USA: odświeżam Terminal (waluty, krypto, newsy) i Reddita, i kończę pętlę.")
                 term_safe("closed")
                 if not getattr(a, "no_social", False):
                     buzz_safe("closed")                 # na Reddicie piszą też w weekend; bez wiadomości na Telegram, bo giełda stoi
-                break
+                if us_session(now_eastern() + dt.timedelta(minutes=75)) != "night":
+                    break
+                wait = 15 * 60                          # zaraz sesja nocna: zaczekaj na nią, nie na harmonogram GitHuba
         except SystemExit as e:                     # błąd jednego przebiegu nie kończy pętli w sesji
             print(f"  ! przebieg przerwany: {e}")
-            if sess not in ("regular", "pre"):
+            if sess == "closed":
                 break
             wait = 5 * 60
         except Exception as e:
             print(f"  ! błąd przebiegu: {e.__class__.__name__}: {e}")
-            if sess not in ("regular", "pre"):
+            if sess == "closed":
                 break
             wait = 5 * 60
         # następny przebieg wyrównany do pełnych 1 / 5 / 15 minut
@@ -7177,7 +7180,7 @@ def run_loop(args, out_dir):
         #  skończyłaby się na początku kolejnego obrotu, bez zamówienia następnej tury)
         if nxt > t_end - LOOP_MIN_LEFT - 30:
             # limit czasu jednego uruchomienia: poproś GitHuba o następne, żeby nie czekać na harmonogram
-            if us_session() in ("pre", "regular"):
+            if us_session() != "closed" or us_session(now_eastern() + dt.timedelta(minutes=75)) == "night":
                 try:
                     (out_dir / ".continue").write_text("1")
                     print("Koniec limitu czasu – następna tura zostanie uruchomiona od razu.")

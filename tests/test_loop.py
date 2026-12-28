@@ -70,8 +70,36 @@ def test_premarket_co_15_min(loop):
     assert runs == [("ext", "05:00"), ("ext", "05:15"), ("ext", "05:30"), ("ext", "05:45")]
 
 
-def test_noc_jeden_przebieg_bez_nastepnej_tury(loop):
-    assert loop(2026, 12, 23, 1, 0, 0) == ([("ext", "01:00")], False)
+def test_noc_co_15_min_i_nastepna_tura(loop):          # 28.12.2026: w nocy skaner ruszał co 27–66 minut, bo czekał na harmonogram GitHuba
+    runs, cont = loop(2026, 12, 23, 1, 0, 0, minutes=60)
+    assert runs == [("ext", "01:00"), ("ext", "01:15"), ("ext", "01:30"), ("ext", "01:45")] and cont
+    runs.clear()
+    runs, cont = loop(2026, 12, 23, 1, 0, 0)          # z nocy przechodzi w premarket bez przerwy
+    assert ("ext", "03:45") in runs and ("ext", "04:00") in runs and cont
+
+
+def test_przerwa_przed_noca_czeka_na_sesje_nocna(loop, db):
+    db.put("swing/meta", {"last_bar": "2026-12-22"})
+    runs, _ = loop(2026, 12, 22, 20, 10, 0, minutes=120)
+    assert runs[0] == ("ext", "21:00") and runs[1] == ("ext", "21:15")
+    runs.clear()
+    assert loop(2026, 12, 27, 20, 50, 0, minutes=30)[0] == [("ext", "21:00"), ("ext", "21:15")]          # niedziela
+    runs.clear()
+    assert loop(2026, 12, 25, 20, 10, 0) == ([], False)                                   # piątek i święto: koniec
+    assert loop(2026, 12, 31, 20, 10, 0) == ([], False)                                   # przed Nowym Rokiem nocy nie ma
+
+
+def test_blad_w_nocy_nie_konczy_petli(loop, sc, monkeypatch, clock, tmp_path):
+    clock.set(2026, 12, 23, 1, 0, 0)
+    calls = []
+
+    def boom(a, out, today):
+        calls.append(1)
+        raise RuntimeError("Yahoo")
+
+    monkeypatch.setattr(sc, "run_scan_once", boom)
+    sc.run_loop(argparse.Namespace(loop_minutes=30, mode="auto"), tmp_path)
+    assert len(calls) > 2 and (tmp_path / ".continue").exists()
 
 
 def test_weekend_bez_skanu_ale_terminal_i_reddit(loop, sc, monkeypatch):
@@ -85,10 +113,11 @@ def test_weekend_bez_skanu_ale_terminal_i_reddit(loop, sc, monkeypatch):
 def test_po_sesji_pelny_skan_raz_dziennie(loop, db):
     db.put("swing/meta", {"last_bar": "2026-12-22"})
     runs, cont = loop(2026, 12, 23, 16, 30, 0)
-    assert runs == [("full", "16:30")] and not cont
+    assert runs == [("full", "16:30")] and cont                       # po pełnym skanie od razu następna tura z cenami po sesji
     assert db.get("swing/full_try") == "2026-12-23"
     runs.clear()
-    assert loop(2026, 12, 23, 17, 0, 0)[0] == [("ext", "17:00")]      # druga próba tego dnia już nie
+    again = loop(2026, 12, 23, 17, 0, 0)[0]                           # druga próba tego dnia już nie, same ceny co 15 min
+    assert again[:3] == [("ext", "17:00"), ("ext", "17:15"), ("ext", "17:30")] and {k for k, _ in again} == {"ext"}
 
 
 def test_poranny_reczny_pelny_skan_nie_blokuje_wieczornego(loop, db):   # błąd naprawiony w v12.1
@@ -99,7 +128,8 @@ def test_poranny_reczny_pelny_skan_nie_blokuje_wieczornego(loop, db):   # błąd
 
 def test_pelny_skan_zbedny_gdy_dane_z_dzisiaj_juz_sa(loop, db):
     db.put("swing/meta", {"last_bar": "2026-12-23"})
-    assert loop(2026, 12, 23, 16, 30, 0)[0] == [("ext", "16:30")]
+    runs = loop(2026, 12, 23, 16, 30, 0)[0]
+    assert runs[0] == ("ext", "16:30") and {k for k, _ in runs} == {"ext"}
 
 
 def test_blad_przebiegu_nie_konczy_petli_w_sesji(loop, sc, monkeypatch, clock, tmp_path):
@@ -125,7 +155,7 @@ def test_po_zamknieciu_sesji_petla_czeka_na_pelny_skan(loop, db, day, start, ext
     db.put("swing/meta", {"last_bar": "2026-12-22"})
     runs, cont = loop(2026, 12, day, *start, 0)
     after = [x for x in runs if x[0] in ("ext", "full")]
-    assert [k for k, _ in after] == ["ext", "full"] and after[0][1].startswith(ext) and after[1][1] == full and not cont
+    assert [k for k, _ in after] == ["ext", "full"] and after[0][1].startswith(ext) and after[1][1] == full and cont
 
 
 def test_po_zamknieciu_bez_czasu_na_pelny_skan_rusza_nastepna_tura(loop, db):

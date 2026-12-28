@@ -63,7 +63,7 @@ jobs:
             python swing_scanner_v13.py --firebase --mode "$MODE" --out scan_out
           fi
 
-      - name: Następna tura (premarket / sesja)
+      - name: Następna tura (gdy giełda dalej pracuje)
         if: always() && hashFiles('scan_out/.continue') != ''
         env:
           GH_TOKEN: ${{ github.token }}
