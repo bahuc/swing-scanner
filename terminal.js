@@ -348,7 +348,28 @@ const FR = [['WYNIKI', [['rev', 'Sprzedaż', 1], ['cogs', 'Koszt wytworzenia'], 
 const FA = {s: 0, k: 'q', o: 0}, ER = {m: 'eps', k: 'yoy'}, CF = {k: ''}, HD = {k: 'hi', v: 't'}, HP = {k: 'd'}, HR = {k: 'd', n: 1}, CMP = keep('swing_hs', {L: [], r: '1y'});
 const finRow = (F, k, i) => { const r = F.r; if(k === 'fcf'){ const a = r.cfo && r.cfo[i], b = r.capex && r.capex[i]; return a ? a.map((v, j) => v == null ? null : v - ((b && b[j]) || 0)) : null; } if(k === 'gp' && !r.gp && r.rev && r.cogs) return r.rev[i].map((v, j) => v == null || r.cogs[i][j] == null ? null : v - r.cogs[i][j]); return r[k] && r[k][i]; };
 const fmM = (v, k) => v == null ? '–' : k === 'eps' ? num(v) : big$(v, Math.abs(v) < 10 ? 2 : Math.abs(v) < 1000 ? 1 : 0);
+function cashInfo(K, f, F){          // gotówka i na ile starczy: {c: mln, w: waluta, m: miesiące, b: zużycie na miesiąc, k: co wiadomo, i: brak na miesiąc razem z inwestycjami}
+  const usd = !f.cur || f.cur === 'USD', y = f.cash ? f.cash / 1e6 : null, o = {w: usd ? '$' : f.cur, c: K && K.sp ? y : usd && K && K.cash != null ? Math.max(K.cash, y || 0) : y, q: K && K.q};
+  if(!K) return {...o, k: 'brak'}; if(K.sp) return {...o, k: 'sp'}; if(K.bank) return {...o, k: 'bank'}; if(K.burn == null || !K.q || Date.now() - Date.parse(K.q) > 250 * 864e5) return {...o, k: K.q ? 'stare' : 'brak'};
+  const L = k => { const v = F && F.r && F.r[k] && F.r[k][0]; return v && v.length >= 4 ? v.slice(-4) : null; }, a = L('cfo'), x = L('capex');
+  if(a && x && usd && F.q[F.q.length - 1] === K.q && [...a, ...x].every(v => v != null)){ const s = a.reduce((p, v, i) => p + v - x[i], 0) / 12; if(s < -.01 && -s > 1.3 * Math.max(0, K.burn)) o.i = -s; }
+  if(K.burn <= .01) return {...o, k: 'plus'};
+  if(!('sp' in K) && y && K.cash != null && (y > K.cash * 10)) return {...o, k: 'licze'};          // wiersz sprzed poprawki v25.19: gotówka mogła być pustej spółki
+  return o.c == null ? {...o, k: 'brak'} : {...o, k: 'zuzywa', b: K.burn, m: o.c / K.burn};
+}
+const naIle = m => m > 60 ? 'ponad 5 lat' : m >= 24 ? `ok. ${kpN(Math.round(m / 12), 'rok', 'lata', 'lat')}` : m < 1 ? 'mniej niż miesiąc' : `ok. ${kpN(Math.round(m), 'miesiąc', 'miesiące', 'miesięcy')}`;
+function cashBox(t, F){
+  const f = coOf(t).f, K = kapOf(t); if(K === undefined) return X('GOTÓWKA', '', '<div class="empty">Ładuję…</div>');
+  const o = cashInfo(K, f, F), kw = v => `${big(v * 1e6)} ${esc(o.w)}`, big1 = {zuzywa: () => `<span class="${o.m < 6 ? 'neg' : o.m < 12 ? 'warnc' : 'pos'}">${naIle(o.m)}</span>`, plus: () => o.i && o.c != null ? `<span class="${o.c / o.i < 12 ? 'warnc' : 'pos'}">${naIle(o.c / o.i)}</span>` : '<span class="pos">nie ubywa jej</span>'}[o.k];
+  const txt = {zuzywa: () => `Zużywa ok. <b>${kw(o.b)}</b> miesięcznie.`, plus: () => 'Zarabia gotówkę na zwykłej działalności.', bank: () => 'To bank: większość tych pieniędzy należy do klientów, więc nie liczę, na ile starczy.', sp: () => 'Ostatni raport w SEC jest sprzed połączenia ze spółką z giełdy, więc nie liczę, na ile starczy.',
+    stare: () => 'Nie mam świeżego raportu w SEC, więc nie liczę, na ile starczy.', licze: () => 'Dane tej spółki czekają na przeliczenie, więc nie pokazuję jeszcze, na ile starczy.', brak: () => 'Za mało danych, żeby policzyć, na ile starczy.'}[o.k]();
+  return X('GOTÓWKA', o.q ? 'raport do ' + dmr(o.q) : '', `<div class="cashb"><div><span>Ma gotówki</span><b>${o.c == null ? 'nie wiem' : kw(o.c)}</b></div><div><span>Starczy na</span><b>${big1 ? big1() : 'nie wiem'}</b></div></div><p class="cashp">${txt}${o.i && o.c != null ? ` ${o.k === 'plus' ? 'Ale na inwestycje (fabryki, sprzęt) wydaje więcej, więc' : 'Razem z inwestycjami (fabryki, sprzęt)'} ubywa jej ok. <b>${kw(o.i)}</b> miesięcznie${o.k === 'plus' ? '' : `, a w takim tempie starczy na <b>${naIle(o.c / o.i)}</b>`}.` : ''}</p>${o.k === 'zuzywa' || o.i ? '<div class="note">Szacunek z ostatnich 4 kwartałów. Nie liczę pieniędzy z nowych akcji ani pożyczek.</div>' : ''}`);
+}
 function wFin(A, t){
+  if(!A.querySelector(':scope > .finc')){ A._h = null; A.innerHTML = '<div class="finc"></div><div></div>'; }
+  tmPut(A.children[0], cashBox(t, finOf(t))); wFinT(A.children[1], t);
+}
+function wFinT(A, t){
   const F = finOf(t), P = 'fin/' + encodeURIComponent(t); if(!F){ const f = coOf(t).f; return tmPut(A, arr(f.q).length && LZ[P] && !LZ[P].busy ? X('WYNIKI FINANSOWE', 'mld $', qMini(f) + '<div class="note">Pełne sprawozdania z SEC tej spółki jeszcze zbieram. Dopisuję je po kolei od największych firm.</div>') : lzTxt(P, 'Nie mam jeszcze sprawozdań tej spółki. Dopisuję je po kolei od największych firm.')); }
   const i = FA.k === 'q' && F.q.length ? 0 : 1, E = i ? F.y : F.q, N = wide() ? 8 : 4, mx = Math.max(0, E.length - N), o = Math.min(FA.o, mx), a = E.length - N - o, S = Math.max(0, a), D = E.slice(S, S + N), yo = i ? 1 : 4;
   tmPut(A, X('SPRAWOZDANIA', `mln ${F.cur === 'USD' ? '$' : esc(F.cur)}, z raportów do SEC`, `<div class="wtool">${chips('fa.s', FR.map((x, j) => [j, x[0][0] + x[0].slice(1).toLowerCase()]), FA.s)}${F.q.length ? chips('fa.k', [['q', 'Kwartały'], ['y', 'Lata']], FA.k) : '<span class="mut">Ta spółka podaje do SEC tylko wyniki roczne.</span>'}</div>

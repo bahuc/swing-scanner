@@ -52,7 +52,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.19"
+VERSION = "v25.20"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -4813,12 +4813,12 @@ def cap_row(sub, facts, docs, day, split=None, bank=False, ycash=None):
     if Q and iso_gap(day, Q[-1]) > 250:                     # raport sprzed wielu miesięcy: stan kasy i zużycie są już inne
         burn = None
     run = cash / burn if burn and burn > 0.01 and cash is not None else None
-    y = ycash() if ycash and run is not None and run < 36 else None
+    y = ycash() if ycash and burn and burn > 0.01 and (run is None or run < 36) else None
     late = [x for x in R if x["f"].startswith("8-K") and Q and x["d"] > Q[-1]]
-    sp = max((x["d"] for x in late if "5.06" in sv(x["i"]) or "2.01" in sv(x["i"]) and "3.02" in sv(x["i"]) and y and y > 10 * cash), default=None)
+    sp = max((x["d"] for x in late if "5.06" in sv(x["i"]) or "2.01" in sv(x["i"]) and "3.02" in sv(x["i"]) and y and cash is not None and y > 10 * cash), default=None)
     if sp:                                                  # połączenie ze SPAC-iem po dniu raportu: liczby są pustej spółki, a nie firmy, którą kupujemy (AGLT 28.12.2026)
         cash = burn = run = None
-    elif y and y > cash * 1.25:
+    elif y and y > (cash or 0) * 1.25:
         cash, run = y, y / burn
     iss = [v for v in ((fr.get("r") or {}).get("iss") or [[]])[0][-4:] if v is not None]
     n1, n3 = sum(d > y1 for d in G), len(G)
@@ -5100,7 +5100,7 @@ def pro_cap(t):
     return r
 
 
-KAP_FIX = "2026-12-28"                                      # dzień poprawki liczenia gotówki i sprzedaży (v25.19): starsze wiersze skaner policzy od nowa
+KAP_FIX = "2026-12-28"                                      # dzień poprawki liczenia gotówki i sprzedaży (v25.20): starsze wiersze skaner policzy od nowa
 
 
 def pro_capital(order):

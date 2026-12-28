@@ -215,6 +215,8 @@ def test_gotowka_na_ile_miesiecy(sc):
     y = sc.cap_row(subm([("10-Q", "2026-11-01")]), F, {}, DAY, ycash=lambda: 300)
     assert (y["cash"], y["run"], y["why"], y["k"], y["sp"]) == (300, 100, [], 0, None)
     assert sc.cap_row(subm([]), F, {}, DAY, ycash=lambda: 11)["run"] == 4 and sc.cap_row(subm([]), F, {}, DAY, ycash=lambda: None)["run"] == 4
+    F2 = {"us-gaap": {k: v for k, v in F["us-gaap"].items() if not k.startswith("CashAnd")}}          # SEC bez gotówki pod standardową nazwą (RCAT)
+    assert sc.cap_row(subm([]), F2, {}, DAY, ycash=lambda: 30)["run"] == 10 and sc.cap_row(subm([("8-K", "2026-11-06", "2.01,3.02")]), F2, {}, DAY, ycash=lambda: 30)["sp"] is None
     # stary raport (POET: koniec 2023) nie mówi nic o dzisiejszej kasie
     assert sc.cap_row(subm([]), F, {}, "2027-08-01")["run"] is None
 

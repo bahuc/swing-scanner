@@ -225,6 +225,9 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert out["kasa"] == {"kom": True, "ah": 2, "obca": 0, "zz": {"p": 8.5, "src": "zamknięcie"}, "stop": ["ZZQ"],
                            "stare": [False, True, False, False, False, False, False], "plan": [True, False, True, True],
                            "ses": ["night", "pre", "regular", "after", "closed", "closed", "night", "closed", "regular"]}
+    # gotówka na górze Finansów: pewna liczba albo uczciwe „nie wiem", nigdy kasa pustej spółki
+    assert out["gotowka"] == [["zuzywa", 100, 10, None], ["zuzywa", 500, 50, None], ["plus", 100, None, None], ["plus", 100, None, 80], ["sp", 65, None, None], ["bank", 100, None, None], ["stare", 100, None, None],
+                              ["zuzywa", 100, 10, None], "licze", "brak", "mniej niż miesiąc", "ok. 4 miesiące", "ok. 2 lata", "ponad 5 lat"]
     assert out["fut"]["time"] and out["fut"]["once"] == 2 and out["fut"]["rows"][0].startswith("S&P 500, futures 7,490") and out["fut"]["rows"][1].startswith("Nasdaq, futures 28,24")
     assert out["odsw"] == [0, 1, True, False, True, True, "25.9"]          # nic nie zatrzymuje odświeżania na stałe
     assert out["halt"] == [True, True, "NEW"]              # świeższe wstrzymania zastępują starsze, a starsze nie nadpisują nowych

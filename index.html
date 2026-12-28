@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v25.19</title>
+<title>Swing Scanner v25.20</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#050607">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -183,6 +183,7 @@
   .calc input{background:var(--bg);border:1px solid var(--line);color:var(--text);padding:5px 8px;border-radius:6px;width:90px}
   .calc .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px;font-size:13px}
   .calc .out{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:13px}
+  .cashb{display:flex;flex-wrap:wrap;gap:8px 36px} .cashb span{display:block;color:var(--muted);font-size:13px} .cashb b,.cashb b span{display:inline;font-size:22px;font-weight:700} .cashb b span:not(.neg):not(.pos):not(.warnc){color:inherit} .cashb b .neg{color:var(--bad)} .cashb b .pos{color:var(--good)} .cashb b .warnc{color:var(--warn)} .cashp{margin:8px 0 0}
   .note{color:var(--muted);font-size:12px;margin-top:6px} .note.warnc{color:var(--warn)}
   .dbtns{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 0}
   .mcards{display:none}
@@ -226,7 +227,7 @@
   footer{padding:14px 24px 30px;color:var(--muted);font-size:12px}
   svg text{fill:var(--muted);font-size:10px}
 </style>
-<link rel="stylesheet" href="terminal.css?v=25.19">
+<link rel="stylesheet" href="terminal.css?v=25.20">
 </head>
 <body data-g="t">
 <div id="cmd"><span class="pr" aria-hidden="true">&gt;</span><form id="cmdF" autocomplete="off"><input id="tmQ" type="search" placeholder="szukaj, np. NVDA" aria-label="Znajdź spółkę albo okno" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="search"><div id="tmHits" hidden></div></form><div id="cmdS"></div></div>
@@ -234,7 +235,7 @@
 <div id="fnbar" hidden></div>
 <header>
   <div>
-    <h1>Swing Scanner<small>v25.19</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v25.20</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -352,7 +353,7 @@
   To filtr do generowania pomysłów, nie rekomendacja kupna/sprzedaży ani doradztwo inwestycyjne. Dane z darmowych źródeł mogą być opóźnione lub niepełne.
 </footer>
 <script src="config.js"></script>
-<script src="terminal.js?v=25.19"></script>
+<script src="terminal.js?v=25.20"></script>
 <script>          // bez terminal.js (np. raport zapisany na dysku) reszta strony ma działać dalej
 if(typeof tmInit !== 'function'){ ['renderTM', 'tmPoll', 'tiLoad', 'tmCo', 'tmOpen', 'tmGo', 'fnBar', 'kmPoll', 'kmFlags'].forEach(k => window[k] = () => {}); window.kmList = () => []; window.gfTag = () => ''; window.kmSec = () => ''; Object.assign(window, {TM: null, tmCard: null, SX: {}, SETS: {ql(){}}}); }
 </script>
