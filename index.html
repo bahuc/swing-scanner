@@ -1116,7 +1116,7 @@ function openDetail(t){
     <div class="sec"><h3>Metryki</h3><div class="kv">
       <div><span>Wol. 3d vs norma:</span> ${num(r.vol_ratio_3d,2)}×</div><div><span>Wol. ostatniej sesji:</span> ${num(r.vol_ratio_1d,2)}×</div>
       <div><span>Ret 5d / 20d:</span> ${pct(r.ret_5d)} / ${pct(r.ret_20d)}</div><div><span>RSI(14):</span> ${num(r.rsi,0)}</div>
-      <div><span>ATR(14):</span> ${num(r.atr,2)} (${pct(r.atr_pct)})</div><div><span>Obrót/d (20d):</span> ${money(r.avg_dollar_vol)} USD</div>
+      <div><span>ATR(14):</span> ${num(r.atr,curPrice(r)<1?4:2)} (${pct(r.atr_pct)})</div><div><span>Obrót/d (20d):</span> ${money(r.avg_dollar_vol)} USD</div>
       <div><span>vs SMA20 / SMA50:</span> ${pct(r.sma20_dist)} / ${pct(r.sma50_dist)}</div><div><span>Do 20d szczytu:</span> ${pct(r.dist_high20)}</div>
       <div><span>Reddit:</span> ${r.reddit_mentions ?? '–'} (rank ${r.reddit_rank ?? '–'}, ×${num(r.reddit_growth,1)})</div><div><span>StockTwits:</span> ${r.st_msgs_day!=null?Math.round(r.st_msgs_day)+'/d':'–'} ${r.st_bull!=null?'· '+Math.round(r.st_bull*100)+'% bycze':''}</div>
       <div><span>Branża:</span> ${esc(r.industry||'–')}</div><div><span>Kapitalizacja:</span> ${r.mcap!=null?money(r.mcap)+' USD':'–'}</div>
@@ -1128,7 +1128,7 @@ function openDetail(t){
     </div><div class="note">Minimum 10 i 20 dni to poziomy, pod którymi w podejściu Żółwi zamyka się pozycję (jako stop kroczący).</div></div>
     <div class="sec calc"><h3>Kalkulator wielkości pozycji</h3>
       <div class="row">Kapitał USD <input id="cAcc" type="number" value="${Math.round(capInfo().base)}" min="0"> Ryzyko % <input id="cRisk" type="number" value="${RISK1N() * 2}" step="0.25" min="0.1" max="10"></div>
-      <div class="row">Wejście <input id="cEntry" type="number" value="${r.price}" step="0.01"> Stop = ATR × <input id="cK" type="number" value="2" step="0.5" min="0.5"></div>
+      <div class="row">Wejście <input id="cEntry" type="number" value="${rp(curPrice(r))}" step="any"> Stop = ATR × <input id="cK" type="number" value="2" step="0.5" min="0.5"></div>
       <div class="out" id="cOut"></div>
       <div class="dbtns"><button id="btnToJ" type="button" class="pri">+ Dodaj do dziennika</button></div>
       <div class="note">Czysto arytmetyczne narzędzie: ile akcji, jeśli stop wypada ATR×k poniżej wejścia. Nie jest rekomendacją.</div>
@@ -1137,10 +1137,10 @@ function openDetail(t){
   let last = null;
   const calc = () => {
     const acc = +$('#cAcc').value, rk = +$('#cRisk').value/100, e = +$('#cEntry').value, k = +$('#cK').value;
-    const stop = e - k*r.atr, risk$ = acc*rk, per = e - stop;
+    const stop = Math.max(0, e - k*r.atr), risk$ = acc*rk, per = e - stop;          // stop nie może być ujemny
     const sh = per > 0 ? qty(risk$/per) : 0, val = sh*e;
-    last = {t: r.ticker, en: e, st: rp(stop), q: sh};
-    $('#cOut').innerHTML = `Stop: <b>${num(stop)}</b> (−${(per/e*100).toFixed(1)}%)<br>Ryzyko: <b>${risk$.toFixed(0)} USD</b><br>Liczba akcji: <b>${sh}</b> · wartość pozycji: <b>${val.toFixed(0)} USD</b> (${acc?(val/acc*100).toFixed(0):0}% kapitału)${val>acc?'<br><span class="neg">Pozycja większa niż kapitał – zmniejsz ryzyko lub poszerz stop.</span>':''}`;
+    last = {t: r.ticker, en: e, st: stop > 0 ? rp(stop) : null, q: sh};
+    $('#cOut').innerHTML = !(e > 0) ? '' : `${stop > 0 ? `Stop: <b>${num(stop)}</b> (−${(per/e*100).toFixed(1)}%)` : 'Spółka waha się tak mocno, że stop wypadłby poniżej zera. <b>Zmniejsz mnożnik ATR.</b>'}<br>Ryzyko: <b>${risk$.toFixed(0)} USD</b><br>Liczba akcji: <b>${sh}</b> · wartość pozycji: <b>${val.toFixed(0)} USD</b> (${acc?(val/acc*100).toFixed(0):0}% kapitału)${val>acc?'<br><span class="neg">Pozycja większa niż kapitał – zmniejsz ryzyko lub poszerz stop.</span>':''}`;
   };
   ['cAcc','cRisk','cEntry','cK'].forEach(id => $('#'+id).addEventListener('input', calc));
   calc();

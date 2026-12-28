@@ -302,6 +302,7 @@ srv.listen(0, '127.0.0.1', async () => {
       r.jr = [jr.st, jr.s0, tradeCalc(jr, 13).R, tradeCalc(jr, 13).risk$, tradeCalc(js, 8).R, tradeCalc(js, 8).risk$, num(.16342), num(13.065), num(.5, 2)];
       const kSX = SX.QQK, kCH = CH.QQK, kLQ = LQ.QQK; SX.QQK = {si: .478}; CH.QQK = {d: {t: [20261222, 20261223], o: [2.8, 2.9], h: [3, 3], l: [2.7, 2.8], c: [2.9, 2.94], v: [1, 1]}}; LQ.QQK = {p: 3.61, prev: 2.94, hi: 3.85, lo: 2.97, ts: Date.now() / 1000};
       const bar = chRows('QQK', '3m').pop(); r.fx = [shOf('QQK', {sh: .167}), shOf('BRAK', {sh: .167}), bar.o >= bar.l && bar.o <= bar.h, debtC([.055, .059, .071, .219]) < .08, debtC([.05, .06, .07, .08]), cashAll({cash: 29, burn: 1, q: null}, 'QQK')];
+      const c0 = DATA.results[0], cl = c0.live; c0.live = {p: 77.7, prev: 70, chg: .11, hi: 78, lo: 70, vol: 1, ts: Date.now() / 1000}; openDetail(c0.ticker); r.fx.push(+$('#cEntry').value === rp(curPrice(c0))); $('#cEntry').value = .01; $('#cEntry').dispatchEvent(new Event('input')); r.fx.push(/poniżej zera/.test($('#cOut').textContent)); c0.live = cl; closeDetail(true);
       SX.QQK = kSX; CH.QQK = kCH; LQ.QQK = kLQ;
       ST = was; b.querySelector('[data-planj]').click(); r.journal = [$('#jEn').value, $('#jSt').value].join(); b.remove(); saveLocal();
       const g = DATA.results.find(isGood), n = DATA.results.find(isLate) || DATA.results.find(x => !moment(x).k);
