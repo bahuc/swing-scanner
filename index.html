@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v25.22</title>
+<title>Swing Scanner v25.23</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#050607">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -227,7 +227,7 @@
   footer{padding:14px 24px 30px;color:var(--muted);font-size:12px}
   svg text{fill:var(--muted);font-size:10px}
 </style>
-<link rel="stylesheet" href="terminal.css?v=25.22">
+<link rel="stylesheet" href="terminal.css?v=25.23">
 </head>
 <body data-g="t">
 <div id="cmd"><span class="pr" aria-hidden="true">&gt;</span><form id="cmdF" autocomplete="off"><input id="tmQ" type="search" placeholder="szukaj, np. NVDA" aria-label="Znajdź spółkę albo okno" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="search"><div id="tmHits" hidden></div></form><div id="cmdS"></div></div>
@@ -235,7 +235,7 @@
 <div id="fnbar" hidden></div>
 <header>
   <div>
-    <h1>Swing Scanner<small>v25.22</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v25.23</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -353,7 +353,7 @@
   To filtr do generowania pomysłów, nie rekomendacja kupna/sprzedaży ani doradztwo inwestycyjne. Dane z darmowych źródeł mogą być opóźnione lub niepełne.
 </footer>
 <script src="config.js"></script>
-<script src="terminal.js?v=25.22"></script>
+<script src="terminal.js?v=25.23"></script>
 <script>          // bez terminal.js (np. raport zapisany na dysku) reszta strony ma działać dalej
 if(typeof tmInit !== 'function'){ ['renderTM', 'tmPoll', 'tiLoad', 'tmCo', 'tmOpen', 'tmGo', 'fnBar', 'kmPoll', 'kmFlags'].forEach(k => window[k] = () => {}); window.kmList = () => []; window.gfTag = () => ''; window.kmSec = () => ''; Object.assign(window, {TM: null, tmCard: null, SX: {}, SETS: {ql(){}}}); }
 </script>
@@ -1682,10 +1682,10 @@ function renderSim2(){
   area.querySelectorAll('[data-s2]').forEach(x => x.addEventListener('click', () => simOpen(x.dataset.s2)));
 }
 
-// ===================== Głośno: małe spółki z Reddita =====================
+// ===================== Głośno: spółki z Reddita =====================
 let BZ = null, bzBusy = false, bzSel = null;
-const BF = {size: 'small', k: ''};
-try{ BF.size = localStorage.getItem('swing_bz') || 'small'; }catch(e){}
+const BF = {size: 'all', k: ''};
+try{ BF.size = localStorage.getItem('swing_bz2') || 'all'; }catch(e){}
 const BK = {early: ['blue', 'szum rośnie, kurs stoi', 'O spółce piszą wyraźnie więcej niż wczoraj, a kurs jeszcze się nie ruszył.'],
   squeeze: ['blue', 'możliwy squeeze', 'Dużo akcji sprzedano na krótko (co najmniej 20%), a szum rośnie. Tak zaczynał GameStop, ale większość takich sytuacji kończy się niczym.'],
   flew: ['', 'już wystrzeliła', 'Kurs jest już po dużym skoku. Kupno na tym etapie to pogoń za ceną.'],
@@ -1729,7 +1729,7 @@ function renderBZ(){
   const all = BZ.rows.map(bzLive).filter(fit), rows = all.filter(r => !BF.k || r.k === BF.k), cnt = k => all.filter(r => r.k === k).length, sel = rows.find(r => r.ticker === bzSel);
   const st = BZ.stats || {};
   area.innerHTML = `<div class="intro" style="padding-left:0"><b>Głośno</b> = spółki, o których na Reddicie piszą więcej niż dobę wcześniej. To lista do obejrzenia, nie sygnał kupna: przy małych spółkach łatwo trafić na pump &amp; dump. Na Telegram idą stąd tylko spółki, które spełniają nasze warunki.</div>
-    <div class="form"><label>Wielkość spółki<select id="bzSize">${[['small', 'małe (do 2 mld $) i penny'], ['penny', 'tylko penny (poniżej 5 $)'], ['all', 'wszystkie']].map(([v, l]) => `<option value="${v}"${BF.size === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+    <div class="form"><label>Wielkość spółki<select id="bzSize">${[['all', 'wszystkie'], ['small', 'małe (do 2 mld $) i penny'], ['penny', 'tylko penny (poniżej 5 $)']].map(([v, l]) => `<option value="${v}"${BF.size === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       <label>Sytuacja<select id="bzKind"><option value="">wszystkie (${all.length})</option>${Object.keys(BK).map(k => `<option value="${k}"${BF.k === k ? ' selected' : ''}>${BK[k][1].replace('&', '&amp;')} (${cnt(k)})</option>`).join('')}</select></label></div>
     <div class="cards" style="padding:4px 0 8px">${Object.keys(BK).map(k => `<div class="card clk${BF.k === k ? ' on' : ''}" data-bk="${k}" role="button" tabindex="0" aria-pressed="${BF.k === k}"><div class="k">${BK[k][1]}</div><div class="v">${cnt(k)}</div></div>`).join('')}</div>
     <div id="bzDetWrap">${sel ? bzDetail(sel) : ''}</div>
@@ -1740,11 +1740,11 @@ function renderBZ(){
         <td data-v="${curPrice(r)}">${prH(r, curPrice(r) < 1 ? 4 : 2)}${liveOk(r) ? '<span class="livedot">●</span>' : ''}</td>${dayCell(r)}<td class="${cls(r.ret_5d)}">${pct(r.ret_5d)}</td>
         <td class="l">${r.k ? `<span class="flag ${BK[r.k][0]}">${BK[r.k][1]}</span>` : '<span class="mut">–</span>'}</td><td data-v="${r.risk}"><span class="${RISK[r.risk][2]}">${RISK[r.risk][1]}</span></td><td class="l">${tagHtml(r) || '<span class="mut">–</span>'}</td><td data-v="${r.mcap ?? ''}">${r.mcap != null ? money(r.mcap) + ' $' : '–'}</td>
         <td data-v="${r.short ?? ''}" class="${(r.short || 0) >= .2 ? 'warnc' : ''}">${r.short != null ? pct(r.short, 0) : '–'}</td><td data-v="${r.heat}">${r.heat}</td><td data-v="${r.hist.reduce((a, b) => a + b, 0)}">${spark(r.hist, 80, 22, '#5aa9ff')}</td></tr>`).join('')}
-    </tbody></table></div><div class="note">Dotknij spółki, żeby zobaczyć szczegóły i link do wpisów. Liczba wpisów to wzmianki tickera w postach i komentarzach (źródło: ApeWisdom). Skaner sprawdza je w sesji co ok. 10 min, a ceny co minutę. „Ważne newsy” to dopasowanie słów w nagłówkach Yahoo, więc czasem się myli.</div>` : '<div class="empty" style="padding:16px">Teraz żadna spółka tej wielkości nie jest głośna.</div>'}</div>
+    </tbody></table></div><div class="note">Dotknij spółki, żeby zobaczyć szczegóły i link do wpisów. Liczba wpisów to wzmianki tickera w postach i komentarzach (źródło: ApeWisdom). Na liście są spółki, które mają co najmniej 2 wpisy albo jeden z 5 plusami. W weekendy i święta ludzie piszą dużo mniej, więc lista jest krótsza. Skaner sprawdza je w sesji co ok. 10 min, a ceny co minutę. „Ważne newsy” to dopasowanie słów w nagłówkach Yahoo, więc czasem się myli.</div>` : '<div class="empty" style="padding:16px">Teraz żadna spółka tej wielkości nie jest głośna.</div>'}</div>
     <div class="box"><h3>Co działo się potem?</h3><div class="tablewrap"><table class="narrow" data-s="bzst" style="min-width:0;width:100%"><thead><tr><th class="l ns">Sytuacja</th><th class="ns">Ile</th><th class="ns" style="white-space:normal">Po 5 sesjach</th><th class="ns" style="white-space:normal">Po 10 sesjach</th></tr></thead><tbody>
       ${Object.keys(BK).map(k => { const g = st[k] || {}, c = h => h && h.n >= 10 ? `<td data-v="${h.med}" class="${cls(h.med)}">${spct(h.med, 1)}</td>` : `<td data-v=""><span class="mut">za mało (${h ? h.n : 0} z 10)</span></td>`; return `<tr><td class="l" style="white-space:normal">${BK[k][1]}</td><td>${g.n || 0}</td>${c(g.h5)}${c(g.h10)}</tr>`; }).join('')}
     </tbody></table></div><div class="note">Typowy (środkowy) wynik małych spółek od wieczoru, w którym dostały etykietę. Zbiera się od pierwszego pełnego skanu w v14.</div></div>`;
-  $('#bzSize').onchange = e => { BF.size = e.target.value; e.target.blur(); try{ localStorage.setItem('swing_bz', BF.size); }catch(x){} renderBZ(); };
+  $('#bzSize').onchange = e => { BF.size = e.target.value; e.target.blur(); try{ localStorage.setItem('swing_bz2', BF.size); }catch(x){} renderBZ(); };
   const kind = k => { BF.k = k; bzSel = null; renderBZ(); };
   $('#bzKind').onchange = e => { e.target.blur(); kind(e.target.value); };
   area.querySelectorAll('[data-bk]').forEach(c => { c.onclick = () => kind(BF.k === c.dataset.bk ? '' : c.dataset.bk); c.onkeydown = e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); c.click(); } }; });

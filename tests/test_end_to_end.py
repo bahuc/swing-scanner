@@ -211,7 +211,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert out["badSort"] == []
     assert out["earn"] == {"cell": "⚠ 4 d", "hidden": True, "first": True}
     assert out["low"] == {"def": 40, "ok": True, "search": True, "all": True, "saved": "0", "back": True, "why": True, "card": True}
-    assert out["buzz"] == {"rows": 3, "xss": True, "tag": True, "det": True, "live": True, "size": 0, "plan": True, "nopump": True,
+    assert out["buzz"] == {"rows": 3, "def": True, "xss": True, "tag": True, "det": True, "live": True, "size": 0, "plan": True, "nopump": True,
                            "kind": [True, True, "flew", True], "kindOff": True, "kindSel": "flew", "kindAll": True}
     assert out["x"] == [True, True]                       # krzyżyk da się kliknąć na górze i po przewinięciu
     # litery E: trzy kwartały z prognozą i starszy z raportu 8-K, dymek po najechaniu, w Terminalu i w oknie spółki

@@ -279,7 +279,7 @@ def test_zakladka_glosno(sc, db, clock, monkeypatch):
     sc.EXTRA["ape"] = ape
     sc.buzz_safe("full")
     rows = {r["ticker"]: r for r in db.get("swing/buzz/rows")}
-    assert set(rows) == {"ABCD", "BIGG", "NOW"}                                         # bez ETF-ów i pojedynczych wpisów
+    assert set(rows) == {"ABCD", "BIGG", "NOW", "LOWW"} and not rows["LOWW"].get("k")    # bez ETF-ów; 2 wpisy: na liście, ale bez etykiety
     a = rows["ABCD"]
     assert (a["k"], a["small"], a["hist"], a["news_prev"], a["tags"]) == ("squeeze", 1, [2, 20], 0, [["emisja akcji", 1]])
     assert rows["NOW"]["word"] == 1 and rows["BIGG"]["small"] == 0 and a["heat"] > rows["BIGG"]["heat"]
@@ -716,7 +716,7 @@ def test_bez_etfow_i_funduszy(sc, monkeypatch):
     names = {"QQQ": "", "SOXL": "", "BTZ": "", "VOO": "Vanguard S&amp;P 500 ETF", "AAPL": "", "CMPS": "", "UHT": "", "WTI": "", "SHOP": ""}
     assert set(sc.drop_funds(names)) == {"AAPL", "CMPS", "UHT", "WTI", "SHOP"}          # ADR (CMPS) to spółka, zostaje
     assert "QQQ" in sc.drop_funds(names, {"QQQ"})                                       # ★ zostaje
-    assert set(sc.load_universe()) == {"AAPL", "UHT", "WTI"} and "WTI" in sc.WORDS      # WTI: na Reddicie to ropa, bez powiadomień
+    assert set(sc.load_universe()) == {"AAPL", "CMPS", "UHT", "WTI"} and "WTI" in sc.WORDS      # WTI: na Reddicie to ropa, bez powiadomień
     sc.EXCH.clear(), sc.FUNDS.clear()
 
 
@@ -1031,3 +1031,28 @@ def test_typy_wynik_i_split(sc):
 def test_typy_awaria_bazy_niczego_nie_kasuje(sc, db, market, monkeypatch):
     monkeypatch.setattr(sc, "fb_get", lambda path: None)
     assert sc.sys_update(market, _spy(), []) is None and "/swing/top" not in db.puts and sc.SYSD["log"] is None and sc.sys_live() == set()
+
+
+@pytest.mark.parametrize("name", ["UnitedHealth Group Incorporated Common Stock (DE)", "United Parcel Service, Inc. Common Stock", "Unity Software Inc. Common Stock",
+                                  "Alibaba Group Holding Limited American Depositary Shares each representing eight Ordinary share", "Arm Holdings plc - American Depositary Shares",
+                                  "Banco Bradesco Sa American Depositary Shares (each representing one Preferred Share)", "ADS-TEC ENERGY PLC - Ordinary Shares",
+                                  "Coca Cola Femsa S.A.B. de C.V. American Depositary Shares, each representing 10 Units",
+                                  "Grupo Aeroportuario Del Pacifico, S.A. B. de C.V. American Depositary Shares (each representing 10 Series B shares)"])
+def test_united_i_adr_to_spolki(sc, name):          # do v25.22 „unit” wyrzucało United…, a „depositary” wszystkie ADR
+    assert not sc.bad_name(name)
+
+
+@pytest.mark.parametrize("name", ["Ares Acquisition Corporation II Units, each consisting of one share and one-fifth of one warrant", "Churchill Capital Corp IX - Unit",
+                                  "Bank of America Corporation Depositary Shares, each representing a 1/1,000th interest in 6% Preferred Stock", "Energy Transfer LP Common Units",
+                                  "Foo Inc. - Rights", "Foo Inc. - Warrant", "Foo plc American Depositary Shares, Series C Preference Shares",
+                                  "Foo plc American Depositary Shares 7.5%", "Foo plc American Depositary Warrants"])
+def test_to_nie_sa_akcje(sc, name):
+    assert sc.bad_name(name)
+
+
+def test_glosno_wybor_spolek(sc):
+    v = lambda m, up=0: {"mentions": m, "upvotes": up}
+    n = {"AAPL": v(9), "BYND": v(1, 9), "HYYY": v(1, 4), "DJT": v(2), "NOW": v(2, 50), "IT": v(3), "GO": v(1, 15), "OPEN": v(2)}
+    assert sc.buzz_pick(n, {"OPEN"}) == ["AAPL", "IT", "DJT", "OPEN", "BYND"]
+    many = {f"T{i}": v(5) for i in range(sc.BUZZ_MAX + 9)}
+    assert len(sc.buzz_pick({**many, "TOP": v(99)})) == sc.BUZZ_MAX and sc.buzz_pick({**many, "TOP": v(99)})[0] == "TOP"

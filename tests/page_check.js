@@ -153,7 +153,7 @@ srv.listen(0, '127.0.0.1', async () => {
     await page.screenshot({path: path.join(shots, 'bz.png')});
     out.buzz = await page.evaluate(() => {
       const r = {}, A = $('#bzArea'), tr = () => [...A.querySelectorAll('tr[data-bz]')], t = tr()[0].dataset.bz;
-      r.rows = tr().length; r.xss = !A.querySelector('td b b') && A.textContent.includes('<b>x</b>'); r.tag = tr()[0].textContent.includes('kontrakt / umowa');
+      r.rows = tr().length; r.def = $('#bzSize').value === 'all' && tr().length === BZ.rows.length; r.xss = !A.querySelector('td b b') && A.textContent.includes('<b>x</b>'); r.tag = tr()[0].textContent.includes('kontrakt / umowa');
       tr()[0].click(); r.det = $('#bzDet').textContent.includes('Ryzyko pump & dump') && $('#bzDet a').href.includes('reddit.com/search');
       r.plan = $('#bzDet .plan').textContent.includes('To tylko wyliczenie');
       const w0 = BZ.rows.find(x => x.ticker === t), k0 = w0.k; w0.k = 'pump'; r.nopump = !bzDetail(w0).includes('class="plan"'); w0.k = k0;

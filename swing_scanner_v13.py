@@ -52,7 +52,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.22"
+VERSION = "v25.23"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -169,8 +169,17 @@ def r2(x, nd=2):
 # --------------------------------------------------------------------------- #
 # Uniwersum spółek (NASDAQ Trader – darmowe listy symboli)
 # --------------------------------------------------------------------------- #
-BAD_NAME = re.compile(r"warrant|\bright|\bunit|preferred|depositary|notes due|% notes|trust preferred|"
+BAD_NAME = re.compile(r"warrant|\brights?\b|\bunits?\b|preferred|depositary|notes due|% notes|trust preferred|"
                       r"acquisition corp|etn\b|fund\b", re.I)
+ADR_NAME = re.compile(r"[\s,(-]*(?:sponsored\s+)?(?:american depositary|\bADSs?\b|\bADRs?\b).*", re.I)          # firma zagraniczna notowana w USA (Alibaba, Arm, Sony)
+
+
+def bad_name(name):
+    """Czy to nie jest zwykła akcja: warrant, prawo, „unit” spółki-wydmuszki, akcja uprzywilejowana, obligacja. United… i ADR to spółki."""
+    m = ADR_NAME.search(name)
+    if not m:
+        return bool(BAD_NAME.search(name))
+    return bool(BAD_NAME.search(name[:m.start()]) or re.search(r"%|\bseries\b.*\bprefer|warrant|\brights?\b", m[0], re.I))
 
 
 # --------------------------------------------------------------------------- #
@@ -236,9 +245,9 @@ def load_universe():
                 continue
             if sv(r.get("Test Issue")) == "Y":
                 continue
-            if BAD_NAME.search(name):
+            if bad_name(name):
                 continue
-            rows[sym] = name.split(" - ")[0][:60]
+            rows[sym] = (ADR_NAME.sub("", name) or name).split(" - ")[0][:60]
             EXCH[sym] = "NASDAQ" if kind == "nasdaq" else EXCH_CODES.get(sv(r.get("Exchange")), sv(r.get("Exchange")))
     SOURCE_STATUS["lista_symboli"] = "ok" if rows else "brak"
     return rows
@@ -2499,12 +2508,19 @@ def _perf(df, d, spy_c, spy_dates):
 # Zakładka „Głośno”: małe spółki, o których nagle więcej piszą na Reddicie i w newsach
 # --------------------------------------------------------------------------- #
 BUZZ = {"rows": [], "ts": 0.0}  # ostatnia lista (dla cen na żywo co minutę) i czas jej zrobienia
-BUZZ_MAX, BUZZ_NEWS, BUZZ_DAYS, BUZZ_EVERY = 130, 60, 14, 10 * 60
+BUZZ_MAX, BUZZ_NEWS, BUZZ_DAYS, BUZZ_EVERY, BUZZ_UP = 130, 60, 14, 10 * 60, 5
 WORDS = set("A AA AI ALL AN AND ANY ARE AS AT BE BIG BY CAN CAR CASH CEO DD DO EU EV FOR FUN GO GOOD HAS HE HOLD HOPE IT KEY LIFE "
             "LOVE LOW MAN ME MOM MOVE NEXT NICE NOW OI ON ONE OPEN OR OUT PAY PLAY PR REAL RUN SAFE SEE SHE SO TELL THE TRUE TWO UP USA "
             "VERY WAY WELL YOU PUMP CC CD "
             "WTI OIL GAS GOLD DTE ATM ITM OTM IV RSI EPS IPO FDA SEC CPI GDP IRS CIA API ASIC TP SL PT PM AH EOD".split())
 #                                                          tickery, które są zwykłymi słowami albo skrótami (WTI = ropa): licznik wpisów bywa zawyżony
+
+
+def buzz_pick(n, sub=()):
+    """Które spółki pokazać: od 2 wpisów, a z jednym tylko gdy ma co najmniej BUZZ_UP plusów. Zwykłe słowa (NOW, IT) od 3 wpisów.
+    Etykiety i Telegram i tak wymagają 5 wpisów. sub = spółki z r/pennystocks i r/Shortsqueeze."""
+    ok = lambda t, v: v["mentions"] >= 3 or (v["mentions"] == 2 and (t in sub or t not in WORDS)) or (v["mentions"] == 1 and v["upvotes"] >= BUZZ_UP and t not in WORDS)
+    return sorted((t for t, v in n.items() if ok(t, v)), key=lambda t: (-n[t]["mentions"], -n[t]["upvotes"]))[:BUZZ_MAX]
 
 
 def buzz_growth(m, prev):
@@ -2655,8 +2671,7 @@ def run_buzz(ape, full=False):
         for t, v in src.items():
             if t in EXCH and v["mentions"] > n.get(t, {"mentions": -1})["mentions"]:
                 n[t] = v
-    pick = sorted((t for t, v in n.items() if v["mentions"] >= 3 or (v["mentions"] >= 2 and (t in penny or t in sq))),
-                  key=lambda t: -n[t]["mentions"])[:BUZZ_MAX]
+    pick = buzz_pick(n, {*penny, *sq})
     if not pick:
         return None
     log(f"Głośno na Reddicie: {len(pick)} spółek...")
@@ -5201,7 +5216,7 @@ def pro_cap(t):
     return r
 
 
-KAP_FIX = "2026-12-28"                                      # dzień poprawki liczenia gotówki i sprzedaży (v25.22): starsze wiersze skaner policzy od nowa
+KAP_FIX = "2026-12-28"                                      # dzień poprawki liczenia gotówki i sprzedaży (v25.19): starsze wiersze skaner policzy od nowa
 
 
 def pro_capital(order):
@@ -5877,7 +5892,7 @@ def buzz_safe(mode, alerts=False):
             if time.time() - last < BUZZ_EVERY - 20:
                 return
             BUZZ["ts"] = time.time()                       # także po nieudanej próbie: nie ponawiamy co minutę
-        ape = fetch_apewisdom(2) if mode in ("live", "closed") else EXTRA.get("ape")
+        ape = fetch_apewisdom() if mode in ("live", "closed") else EXTRA.get("ape")
         if ape and run_buzz(ape, full=mode == "full") and alerts:
             run_alerts("buzz", {"results": BUZZ["rows"]})
     except Exception as e:
