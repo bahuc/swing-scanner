@@ -29,7 +29,8 @@ srv.listen(0, '127.0.0.1', async () => {
       c: {id: 'c', t: 'AAC', sd: 'L', en: 10, st: 9, q: 100, od: '2026-11-02', xp: 9, cd: '2027-01-05', m: 1},
       d: {id: 'd', t: 'AAD', sd: 'L', en: 10, st: 9, q: 500, od: '2026-11-03', xp: 13, cd: '2026-12-20', m: 1},
       e: {id: 'e', t: 'AAE', sd: 'L', en: 10, st: 9, q: 5, od: '2026-11-01', xp: 10.5, cd: '2026-12-11', m: 1}}})));
-    await page.route('https://data.sec.gov/**', r => r.fulfill({contentType: 'application/json', headers: {'access-control-allow-origin': '*'}, body: JSON.stringify({filings: {recent: {form: ['8-K', '4', '10-Q <b>', '8-K', '8-K'], filingDate: ['2026-12-20', '2026-12-19', '2026-11-01', '2026-10-28', '2025-11-05'], items: ['5.02,9.01', '', '', '2.02,9.01', '2.02'], accessionNumber: ['0001-26-1', '0001-26-2', '0001-26-3', '0001-26-4', '0001-25-5'], primaryDocument: ['a.htm', 'b.xml', 'c.htm', 'd.htm', 'e.htm']}}})}));
+    await page.route('**/swing/sub/*.json*', r => r.fulfill({contentType: 'application/json', headers: {'access-control-allow-origin': '*'}, body: JSON.stringify(JSON.stringify({c: 77, d: '2026-12-21', r: [['8-K', '2026-12-20', '5.02,9.01', '0001-26-1', 'a.htm'], ['4', '2026-12-19', '', '0001-26-2', 'b.xml'], ['10-Q <b>', '2026-11-01', '', '0001-26-3', 'c.htm'], ['8-K', '2026-10-28', '2.02,9.01', '0001-26-4', 'd.htm'], ['8-K', '2025-11-05', '2.02', '0001-25-5', 'e.htm']]}))}));
+    let secAsk = 0; await page.route('https://data.sec.gov/**', r => { secAsk++; r.abort(); });
     await page.clock.setFixedTime(new Date('2026-12-24T16:00:00Z'));
     await page.goto(`http://127.0.0.1:${srv.address().port}/`);
     await page.waitForFunction(() => DATA && DATA.results.length);
@@ -344,7 +345,7 @@ srv.listen(0, '127.0.0.1', async () => {
       await go('porow'); r.cmp = [...A.querySelectorAll('[data-hsd]')].map(b => b.dataset.hsd).sort().join(); const hq = $('#hsQ'); hq.value = 'aab'; hq.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})); await wait(() => A.querySelectorAll('#hsC path').length > 3); r.cmp2 = [A.querySelectorAll('[data-hsd]').length, A.querySelectorAll('#hsC path').length]; A.querySelector('[data-hsd=AAB]').click(); r.cmp2.push(A.querySelectorAll('[data-hsd]').length);
       await go('hist'); r.hp = A.querySelectorAll('tbody tr').length === 40 && A.querySelector('tbody td').textContent === '24.12.2026';
       await go('wykres'); await wait(() => A.querySelector('.gbig svg')); const pt = (x, y) => { const s = A.querySelector('.gbig svg'), b = s.getBoundingClientRect(); s.dispatchEvent(new PointerEvent('pointerdown', {clientX: b.left + x, clientY: b.top + y, bubbles: true})); }; A.querySelector('[data-gp="1"]').click(); pt(40, 60); pt(200, 90); r.draw = [A.querySelectorAll('.gln').length, JSON.parse(localStorage.getItem('swing_gl')).AAA.length]; A.querySelector('[data-gp="0"]').click(); r.draw.push(A.querySelectorAll('.gln').length); A.querySelector('[data-gi=rsi]').click(); r.rsi = A.querySelector('.gbig').textContent.includes('70'); A.querySelector('[data-gi=rsi]').click();
-      await go('powiaz'); r.net = [...A.querySelectorAll('#plC g')].map(g => g.dataset.card).includes('AAB'); await go('raporty'); r.cf = !!A.querySelector('a[href^="https://www.sec.gov/"]');
+      await go('powiaz'); r.net = [...A.querySelectorAll('#plC g')].map(g => g.dataset.card).includes('AAB'); await go('raporty'); r.cf = [A.querySelectorAll('a[href^="https://www.sec.gov/Archives/edgar/data/77/"]').length, /stan na 21\.12\.2026/.test(A.textContent)];
       document.querySelector('#fnbar .bk').click(); r.back = !tmCard && !document.querySelector('#fnbar [data-cwin]');
       setTab('scan'); openDetail('AAB'); const b = document.querySelector('#detail [data-card=AAB]'); b.click(); r.from = tab === 'tm' && tmCard === 'AAB' && !$('#detail').classList.contains('open'); tmGo('pulpit'); r.xss = safe; r.bad = bad; return r; });
     out.kap = await page.evaluate(async () => {         // dodruk akcji, dług i koszt pożyczania
@@ -625,6 +626,7 @@ srv.listen(0, '127.0.0.1', async () => {
     out.brk = await page.evaluate(() => { ttView = 'now'; renderTurtle(); const g = document.querySelector('table[data-s=tt]'); g.scrollIntoView(); return g.rows[0].cells[2].textContent + '|' + [...g.rows].slice(1).some(x => x.cells[2].querySelector('b.pos,b.neg')); }); await page.screenshot({path: path.join(shots, 'tt_now.png')});
     await page.evaluate(() => { ttView = 'hist'; renderTurtle(); });
     await checkTables('#tArea');
+    out.secAsk = secAsk;
     console.log(JSON.stringify(out));
   } catch(e) { console.error(e); process.exitCode = 1; }
   await browser.close(); srv.close();

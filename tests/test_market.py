@@ -313,3 +313,13 @@ def test_wolumen_przed_otwarciem_z_nasdaq(sc, clock, monkeypatch):
     asked.clear()
     sc.pre_volume(rows)
     assert asked == []
+
+
+def test_daty_wynikow_juz_w_pierwszym_skanie(sc, monkeypatch):
+    import sys, types
+    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(Ticker=lambda t: types.SimpleNamespace(calendar={})))
+    monkeypatch.setattr(sc.time, "sleep", lambda s: None)
+    monkeypatch.setitem(sc.RAWQ, "q", {})
+    cache, soon = {}, sc.time.time() + 20 * 86400
+    sc.fetch_earnings(["NVDA", "ZZZ"], cache, quotes={"NVDA": {"earningsTimestampStart": soon}})
+    assert cache["NVDA"]["d"] == sc.quote_earn({"earningsTimestampStart": soon}, sc.now_eastern().date().isoformat()) and cache["ZZZ"]["d"] == "-"

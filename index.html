@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v25.27</title>
+<title>Swing Scanner v25.28</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#050607">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -227,7 +227,7 @@
   footer{padding:14px 24px 30px;color:var(--muted);font-size:12px}
   svg text{fill:var(--muted);font-size:10px}
 </style>
-<link rel="stylesheet" href="terminal.css?v=25.27">
+<link rel="stylesheet" href="terminal.css?v=25.28">
 </head>
 <body data-g="t">
 <div id="cmd"><span class="pr" aria-hidden="true">&gt;</span><form id="cmdF" autocomplete="off"><input id="tmQ" type="search" placeholder="szukaj, np. NVDA" aria-label="Znajdź spółkę albo okno" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="search"><div id="tmHits" hidden></div></form><div id="cmdS"></div></div>
@@ -235,7 +235,7 @@
 <div id="fnbar" hidden></div>
 <header>
   <div>
-    <h1>Swing Scanner<small>v25.27</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v25.28</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -353,7 +353,7 @@
   To filtr do generowania pomysłów, nie rekomendacja kupna/sprzedaży ani doradztwo inwestycyjne. Dane z darmowych źródeł mogą być opóźnione lub niepełne.
 </footer>
 <script src="config.js"></script>
-<script src="terminal.js?v=25.27"></script>
+<script src="terminal.js?v=25.28"></script>
 <script>          // bez terminal.js (np. raport zapisany na dysku) reszta strony ma działać dalej
 if(typeof tmInit !== 'function'){ ['renderTM', 'tmPoll', 'tiLoad', 'tmCo', 'tmOpen', 'tmGo', 'fnBar', 'kmPoll', 'kmFlags'].forEach(k => window[k] = () => {}); window.kmList = () => []; window.gfTag = () => ''; window.kmSec = () => ''; Object.assign(window, {TM: null, tmCard: null, SX: {}, SETS: {ql(){}}}); }
 </script>
@@ -1119,7 +1119,7 @@ function openDetail(t){
       <div><span>ATR(14):</span> ${num(r.atr,curPrice(r)<1?4:2)} (${pct(r.atr_pct)})</div><div><span>Obrót/d (20d):</span> ${money(r.avg_dollar_vol)} USD</div>
       <div><span>vs SMA20 / SMA50:</span> ${pct(r.sma20_dist)} / ${pct(r.sma50_dist)}</div><div><span>Do 20d szczytu:</span> ${pct(r.dist_high20)}</div>
       <div><span>Reddit:</span> ${r.reddit_mentions ?? '–'} (rank ${r.reddit_rank ?? '–'}, ×${num(r.reddit_growth,1)})</div><div><span>StockTwits:</span> ${r.st_msgs_day!=null?Math.round(r.st_msgs_day)+'/d':'–'} ${r.st_bull!=null?'· '+Math.round(r.st_bull*100)+'% bycze':''}</div>
-      <div><span>Branża:</span> ${esc(r.industry||'–')}</div><div><span>Kapitalizacja:</span> ${r.mcap!=null?money(r.mcap)+' USD':'–'}</div>
+      <div><span>Branża:</span> ${esc(r.industry || (typeof SX === 'object' && SX[r.ticker] && SX[r.ticker].i ? iPL(SX[r.ticker].i) : '–'))}</div><div><span>Kapitalizacja:</span> ${r.mcap!=null?money(r.mcap)+' USD':'–'}</div>
       <div><span>Wartość spółki:</span> ${r.mcap ? money(r.mcap) + ' $' : '–'}</div><div><span>Float / Short float:</span> ${r.float!=null?money(r.float):'–'} / ${r.short_float!=null?num(r.short_float,1)+'%':'–'}</div><div><span>Wyniki kwartalne za:</span> ${earnText(r)}${r.earnings_date?' ('+dmy(r.earnings_date)+')':''}</div>
       <div><span>Finviz rel. vol:</span> ${r.fv_rel_vol!=null?num(r.fv_rel_vol,1)+'×':'–'}</div><div><span>Google Trends:</span> ${r.trends_ratio!=null?'×'+num(r.trends_ratio,1)+' <span class="mut">(3 dni do poprzednich 2 tygodni)</span>':'–'}</div>
       <div><span>X (cashtag):</span> ${r.x_ratio!=null?'×'+num(r.x_ratio,1)+' ('+r.x_count_7d+'/7d)':'–'}</div>

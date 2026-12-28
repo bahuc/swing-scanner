@@ -203,6 +203,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     Path(shots, "out.json").write_text(p.stdout)          # do podglądu, gdy coś się nie zgadza
     out = json.loads(p.stdout)
     assert out["errors"] == []
+    assert out["secAsk"] == 0                              # strona nie pyta SEC sama: przeglądarka i tak nie dostałaby odpowiedzi
     t = out["text"]
     assert re.search(r"Teraz w filtrze: [1-9]\d* ", t["mf"]) and "Weszła do filtra" in t["mf"]
     assert "Sygnały teraz i plan transakcji" in t["tt"]
@@ -258,7 +259,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert tm == {"errs": 19, "spx": True, "heat": True, "news": [2, 1, 1, 1], "topic": 1, "nvda": "NVDA", "filter": [True, True, True, 2], "sort": True, "col": ["dc", True], "fdel": True, "file": "filtr-spolek.csv", "csv": [True, True],
                   "up": "AAA", "dn": "Spadają", "list": ["AAA,AAB,AAC", True, "o0", 0], "mine": "AAA,AAB", "ev": [4, 2, 1, True, 2], "cal": True, "eco": "Inflacja CPI, rok|3.1", "none": True, "hits": "AAA", "cmd": ["mapa", None], "cmd2": ["AAB", "finanse", True],
                   "facts": [True, True], "web": False, "own": True, "chart": True, "keep": True, "news1": "https:", "fa": "Zysk brutto 53.0 50.0 51.0 52.0", "fcf": "Wolna gotówka 20.0 20.0 20.0 20.0", "fy": "Gotówka z działalności 120.0 120.0", "beta": True,
-                  "cmp": "AAA,SPY,XLK", "cmp2": [4, 4, 3], "hp": True, "draw": [1, 1, 0], "rsi": True, "net": True, "cf": True, "back": True, "from": True, "xss": True}
+                  "cmp": "AAA,SPY,XLK", "cmp2": [4, 4, 3], "hp": True, "draw": [1, 1, 0], "rsi": True, "net": True, "cf": [4, True], "back": True, "from": True, "xss": True}
     assert out["plan"] == {"calc": [2, 240, 110, 20], "frac": 0.2, "cash": 8, "def": [1000, 1000], "risk": True, "base": [1000, 1000, 800, 640, 800, 1000, 1000],
                            "lim": [3, 2, 0, 1], "box": "4.0 / 4,6.0 / 6,10.0 / 10,10.0 / 12", "loss": True, "tt": True, "merge": 7, "amt": True, "journal": "120,110", "jr": [11.5, 9, 3, 0, 1, 10, "0.1634", "13.06", "0.50"], "fx": [0.478, 0.167, True, True, None, 29, True, True], "line": True, "none": True}
     assert out["chart"] == {"daily": True, "ranges": [True] * 10, "labels": "1 min,5 min,1 godz.,1 dzień,1 tydz.,1 mies.,3 mies.,6 mies.,1 rok,5 lat", "pc": True, "hours": True, "line": True, "candles": True, "vol": True, "stop": True, "read": True, "back": True, "none": True, "saved": "5y"}

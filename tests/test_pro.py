@@ -653,3 +653,33 @@ def test_koszt_dlugu_bez_jednorazowych(sc, db, monkeypatch):
     monkeypatch.setitem(sc.PRO, "m", {"cik": {}})
     sc.pro_capital([])
     assert (sc.PRO["m"]["kapm"]["CF"][6], sc.PRO["m"]["kapm"]["OK"][6]) == (round((.0591 + .0714) / 2, 4), .05)
+
+
+def test_listy_raportow_z_sec(sc, db, monkeypatch):
+    monkeypatch.setattr(sc.time, "sleep", lambda s: None)
+    L = [("8-K", "2026-12-20", "2.02,9.01")] + [("4", "2026-12-19")] * 60 + [("10-Q", "2026-11-01")]
+    rows = sc.sub_rows(subm(L))
+    assert rows[0] == ["8-K", "2026-12-20", "2.02,9.01", "2026-12-20-0", "a.htm"] and len(rows) == 42 and rows[-1][0] == "10-Q"          # zgłoszeń szefów najwyżej 40
+    assert sc.sub_rows(None) == [] and sc.sub_rows({"filings": {"recent": {"form": ["8-K"]}}}) == []
+    today = sc.now_eastern().date()
+    ago = lambda n: (today - dt.timedelta(days=n)).isoformat()
+    seen = []
+    monkeypatch.setattr(sc, "sec_get", lambda u, p=None: seen.append(u[-15:-5]) or subm(L[:1]))
+    monkeypatch.setitem(sc.PRO, "m", {"cik": {"AAA": [1, 0, ""], "BBB": [2, 0, ""], "CCC": [3, 0, ""], "DDD": [4, 0, ""]}})
+    db.put("swing/sub_idx", {"AAA": ago(1), "BBB": ago(5), "CCC": ago(5), "DDD": ago(5)})
+    db.put("swing/ev", {"j": json.dumps({"rows": [["umowa", "CCC", ago(1), "", ""], ["umowa", "DDD", ago(9), "", ""]]})})
+    assert sc.pro_subs(["AAA", "BBB", "CCC", "DDD"], ["BBB"]) == 2 and sorted(seen) == ["0000000002", "0000000003"]          # nasza spółka po 2 dniach, zdarzenie od razu
+    row = json.loads(db.get("swing/sub/CCC"))
+    assert row["c"] == 3 and row["d"] == today.isoformat() and row["r"][0][0] == "8-K" and db.get("swing/sub_idx/CCC") == today.isoformat()
+
+
+def test_karta_dla_spolek_z_naszych_zakladek(sc, db, monkeypatch):
+    q = {"BIG": {"regularMarketPrice": 10, "averageDailyVolume3Month": 1e6}, "TINY": {"regularMarketPrice": 1, "averageDailyVolume3Month": 1e5},
+         "PUMP": {"regularMarketPrice": 1, "averageDailyVolume3Month": 1e5}}
+    assert set(sc.co_rows(q)) == {"BIG"}
+    monkeypatch.setitem(sc.LAST_PAYLOAD, "obj", {"results": [{"ticker": "SCAN"}]})
+    db.put("swing/pump/rows", {"x": {"t": "PUMP"}})
+    db.put("swing/buzz/rows", [{"ticker": "BUZZ"}])
+    monkeypatch.setattr(sc, "CO_KEEP", set())
+    monkeypatch.setattr(sc, "CO_KEEP_TS", [0.0])
+    assert sc.co_keep() == {"SCAN", "PUMP", "BUZZ"} and set(sc.co_rows(q)) == {"BIG", "PUMP"}

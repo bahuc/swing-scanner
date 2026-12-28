@@ -52,7 +52,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.27"
+VERSION = "v25.28"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -1336,7 +1336,7 @@ def quote_earn(q, day):
     return d if d and d >= day else None
 
 
-def fetch_earnings(tickers, cache, budget_s=90):
+def fetch_earnings(tickers, cache, budget_s=90, quotes=None):
     """Daty najbliższych wyników kwartalnych z Yahoo. cache: ticker -> {d: data albo '-', c: dzień sprawdzenia}.
     Pytamy ponownie, gdy data minęła albo wpis jest starszy niż 3 dni, a bez daty 1 dzień (Yahoo często zmienia daty szacunkowe)."""
     import yfinance as yf
@@ -1349,7 +1349,7 @@ def fetch_earnings(tickers, cache, budget_s=90):
             return True
     t0, added, fails = time.time(), 0, 0
     for t in tickers:                                       # data z notowań całego rynku nie wymaga pytania o każdą spółkę osobno
-        d = quote_earn(RAWQ["q"].get(t), today.isoformat())
+        d = quote_earn((RAWQ["q"] if quotes is None else quotes).get(t), today.isoformat())
         if d and cache.get(t) != {"d": d, "c": today.isoformat()}:
             cache[t] = {"d": d, "c": today.isoformat()}
             added += 1
@@ -1999,7 +1999,7 @@ def market_quotes(max_age=240):
     if time.time() - RAWQ["ts"] > max_age:
         if not EXCH:
             load_universe()
-        q, bad, t = {}, 0, sorted(EXCH)
+        q, bad, t = {}, 0, sorted(set(EXCH) | co_keep())
         for i in range(0, len(t), 200):
             try:
                 q.update({x["symbol"]: x for x in yahoo_quotes(t[i:i + 200])})
@@ -3919,12 +3919,29 @@ def term_movers(quotes, n=12):
             "act": sorted(mv, key=lambda r: -r["v"])[:n], "big": top, "adv": sum(r["c"] > 0 for r in mv), "dec": sum(r["c"] < 0 for r in mv)}
 
 
+CO_KEEP, CO_KEEP_TS = set(), [0.0]                         # spółki z naszych zakładek: karta także przy małym obrocie
+
+
+def co_keep():
+    """Spółki ze Skanera, Pump & dump i Głośno dostają kartę w Terminalu bez względu na obrót. Lista odświeżana co pół godziny."""
+    if not FB["url"] or time.time() - CO_KEEP_TS[0] < 1800:
+        return CO_KEEP
+    CO_KEEP_TS[0] = time.time()
+    try:
+        T = [r.get("ticker") for r in ((LAST_PAYLOAD.get("obj") or load_prev_latest() or {}).get("results") or [])]
+        T += [r.get("t") for r in (fb_get("swing/pump/rows") or {}).values()] + [r.get("ticker") for r in (fb_get("swing/buzz/rows") or [])]
+        CO_KEEP.update(t for t in T if t and re.fullmatch(r"[A-Z]{1,5}", t) and t not in FUNDS)
+    except Exception as e:
+        print(f"  ! lista naszych spółek do kart: {e.__class__.__name__}: {str(e)[:100]}")
+    return CO_KEEP
+
+
 def co_rows(quotes):
-    """{ticker: notowanie do karty} dla spółek z wystarczającym obrotem."""
+    """{ticker: notowanie do karty} dla spółek z wystarczającym obrotem i dla tych z naszych zakładek."""
     out = {}
     for t, x in quotes.items():
         p, av = x.get("regularMarketPrice"), x.get("averageDailyVolume3Month") or 0
-        if not p or t in FUNDS or not re.fullmatch(CO_KEY, t) or p * av < TERM_DV:
+        if not p or t in FUNDS or not re.fullmatch(CO_KEY, t) or (p * av < TERM_DV and t not in CO_KEEP):
             continue
         g = lambda k, nd=4: r2(x.get(k), nd) if x.get(k) is not None else None
         out[t] = {"n": sv(x.get("longName") or x.get("shortName"))[:60], "p": r2(p, 4), "c": r2(x["regularMarketChangePercent"] / 100, 4) if x.get("regularMarketChangePercent") is not None else None,
@@ -5347,6 +5364,42 @@ def pro_cap(t):
     return r
 
 
+def sub_rows(sub, n=150, ins=40):
+    """Ostatnie dokumenty spółki w SEC do okna Raporty: [[formularz, dzień, punkty 8-K, numer, plik], ...]. Zgłoszeń szefów najwyżej `ins`, żeby nie zasypały reszty."""
+    f = ((sub or {}).get("filings") or {}).get("recent") or {}
+    col = lambda k: f.get(k) or []
+    out, k = [], 0
+    for i, form in enumerate(col("form")):
+        if len(out) >= n:
+            break
+        if re.fullmatch(r"(3|4|5|144)(/A)?", form or ""):
+            k += 1
+            if k > ins:
+                continue
+        g = lambda key: sv(col(key)[i]) if i < len(col(key)) else ""
+        if form and g("filingDate") and g("accessionNumber"):
+            out.append([form, g("filingDate"), g("items"), g("accessionNumber"), g("primaryDocument")])
+    return out
+
+
+def pro_sub(t):
+    """Wiersz swing/sub/T: lista dokumentów z SEC. Przeglądarka nie może pobrać jej sama, bo SEC nie pozwala na zapytania ze stron."""
+    c = (PRO["m"].get("cik") or {}).get(t)
+    sub = c and sec_get(f"https://data.sec.gov/submissions/CIK{c[0]:010d}.json")
+    return {"c": c[0], "d": now_eastern().date().isoformat(), "r": sub_rows(sub)} if sub else None
+
+
+def pro_subs(order, ours):
+    """Listy dokumentów: po nowym zdarzeniu z SEC następnego dnia, nasze spółki co 2 dni, reszta rynku co 3 tygodnie."""
+    day = now_eastern().date()
+    ev = json.loads((fb_get("swing/ev") or {}).get("j") or "{}").get("rows") or []
+    known, fresh = set(order), {t: (day - dt.timedelta(days=2)).isoformat() for t in ours if t in order}
+    for k, t, d, *_ in ev:
+        if t in known:
+            fresh[t] = max(d, fresh.get(t, ""))
+    return pro_batch("sub", order, pro_sub, 21, 400, 60, fresh)
+
+
 KAP_FIX = "2026-12-28"                                      # dzień poprawki liczenia gotówki i sprzedaży (v25.19): starsze wiersze skaner policzy od nowa
 
 
@@ -5858,7 +5911,12 @@ def pro_update(mode):
         k = 60 if mode == "ext" else 300
         out.append(f"sprawozdania {pro_batch('fin', order, pro_facts, 30, k, force=dict.fromkeys(order, KAP_FIX))}, powiązania {pro_batch('men', order, lambda t: pro_mentions(t, names[t]), 90, k // 3, 90)}")
         pump = [r["t"] for r in sorted((fb_get("swing/pump/rows") or {}).values(), key=lambda r: r.get("d") or "", reverse=True) if r.get("t")]
-        out.append(f"dodruk i dług {pro_capital([t for t in dict.fromkeys([*pump, *order]) if t in (PRO['m'].get('cik') or {})])}")
+        known = [t for t in dict.fromkeys([*pump, *order]) if t in (PRO['m'].get('cik') or {})]
+        out.append(f"dodruk i dług {pro_capital(known)}")
+        try:
+            out.append(f"listy raportów {pro_subs(known, [*first, *pump[:80]])}")
+        except Exception as e:
+            print(f"  ! listy raportów: {e.__class__.__name__}: {str(e)[:140]}")
         try:
             out.append(f"oceny raportów {pro_reports(names, mode == 'full')}")
         except Exception as e:                              # oceny to dodatek, reszta okien ma działać dalej
@@ -6933,7 +6991,11 @@ def run_live(args, out_dir, today):
         earn = (fb_get("swing/earnings") if FB["url"] else load_history(ep) if ep.exists() else None) or {}
         if not isinstance(earn, dict):
             earn = {}
-        if fetch_earnings(cand, earn):
+        try:
+            mq = RAWQ["q"] or market_quotes(max_age=1800)   # pierwszy skan po starcie: notowań całego rynku jeszcze nie ma
+        except Exception:
+            mq = {}
+        if fetch_earnings(cand, earn, quotes=mq):
             old = (now_eastern().date() - dt.timedelta(days=30)).isoformat()
             EXTRA["earnings"] = {t: e for t, e in earn.items() if e.get("c", "") >= old}
             if not FB["url"]:
