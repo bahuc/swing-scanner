@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v25.29</title>
+<title>Swing Scanner v25.30</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#050607">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -227,7 +227,7 @@
   footer{padding:14px 24px 30px;color:var(--muted);font-size:12px}
   svg text{fill:var(--muted);font-size:10px}
 </style>
-<link rel="stylesheet" href="terminal.css?v=25.29">
+<link rel="stylesheet" href="terminal.css?v=25.30">
 </head>
 <body data-g="t">
 <div id="cmd"><span class="pr" aria-hidden="true">&gt;</span><form id="cmdF" autocomplete="off"><input id="tmQ" type="search" placeholder="szukaj, np. NVDA" aria-label="Znajdź spółkę albo okno" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="search"><div id="tmHits" hidden></div></form><div id="cmdS"></div></div>
@@ -235,7 +235,7 @@
 <div id="fnbar" hidden></div>
 <header>
   <div>
-    <h1>Swing Scanner<small>v25.29</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v25.30</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -353,7 +353,7 @@
   To filtr do generowania pomysłów, nie rekomendacja kupna/sprzedaży ani doradztwo inwestycyjne. Dane z darmowych źródeł mogą być opóźnione lub niepełne.
 </footer>
 <script src="config.js"></script>
-<script src="terminal.js?v=25.29"></script>
+<script src="terminal.js?v=25.30"></script>
 <script>          // bez terminal.js (np. raport zapisany na dysku) reszta strony ma działać dalej
 if(typeof tmInit !== 'function'){ ['renderTM', 'tmPoll', 'tiLoad', 'tmCo', 'tmOpen', 'tmGo', 'fnBar', 'kmPoll', 'kmFlags'].forEach(k => window[k] = () => {}); window.kmList = () => []; window.gfTag = () => ''; window.kmSec = () => ''; Object.assign(window, {TM: null, tmCard: null, SX: {}, SETS: {ql(){}}}); }
 </script>
@@ -1604,7 +1604,7 @@ function renderSim(){
       <td data-v="${x.b}">${x.st === 'wait' && e.o ? 'na otwarciu' : num(x.b, d)}</td><td data-v="${x.r == null ? '' : x.p}">${x.r == null ? '–' : x.now ? `${num(x.p, d)}<div class="mut simcut" style="font-size:11px">sprzedaż · teraz ${simPx(x, 'm:' + e.id, d)}</div>` : pxF('m:' + e.id, x.p, num(x.p, d)) + (x.live ? '<span class="livedot">●</span>' : '')}</td><td data-v="${lo ?? ''}">${lo ? num(lo, d) : '–'}</td><td class="l"><span class="flag ${s[0]}">${s[1]}</span></td><td class="l"><span class="flag ${SK[e.k][0]}">${SK[e.k][1]}</span></td><td data-v="${e.ts}">${sgWhen(e)}</td><td data-v="${w ?? ''}">${w == null ? '<span class="mut">trwa</span>' : `<span class="${cls(w)}">${spct(w)}</span>`}</td></tr>`; };
   area.innerHTML = `${intro}<div class="simtop ${tot > 0 ? 'pos' : tot < 0 ? 'neg' : ''}"><div><div class="simsub">Wynik razem</div><div class="big">${usdC(tot)}</div></div><div style="text-align:right"><div class="r ${avg == null ? 'mut' : cls(avg)}">${avg == null ? '–' : (avg > 0 ? '▲ ' : avg < 0 ? '▼ ' : '') + spct(avg)}</div><div class="simsub">średnio na spółkę</div></div>
       <div style="flex-basis:100%"><div class="simwin"><i style="width:${up / all.length * 100}%"></i><i style="width:${dn / all.length * 100}%"></i></div><div class="simsub" style="display:flex;justify-content:space-between"><span class="pos">▲ na plusie: ${up}</span><span class="neg">▼ na minusie: ${dn}</span></div><div class="simsub" id="simRest" style="margin-top:4px">${[flat ? `bez zmian: <b>${flat}</b>` : '', wait ? `czekają na sesję: <b>${wait}</b>` : '', `razem spółek: <b>${all.length}</b>`].filter(Boolean).join(' · ')}</div></div></div>
-    <div class="cards" style="padding:0 0 8px">${[[`Trzymane: ${nOpen}`, usdC(op.length ? S(op) : null)], [`Sprzedane: ${so.length}`, usdC(so.length ? S(so) : null)], ['Średnio po tygodniu', wa == null ? '–' : `<span class="${cls(wa)}">${spct(wa)}</span>`], ['S&amp;P 500 w tym czasie (do ostatniego wieczoru)', sa == null ? '–' : `<span class="${cls(sa)}">${spct(sa)}</span>`]].map(([k, v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('')}</div>
+    <div class="cards" style="padding:0 0 8px">${[[`Trzymane: ${nOpen}`, usdC(op.length ? S(op) : null)], [`Sprzedane: ${so.length}`, usdC(so.length ? S(so) : null)], [`Średnio po tygodniu${wk.length ? ` (z ${wk.length} ${wk.length === 1 ? 'spółki' : 'spółek'})` : ''}`, wa == null ? '–' : `<span class="${cls(wa)}">${spct(wa)}</span>`], ['S&amp;P 500 w tym czasie (do ostatniego wieczoru)', sa == null ? '–' : `<span class="${cls(sa)}">${spct(sa)}</span>`]].map(([k, v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('')}</div>
     ${simBar()}<div class="form"><label>Pokaż<select id="simSt">${[['', 'wszystkie'], ['open', 'trzymane'], ['sold', 'sprzedane']].map(([k, l]) => `<option value="${k}"${SIMF.st === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label><label>Sortuj<select id="simSo">${Object.entries(SIMSO).map(([k, v]) => `<option value="${k}"${SIMF.so === k ? ' selected' : ''}>${v[0]}</option>`).join('')}</select></label></div>
     ${!rows.length ? '<div class="empty" style="padding:16px">Brak spółek w tym widoku.</div>' : simView === 'l' ? `<div class="tablewrap" style="margin-bottom:12px"><table class="narrow lst" data-s="simL" style="min-width:760px"><thead><tr><th class="l ns">Spółka</th><th class="ns">Zmiana</th><th class="ns">Wynik</th><th class="ns">Kupno</th><th class="ns">Teraz</th><th class="ns">Sprzedaj poniżej</th><th class="l ns">Stan</th><th class="l ns">Wiadomość</th><th class="ns">Kupiono</th><th class="ns">Po tygodniu</th></tr></thead><tbody>${rows.map(line).join('')}</tbody></table></div>` : `<div class="simlist">${rows.map(card).join('')}</div>`}
     <div class="note" style="margin-bottom:12px">Pasek: środek to cena kupna, zielony w prawo to zysk, czerwony w lewo to strata, a lewy koniec to stop. Dotknij spółki, żeby otworzyć jej opis. Ceny w sesji odświeżają się co minutę, a sprzedaż potwierdza wieczorny skan.${rows.some(z => z.e.a) ? ' * Cena przybliżona: wiadomość sprzed powstania zakładki Sygnały.' : ''} Żeby naprawdę trzymać teraz ${nOpen} pozycji po ${usd(SIMC)}, trzeba by mieć ${usd(nOpen * SIMC)}. Nie liczę prowizji, przewalutowania i różnicy między ceną kupna a sprzedaży, więc w prawdziwym życiu wynik byłby trochę gorszy. Nie dokładam do pozycji, jak robili Żółwie. Jedna spółka może być kupiona ponownie dopiero po sprzedaży. Wiadomości wysłanych tylko ze względu na Twoje ★ tu nie ma, bo baza jest publiczna.</div>
