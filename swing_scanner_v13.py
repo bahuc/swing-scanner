@@ -52,7 +52,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.32"
+VERSION = "v25.33"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -734,33 +734,6 @@ YSES = {"n": 0, "base": 0, "fail": 0, "ts": 0.0, "lock": threading.Lock()}      
 YSES_MAX, YSES_PAUSE = 5, 900                      # po 5 nieudanych odnowieniach kwadrans przerwy i od nowa (przebieg trwa kilka godzin, blokada za liczbę zapytań mija)
 
 
-def crumb_ok(c):
-    """Czy to wygląda na klucz Yahoo, a nie na treść błędu (np. „Too Many Requests”), którą yfinance potrafi zapamiętać jako klucz."""
-    return isinstance(c, str) and 0 < len(c) <= 40 and not any(x in c for x in (" ", "<", "{"))
-
-
-def yahoo_keep_session():
-    """yfinance po każdej odpowiedzi z błędem (wystarczy jedna spółka, której już nie ma) wyrzuca ciasteczko i klucz i prosi o nowe.
-    Z serwera GitHuba nowych często nie dostaje („Crumb fetch rate-limited”) i padają notowania, kafelki i nazwy. Działającego klucza nie wyrzucamy.
-    Naprawdę zły klucz (401) nadal wymienia yahoo_reset()."""
-    try:
-        from yfinance.data import YfData
-        orig = YfData._set_cookie_strategy
-    except (ImportError, AttributeError):
-        print("  ! Yahoo: ta wersja yfinance nie pozwala pilnować klucza sesji.")
-        return False
-    if getattr(orig, "keeps", False):
-        return True
-
-    def keep(self, strategy, *args, **kwargs):
-        if crumb_ok(getattr(self, "_crumb", None)):
-            return None
-        return orig(self, strategy, *args, **kwargs)
-    keep.keeps = True
-    YfData._set_cookie_strategy = keep
-    return True
-
-
 def yahoo_reset(seen):
     """Nowe ciasteczko i klucz (crumb). Po jednej odmowie yfinance zapamiętuje zły klucz i do końca pracy dostaje „Invalid Crumb”.
     seen = numer sesji, na której padło zapytanie: gdy inny wątek już ją odnowił, wystarczy powtórzyć. False = limit wyczerpany."""
@@ -790,10 +763,7 @@ def yahoo_get(url, params):
     from yfinance.data import YfData
     for i in range(3):
         seen = YSES["n"]
-        y = YfData()
-        if getattr(y, "_crumb", None) is not None and not crumb_ok(y._crumb):
-            y._crumb = None                                  # zamiast klucza zapamiętana treść błędu: pobierz klucz jeszcze raz
-        r = y.get(url, params=params)
+        r = YfData().get(url, params=params)
         if getattr(r, "status_code", 200) != 401 or i == 2:
             return r
         try:
@@ -7743,8 +7713,6 @@ def main():
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     today = dt.date.today().isoformat()
-    if not args.demo:
-        yahoo_keep_session()
     if args.finviz_csv and args.finviz_url:
         sys.exit("Podaj tylko jedno: --finviz-csv albo --finviz-url.")
     if args.telegram_test:
