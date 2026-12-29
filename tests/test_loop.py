@@ -201,3 +201,24 @@ def test_awaryjny_skan_gdy_yahoo_odmowilo_czesci_danych(loop, sc, db, monkeypatc
     assert runs[0] == ("full", "17:05") and db.get("swing/full_state") == {"d": "2026-12-23", "n": 2, "ts": db.get("swing/full_state")["ts"], "done": True, "gap": False}
     runs.clear()
     assert [m for m, _ in loop(2026, 12, 23, 18, 0, 0)[0] if m == "full"] == []                                         # komplet: koniec powtórek
+
+
+def test_po_tysiacach_cen_przerwa_przed_yahoo(sc, monkeypatch):
+    """28 i 29.12: Yahoo odmawiało klucza zaraz po pobraniu 5 tys. cen. Duży skan czeka, mały nie; sama próba nie zleca awaryjnego skanu."""
+    waits, answers = [], []
+
+    def quotes(syms):
+        ok = answers.pop(0)
+        if not ok:
+            sc.YSES["fail"] += 1
+            raise KeyError("quoteResponse")
+        return []
+
+    monkeypatch.setattr(sc, "yahoo_quotes", quotes)
+    monkeypatch.setattr(sc.time, "sleep", waits.append)
+    monkeypatch.setitem(sc.YSES, "fail", 3)
+    for n, ans, expect in ((200, [False], []), (3000, [True], [120]), (3000, [False, True], [120, 240]), (3000, [False, False], [120, 240])):
+        waits.clear()
+        answers[:] = ans
+        sc.yahoo_settle(n)
+        assert waits == expect and not answers and sc.YSES["fail"] == 3

@@ -52,7 +52,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.34"
+VERSION = "v25.35"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -732,6 +732,25 @@ def fetch_stocktwits_symbol(sym):
 
 YSES = {"n": 0, "base": 0, "fail": 0, "ts": 0.0, "lock": threading.Lock()}          # odnowienia sesji Yahoo w tym uruchomieniu
 YSES_MAX, YSES_PAUSE = 5, 900                      # po 5 nieudanych odnowieniach kwadrans przerwy i od nowa (przebieg trwa kilka godzin, blokada za liczbę zapytań mija)
+
+
+SETTLE_AFTER, SETTLE_PAUSES = 1000, (120, 240)          # po tylu spółkach Yahoo przez chwilę nie daje klucza: tyle czekamy (s), drugi raz po odmowie
+
+
+def yahoo_settle(n):
+    """Po pobraniu tysięcy cen Yahoo odmawia klucza (28.12 i 29.12 w każdym wieczornym skanie, 3–4 min po starcie). W dużym skanie czekamy,
+    zanim zapytamy o resztę, a po odmowie jeszcze raz. Sama ta próba nie liczy się jako brak danych (nie wywołuje awaryjnego skanu)."""
+    fails = YSES["fail"]
+    for pause in SETTLE_PAUSES if n > SETTLE_AFTER else (0,):
+        if pause:
+            print(f"  Czekam {pause // 60} min, zanim zapytam Yahoo o resztę danych.")
+            time.sleep(pause)
+        try:
+            yahoo_quotes(["AAPL"])
+            break
+        except Exception as e:
+            print(f"  ! sesja Yahoo: {e.__class__.__name__}: {str(e)[:120]}")
+    YSES["fail"] = fails
 
 
 def yahoo_reset(seen):
@@ -6971,10 +6990,7 @@ def run_live(args, out_dir, today):
     if not metrics:
         sys.exit("Brak danych – sprawdź połączenie z internetem / yfinance.")
 
-    try:                                                   # po tysiącach cen klucz sesji bywa nieważny: sprawdzamy, zanim zapytamy o resztę
-        yahoo_quotes(["AAPL"])
-    except Exception as e:
-        print(f"  ! sesja Yahoo: {e.__class__.__name__}: {str(e)[:120]}")
+    yahoo_settle(len(metrics))                             # po tysiącach cen klucz sesji bywa nieważny: sprawdzamy, zanim zapytamy o resztę
     log("[3/5] Kontekst rynku, siła względna, sektory...")
     market = None
     if not getattr(args, "no_market", False):
