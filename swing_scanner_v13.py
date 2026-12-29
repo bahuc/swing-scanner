@@ -2913,6 +2913,12 @@ def sig_off(e):
     return bool(e["o"])
 
 
+def buy_stop(e, buy):
+    """Stop 2N od ceny, po której naprawdę kupiono (jak u Żółwi). Gdy kupno było w cenie z wiadomości, to stop z wiadomości."""
+    n = e.get("n")
+    return buy - 2 * n if n and buy and buy > 2 * n else None
+
+
 def sim_open(e):
     return (e.get("sim") or {}).get("st", "open") == "open"
 
@@ -3010,8 +3016,8 @@ def sim_eval(e, df, spy=None):
     df = df.dropna(subset=["Open", "High", "Low", "Close"])
     dates, after, pre = signal_sessions(e, df)
     O, H, L, C = (df[k].astype(float).to_numpy() for k in ("Open", "High", "Low", "Close"))
-    p, n, old = e["p"], e.get("n"), e.get("sim") or {}
-    stop = p - 2 * n if n and p > 2 * n else None
+    p, old = e["p"], e.get("sim") or {}
+    stop = buy_stop(e, p)
     first = after[0] if after else len(dates)
     if not first:
         return e
@@ -3021,7 +3027,8 @@ def sim_eval(e, df, spy=None):
     off = sig_off(e)
     if off and after:                                    # kupno na otwarciu pierwszej sesji po wiadomości; stop zostaje taki, jak w wiadomości
         p = float(O[first])
-        s.update(b=r2(p, 4), bd=dates[first])
+        stop = buy_stop(e, p)
+        s.update(b=r2(p, 4), bd=dates[first], stop=None if stop is None else r2(stop, 4))
     if stop and not off and not pre and dates[first - 1] == e["d"] and C[first - 1] <= stop:   # już w dniu sygnału zamknięcie pod stopem
         s.update(st="stop", x=r2(stop, 4), xd=e["d"], n=0, w=r2(stop / p - 1, 4), r=r2(stop / p - 1, 4))
     else:
@@ -3180,7 +3187,7 @@ def s2_book(sigs, prices, sectors, strict=False, cap=S2_CAP):
                 continue
             win = (e.get("sim") or {}).get("win") or 10
             buy = float(A["Open"][dates.index(day)]) if sig_off(e) else e["p"]
-            p = {"id": e["id"], "t": e["t"], "d": e["d"], "n": e["n"], "win": win, "u": [[e["bd"], buy]], "stop": e["p"] - 2 * e["n"], "st": "open",
+            p = {"id": e["id"], "t": e["t"], "d": e["d"], "n": e["n"], "win": win, "u": [[e["bd"], buy]], "stop": buy - 2 * e["n"], "st": "open",
                  "sec": sec if sec != "-" else "?" + e["t"], "q": base * RISK_1N / 100 / e["n"] if strict else S2_START / buy}
             book[e["id"]] = p
             sent = dt.datetime.fromtimestamp(e["ts"], dt.timezone.utc).astimezone(now_eastern().tzinfo)
@@ -3219,6 +3226,8 @@ def s2_book(sigs, prices, sectors, strict=False, cap=S2_CAP):
         if p["st"] == "open":
             j = len(dates)
             floor = float(A["Low"][max(0, j - p["win"]):j].min())
+            if p.get("o"):
+                p["fl"] = r2(floor, 4)                                 # czeka na otwarcie: stop policzy strona od ceny kupna, a to jest minimum z 10/20 sesji
             p.update(p=r2(A["Close"][-1], 4), ld=dates[-1], lv=r2(max(floor, p["stop"]), 4), nx=r2(p["u"][-1][1] + S2_STEP * p["n"], 4) if len(p["u"]) < S2_LIM["t"] else None)
         else:
             p["x"] = r2(p["x"], 4)
@@ -6594,12 +6603,18 @@ def sell_alerts(quotes):
             continue
         px = q.get("p") if q.get("ts") and dt.datetime.fromtimestamp(q["ts"], now.tzinfo).date() == now.date() else None
         d = lambda v: f"{v:.{4 if p0 < 1 else 2}f}"
+        st = m.get("stop") or e.get("stop")
+        if sim_open(e) and e.get("o"):                     # wiadomość po sesji: kupno dopiero na otwarciu następnej
+            if today <= e["d"]:
+                continue
+            if not m.get("b") and px:
+                st = buy_stop(e, q.get("open")) or st
         if not sim_open(e):                                # wieczorem: sprzedaż z dzisiejszej sesji policzona ze świecy dziennej
             if m.get("xd") != today or not m.get("x"):
                 continue
             stop, lv, what = m["st"] == "stop", m["x"], f"Dzisiejsza sesja przebiła poziom wyjścia, w symulatorze sprzedaż po {d(m['x'])} $"
         else:
-            lv, ref = m.get("lv") or e.get("stop"), m.get("p") or e.get("c0")
+            lv, ref = m.get("lv") or st, m.get("p") or e.get("c0")
             if not px or not lv or today <= (m.get("ld") or "") or time.time() - q["ts"] > 1800:
                 continue
             if ref and q.get("prev") and abs(q["prev"] / ref - 1) > 0.2:          # split: dawny poziom jest w starej cenie, przeliczy go wieczorny skan
@@ -6607,7 +6622,7 @@ def sell_alerts(quotes):
             lo = q.get("lo") if today > e["d"] or e.get("pr") else None                         # w dniu wiadomości dołek mógł być przed nią
             if not (px <= lv or (lo and lo < lv)):
                 continue
-            stop = bool(e.get("stop")) and lv <= e["stop"] + 0.005
+            stop = bool(st) and lv <= st + 0.005
             what = f"Cena zeszła dziś do {d(min(px, lo or px))} $, a poziom wyjścia to {d(lv)} $"
         why = "to stop 2N, czyli strata, na którą był plan" if stop else f"to najniższa cena z {m.get('win') or 10} sesji, czyli koniec trendu"
         out.append((f"sell:{k}:{t}", f"🔴 {t}: SPRZEDAJ, jeśli masz tę spółkę\n   {what} ({why})\n"

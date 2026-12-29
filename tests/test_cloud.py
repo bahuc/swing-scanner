@@ -616,6 +616,7 @@ def test_wiadomosc_po_sesji_kupno_na_otwarciu(sc):
     op = float(df["Open"].iloc[61])
     x = sc.sim_eval(e(), df.iloc[:62])
     assert x["o"] == 1 and x["sim"]["b"] == op and x["sim"]["bd"] == "2026-12-16" and x["p"] == 100
+    assert sc.sim_eval(e(), df.iloc[:62])["sim"]["stop"] == op - 8                                    # stop 2N od ceny kupna, nie od ceny z wiadomości
     x = sc.sim_eval(e(), df)["sim"]
     assert x["st"] != "open" and x["xd"] == "2026-12-18" and x["r"] == pytest.approx(x["x"] / op - 1, abs=1e-4)
     assert "b" not in sc.sim_eval(e(), df.iloc[:61])["sim"]                                          # następnej sesji jeszcze nie było
@@ -624,9 +625,9 @@ def test_wiadomosc_po_sesji_kupno_na_otwarciu(sc):
     x = sc.sim_eval(e("08:00"), df.iloc[:62])
     assert x["pr"] == 1 and x["sim"]["bd"] == "2026-12-15"                                          # przed sesją: otwarcie tego samego dnia
     p = sc.s2_book([e()], {"AAA": df.iloc[:62]}, {})[0][0]
-    assert p["u"][0] == ["2026-12-16", op] and p["q"] == pytest.approx(1000 / op, abs=1e-4) and "o" not in p
+    assert p["u"][0] == ["2026-12-16", op] and p["q"] == pytest.approx(1000 / op, abs=1e-4) and "o" not in p and p["stop"] == op - 8
     p, _, h = sc.s2_book([e()], {"AAA": df.iloc[:61]}, {})
-    assert p[0]["o"] == 1 and all(x[1] == 1000 for x in h["eq"])                                     # czeka: jeszcze nic nie kupiono
+    assert p[0]["o"] == 1 and p[0]["fl"] > 0 and all(x[1] == 1000 for x in h["eq"])                                     # czeka: jeszcze nic nie kupiono
     assert sc.s2_book([e()], {"AAA": df.iloc[:61]}, {}, strict=True)[0] == []
 
 
@@ -1143,6 +1144,10 @@ def test_wiadomosc_o_sprzedazy(sc, db, clock, monkeypatch):
     done = {"st": "low", "x": 33.38, "xd": "2026-12-28", "win": 10}
     assert "w symulatorze sprzedaż po 33.38 $" in sell(e("BEP", sim=done))[0][1]                  # wieczorny skan dopisuje przegapione
     assert sell(e("BEP", sim=dict(done, xd="2026-12-24")), row()) == []                           # dawne sprzedaże bez wiadomości
+    off = e("BEP", o=1, n=1.05, sim=None)                                                          # wiadomość po sesji: stop 2N od otwarcia, po którym kupiono
+    assert "stop 2N" in sell(off, row(open=36.0, p=33.8, lo=33.8))[0][1]                           # 36 − 2,10 = 33,90
+    assert sell(off, row(open=33.9, p=32.0, lo=32.0)) == []                                        # 33,90 − 2,10 = 31,80: jeszcze nie
+    assert sell(dict(off, d="2026-12-28"), row(open=36.0, p=30.0, lo=30.0)) == []                  # jeszcze nie kupione
     # druga wiadomość o tej samej spółce nie daje drugiej sprzedaży; każda idzie raz, do właściciela i na kanał
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")
     db.put("private/tg_chat", "77"), db.put("private/alert_state", {"date": "2026-12-28", "keys": [], "seen": {}, "seeded": True}), db.put("private/alert_state_ch", {"date": "2026-12-28", "keys": [], "seen": {}, "ok": 1})

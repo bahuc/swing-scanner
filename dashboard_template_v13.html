@@ -1560,14 +1560,15 @@ const usdN = v => v == null ? '–' : Math.abs(v).toLocaleString('en-US', SIMC <
 const SIMSO = {ts: ['najnowsze', z => -z.e.ts], up: ['największy zysk', z => -(z.x.r ?? -9)], dn: ['największa strata', z => z.x.r ?? 9], az: ['nazwa A → Z', z => z.e.t]};
 function simNow(e){
   const s = e.sim || {};
-  if(s.st && s.st !== 'open') return {st: s.st, p: s.x, b: s.b || e.p, r: s.r ?? s.x / (s.b || e.p) - 1, n: s.n, lv: null};
-  const lv = s.lv ?? e.stop ?? null, q = LQ[e.t], now = Date.now() / 1000, day = q ? etDay(q.ts) : '', fresh = q && q.p != null && q.ts > e.ts - (e.o ? 0 : 600) && now - q.ts < 4 * 86400 && day > (s.ld || '');          // ld = ostatnia sesja policzona wieczorem
+  if(s.st && s.st !== 'open') return {st: s.st, p: s.x, b: s.b || e.p, r: s.r ?? s.x / (s.b || e.p) - 1, n: s.n, lv: null, sl: s.stop ?? e.stop ?? null};
+  const q = LQ[e.t], now = Date.now() / 1000, day = q ? etDay(q.ts) : '', fresh = q && q.p != null && q.ts > e.ts - (e.o ? 0 : 600) && now - q.ts < 4 * 86400 && day > (s.ld || '') && (!e.o || day > e.d);          // ld = ostatnia sesja policzona wieczorem
   const full = day > e.d || !!e.o || !!e.pr, wait = e.o && !s.b && !fresh;          // o = wiadomość po sesji: kupno dopiero na otwarciu następnej
   const p = fresh ? q.p : s.p ?? (e.day === 0 && e.c0 > 0 ? e.c0 : null), n = (s.n || 0) + (fresh && full ? 1 : 0), b = s.b || (e.o && fresh && q.open) || e.p;
-  if(p == null || wait) return {st: 'wait', p: e.p, b: e.p, r: null, n: 0, lv};
+  const sl = s.stop ?? (e.o && !s.b && fresh && e.n && q.open > 2 * e.n ? q.open - 2 * e.n : e.stop ?? null), lv = s.lv ?? sl;          // stop 2N od ceny, po której kupiono
+  if(p == null || wait) return {st: 'wait', p: e.p, b: e.p, r: null, n: 0, lv, sl};
   const cut = fresh && lv && ((full && q.lo != null && q.lo < lv) || p <= lv);          // w tej sesji doszło już do wyjścia; wieczorny skan to potwierdzi
   const x = cut ? (full && q.open ? Math.min(lv, q.open) : lv) : p;
-  return {st: cut ? 'cut' : 'open', p: x, b, r: x / b - 1, n, lv, live: fresh && now - q.ts < 1200, now: cut ? q.p : null};
+  return {st: cut ? 'cut' : 'open', p: x, b, r: x / b - 1, n, lv, sl, live: fresh && now - q.ts < 1200, now: cut ? q.p : null};
 }
 const SIMST = {open: ['blue', 'trzymam'], wait: ['', 'czeka na sesję'], stop: ['red', 'sprzedana na stopie'], low: ['', 'sprzedana: koniec trendu'], cut: ['red', 'dziś doszło do wyjścia']};
 // po wyjściu w tej sesji: x.p to cena sprzedaży na niby, a kurs giełdowy (x.now) idzie dalej
@@ -1586,20 +1587,20 @@ function simOpen(id){
   $('#detail').scrollTop = 0;
 }
 function renderSim(){
-  const area = $('#simArea'), intro = `<div class="intro" style="padding-left:0"><b>Symulator</b>: za każdym razem, gdy bot wyśle spółkę na Telegram, „kupuję” ją tu na niby za ${usd(SIMC)}, w cenie z wiadomości. Gdy wiadomość przyszła po sesji, kupuję po cenie otwarcia następnej. Potem trzymam się zasad Żółwi: sprzedaję na stopie 2N albo gdy cena spadnie poniżej minimum z 10 sesji (z 20, gdy było to wybicie 55 dni). Osobno widać wynik po tygodniu. To zabawa na papierze, bez prawdziwych pieniędzy.</div>`;
+  const area = $('#simArea'), intro = `<div class="intro" style="padding-left:0"><b>Symulator</b>: za każdym razem, gdy bot wyśle spółkę na Telegram, „kupuję” ją tu na niby za ${usd(SIMC)}, w cenie z wiadomości. Gdy wiadomość przyszła po sesji, kupuję po cenie otwarcia następnej. Potem trzymam się zasad Żółwi: sprzedaję na stopie 2N poniżej ceny kupna albo gdy cena spadnie poniżej minimum z 10 sesji (z 20, gdy było to wybicie 55 dni). Osobno widać wynik po tygodniu. To zabawa na papierze, bez prawdziwych pieniędzy.</div>`;
   if(!SG || !SG.length){ area.innerHTML = intro + `<div class="empty" style="padding:24px">${SG ? 'Jeszcze nic nie kupiono. Pierwsza spółka wpadnie tu razem z następną wiadomością z Telegrama.' : 'Ładuję…'}</div>`; return; }
   const all = simRows(), sold = z => z.x.st === 'stop' || z.x.st === 'low', val = all.filter(z => z.x.r != null), S = a => a.reduce((t, z) => t + z.x.r * SIMC, 0), so = val.filter(sold), op = val.filter(z => !sold(z)), avg = val.length ? S(val) / SIMC / val.length : null;
   const wk = all.filter(z => z.e.sim && z.e.sim.w != null).map(z => z.e.sim.w), wa = wk.length ? wk.reduce((a, b) => a + b, 0) / wk.length : null, sp = val.filter(z => z.e.sim && z.e.sim.sp != null), sa = sp.length ? sp.reduce((a, z) => a + z.e.sim.sp, 0) / sp.length : null;
   const rows = all.filter(z => !SIMF.st || (SIMF.st === 'sold') === sold(z)), kinds = Object.keys(SK).map(k => [k, val.filter(z => z.e.k === k)]).filter(x => x[1].length), nOpen = all.filter(z => !sold(z)).length;
   const key = SIMSO[SIMF.so][1], up = val.filter(z => simF(z.x.r) > 0).length, dn = val.filter(z => simF(z.x.r) < 0).length, flat = val.length - up - dn, wait = all.length - val.length, tot = val.length ? S(val) : null; rows.sort((p, q) => cmpVals(key(p), key(q), 1));
-  const card = ({e, x}) => { const d = e.p < 1 ? 4 : 2, sd = sold({x}), s = x.st === 'low' && x.r > 0 ? ['green', SIMST.low[1]] : SIMST[x.st], w = e.sim && e.sim.w, risk = e.stop ? 1 - e.stop / e.p : .15, len = Math.min(50, Math.abs(x.r || 0) / risk * 50), f = simF(x.r), c = f > 0 ? 'pos' : f < 0 ? 'neg' : 'mut';
+  const card = ({e, x}) => { const d = e.p < 1 ? 4 : 2, sd = sold({x}), s = x.st === 'low' && x.r > 0 ? ['green', SIMST.low[1]] : SIMST[x.st], w = e.sim && e.sim.w, risk = x.sl ? 1 - x.sl / x.b : .15, len = Math.min(50, Math.abs(x.r || 0) / risk * 50), f = simF(x.r), c = f > 0 ? 'pos' : f < 0 ? 'neg' : 'mut';
     return `<div class="simc ${f > 0 ? 'up' : f < 0 ? 'dn' : ''}" data-sim="${esc(e.id)}"><div class="h"><div><span class="tk">${esc(e.t)}</span>${isW(e.t) ? ' ★' : ''}<div class="nm3">${esc(e.name || '')}</div></div>
       <div>${x.r == null ? '<span class="mut">czeka na sesję</span>' : `<div class="pc ${c}">${f > 0 ? '▲ ' + spct(x.r) : f < 0 ? '▼ ' + spct(x.r) : '0.0%'}</div>${usdC(x.r * SIMC)}`}</div></div>
       <div class="simbar"><i style="${x.r < 0 ? `right:50%;background:#ef6f6c` : `left:50%;background:#4cc2a0`};width:${len.toFixed(1)}%"></i></div>
-      <div class="simlab"><div>${sd ? 'stop był' : 'sprzedaj poniżej'}<b>${(sd ? e.stop : x.lv) ? num(sd ? e.stop : x.lv, d) : '–'}</b></div><div>kupno<b>${x.st === 'wait' && e.o ? 'na otwarciu' : num(x.b, d)}${e.a ? '*' : ''}</b></div><div>${sd || x.now ? 'sprzedaż' : 'teraz'}${x.live && !x.now ? ' <span class="livedot">●</span>' : ''}<b class="${c}">${x.r == null ? '–' : x.now ? num(x.p, d) : pxF('m:' + e.id, x.p, num(x.p, d))}</b></div></div>
+      <div class="simlab"><div>${sd ? 'stop był' : 'sprzedaj poniżej'}<b>${(sd ? x.sl : x.lv) ? num(sd ? x.sl : x.lv, d) : '–'}</b></div><div>kupno<b>${x.st === 'wait' && e.o ? 'na otwarciu' : num(x.b, d)}${e.a ? '*' : ''}</b></div><div>${sd || x.now ? 'sprzedaż' : 'teraz'}${x.live && !x.now ? ' <span class="livedot">●</span>' : ''}<b class="${c}">${x.r == null ? '–' : x.now ? num(x.p, d) : pxF('m:' + e.id, x.p, num(x.p, d))}</b></div></div>
       <div style="margin-top:9px">${x.st === 'wait' ? '' : `<span class="flag ${s[0]}">${s[1]}${sd && e.sim.xd ? ' ' + dmy(e.sim.xd) : ''}</span>`}<span class="flag ${SK[e.k][0]}">${SK[e.k][1]}</span></div>
       <div class="simft">${x.now ? `<div class="simcut">Cena teraz: <b>${simPx(x, 'm:' + e.id, d)}</b>, od kupna <b class="${cls(x.now / x.b - 1)}">${spct(x.now / x.b - 1)}</b>. Dziś spadła poniżej ${num(x.lv, d)}, więc symulator sprzedał. Wieczorny skan to potwierdzi.</div>` : ''}${e.o ? `Wiadomość ${sgWhen(e)}, po sesji · kupno ${e.sim && e.sim.bd ? dmy(e.sim.bd) + ' ' : ''}na otwarciu` : `Kupiono ${sgWhen(e)}`} · ${num(SIMC / x.b, 2)} akcji · sesji: ${x.n} · po tygodniu: ${w == null ? '<span>jeszcze trwa</span>' : `<b class="${cls(w)}">${spct(w)}</b>`}</div></div>`; };
-  const line = ({e, x}) => { const d = e.p < 1 ? 4 : 2, sd = sold({x}), s = x.st === 'low' && x.r > 0 ? ['green', SIMST.low[1]] : SIMST[x.st], w = e.sim && e.sim.w, lo = sd ? e.stop : x.lv;
+  const line = ({e, x}) => { const d = e.p < 1 ? 4 : 2, sd = sold({x}), s = x.st === 'low' && x.r > 0 ? ['green', SIMST.low[1]] : SIMST[x.st], w = e.sim && e.sim.w, lo = sd ? x.sl : x.lv;
     return `<tr data-sim="${esc(e.id)}" style="cursor:pointer"><td class="l"><span class="tk">${esc(e.t)}</span>${isW(e.t) ? ' ★' : ''}<div class="mut" style="font-size:11px">${esc((e.name || '').slice(0, 22))}</div></td><td data-v="${x.r ?? ''}"><b class="${x.r == null || !simF(x.r) ? 'mut' : cls(x.r)}">${x.r == null ? '–' : spct(x.r)}</b></td><td data-v="${x.r ?? ''}">${x.r == null ? '–' : usdC(x.r * SIMC)}</td>
       <td data-v="${x.b}">${x.st === 'wait' && e.o ? 'na otwarciu' : num(x.b, d)}</td><td data-v="${x.r == null ? '' : x.p}">${x.r == null ? '–' : x.now ? `${num(x.p, d)}<div class="mut simcut" style="font-size:11px">sprzedaż · teraz ${simPx(x, 'm:' + e.id, d)}</div>` : pxF('m:' + e.id, x.p, num(x.p, d)) + (x.live ? '<span class="livedot">●</span>' : '')}</td><td data-v="${lo ?? ''}">${lo ? num(lo, d) : '–'}</td><td class="l"><span class="flag ${s[0]}">${s[1]}</span></td><td class="l"><span class="flag ${SK[e.k][0]}">${SK[e.k][1]}</span></td><td data-v="${e.ts}">${sgWhen(e)}</td><td data-v="${w ?? ''}">${w == null ? '<span class="mut">trwa</span>' : `<span class="${cls(w)}">${spct(w)}</span>`}</td></tr>`; };
   area.innerHTML = `${intro}<div class="simtop ${tot > 0 ? 'pos' : tot < 0 ? 'neg' : ''}"><div><div class="simsub">Wynik razem</div><div class="big">${usdC(tot)}</div></div><div style="text-align:right"><div class="r ${avg == null ? 'mut' : cls(avg)}">${avg == null ? '–' : (avg > 0 ? '▲ ' : avg < 0 ? '▼ ' : '') + spct(avg)}</div><div class="simsub">średnio na spółkę</div></div>
@@ -1631,9 +1632,9 @@ async function s2Poll(){
 function s2Now(p, grow = true){          // stan z wieczornego skanu + to, co zrobiła cena w trwającej sesji
   const u = p.u.slice(), sum = () => u.reduce((s, x) => s + x[1], 0), out = (st, x, more) => { const inv = p.q * sum(); return {st, p: x, u, inv, pl: x == null ? null : p.q * u.length * x - inv, r: x == null ? null : u.length * x / sum() - 1, ...more}; };
   if(p.st !== 'open') return out(p.st, p.x, {});
-  const q = LQ[p.t], now = Date.now() / 1000, day = q ? etDay(q.ts) : '', fresh = q && q.p != null && q.ts > (p.ts || 0) - (p.o ? 0 : 600) && now - q.ts < 4 * 86400 && day > (p.ld || '');
+  const q = LQ[p.t], now = Date.now() / 1000, day = q ? etDay(q.ts) : '', fresh = q && q.p != null && q.ts > (p.ts || 0) - (p.o ? 0 : 600) && now - q.ts < 4 * 86400 && day > (p.ld || '') && (!p.o || day > p.d);
   if(p.o && !fresh) return out('wait', null, {lv: p.lv});          // wiadomość po sesji: kupno na otwarciu następnej
-  if(p.o && q.open){ p = {...p, q: p.q * p.u[0][1] / q.open, nx: q.open + p.n / 2}; u[0] = [day, q.open]; }
+  if(p.o && q.open){ const s = q.open > 2 * p.n ? q.open - 2 * p.n : p.stop; p = {...p, q: p.q * p.u[0][1] / q.open, nx: q.open + p.n / 2, stop: s, lv: Math.max(s, p.fl || 0)}; u[0] = [day, q.open]; }
   if(!fresh) return out(p.p == null ? 'wait' : 'open', p.p ?? null, {lv: p.lv, nx: p.nx});
   const full = day > p.d || !!p.o || !!p.pr, live = now - q.ts < 1200, gap = l => full && q.open ? Math.min(l, q.open) : l;
   let lv = p.lv, nx = p.nx, add = 0;
