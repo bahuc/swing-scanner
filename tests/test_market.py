@@ -323,3 +323,13 @@ def test_daty_wynikow_juz_w_pierwszym_skanie(sc, monkeypatch):
     cache, soon = {}, sc.time.time() + 20 * 86400
     sc.fetch_earnings(["NVDA", "ZZZ"], cache, quotes={"NVDA": {"earningsTimestampStart": soon}})
     assert cache["NVDA"]["d"] == sc.quote_earn({"earningsTimestampStart": soon}, sc.now_eastern().date().isoformat()) and cache["ZZZ"]["d"] == "-"
+
+
+def test_float_i_short_z_drugiego_zrodla(sc, db, monkeypatch):
+    monkeypatch.setitem(sc.PRO, "m", {})
+    db.put("swing/fmeta", {"NEW": {"f": 1000}, "OLD": {"f": 5}})
+    db.put("swing/pro/short", sc.json.dumps({"r": {"NEW": [100, 1, 0, 0], "OLD": [50, 1, 0, 0], "BIG": [900, 1, 0, 0]}}))
+    facts = {"OLD": {"f": 1000, "m": 7}, "BIG": {"f": 1000}, "FULL": {"f": 10, "s": 0.2}}
+    assert sc.facts_fill(facts, ["NEW", "OLD", "BIG", "FULL", "NONE"]) == 2
+    assert facts["NEW"] == {"f": 1000, "s": 0.1} and facts["OLD"] == {"f": 1000, "m": 7, "s": 0.05}          # float z Yahoo ma pierwszeństwo
+    assert facts["BIG"] == {"f": 1000} and facts["FULL"] == {"f": 10, "s": 0.2} and "NONE" not in facts

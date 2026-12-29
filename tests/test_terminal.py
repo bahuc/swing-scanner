@@ -185,7 +185,7 @@ def test_odnowienie_sesji_yahoo(sc, monkeypatch):
     monkeypatch.setitem(sys.modules, "yfinance", yf)
     monkeypatch.setitem(sys.modules, "yfinance.data", data)
     monkeypatch.setattr(sc.time, "sleep", lambda s: None)
-    sc.YSES.update(n=0)
+    sc.YSES.update(n=0, base=0)
     try:
         assert sc.yahoo_quotes(["AAPL"]) == [{"symbol": "AAPL"}] and st.asked == 2 and st.stored == [("curlCffi", None)] and y._cookie_strategy == "basic"
         assert sc.yahoo_reset(0) and sc.YSES["n"] == 1                       # inny wątek już odnowił: bez drugiego odnowienia
@@ -198,8 +198,11 @@ def test_odnowienie_sesji_yahoo(sc, monkeypatch):
         with pytest.raises(KeyError):
             sc.yahoo_quotes(["AAPL"])
         assert st.asked == 1
+        sc.YSES["ts"] -= sc.YSES_PAUSE + 1                                   # po przerwie próbujemy od nowa
+        st.heal = st.cleared + 1
+        assert sc.yahoo_quotes(["AAPL"]) == [{"symbol": "AAPL"}] and sc.YSES["n"] == sc.YSES_MAX + 1
     finally:
-        sc.YSES.update(n=0)
+        sc.YSES.update(n=0, base=0)
 
 
 def test_odmowa_yahoo_to_nie_brak_sektora(sc, monkeypatch):

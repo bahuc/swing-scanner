@@ -52,7 +52,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.28"
+VERSION = "v25.29"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -730,8 +730,8 @@ def fetch_stocktwits_symbol(sym):
     }
 
 
-YSES = {"n": 0, "ts": 0.0, "lock": threading.Lock()}          # odnowienia sesji Yahoo w tym uruchomieniu
-YSES_MAX = 5
+YSES = {"n": 0, "base": 0, "ts": 0.0, "lock": threading.Lock()}          # odnowienia sesji Yahoo w tym uruchomieniu
+YSES_MAX, YSES_PAUSE = 5, 900                      # po 5 nieudanych odnowieniach kwadrans przerwy i od nowa (przebieg trwa kilka godzin, blokada za liczbę zapytań mija)
 
 
 def yahoo_reset(seen):
@@ -740,12 +740,14 @@ def yahoo_reset(seen):
     with YSES["lock"]:
         if YSES["n"] != seen:
             return True
-        if YSES["n"] >= YSES_MAX:
-            return False
+        if YSES["n"] - YSES["base"] >= YSES_MAX:
+            if time.time() - YSES["ts"] < YSES_PAUSE:
+                return False
+            YSES["base"] = YSES["n"]
         YSES.update(n=YSES["n"] + 1, ts=time.time())
         from yfinance import cache
         from yfinance.data import YfData
-        time.sleep(min(20, 2 * YSES["n"] ** 2))
+        time.sleep(min(20, 2 * (YSES["n"] - YSES["base"]) ** 2))
         y = YfData()
         with y._cookie_lock:
             cache.get_cookie_cache().store("curlCffi", None)
@@ -1438,6 +1440,33 @@ def fetch_facts(tickers, cache, budget_s):
     n = sum(1 for t in tickers if (cache.get(t) or {}).get("f"))
     SOURCE_STATUS["float_short"] = f"ok ({n} z {len(tickers)} spółek)" if n else "brak"
     return new
+
+
+def facts_fill(facts, tickers):
+    """Gdy Yahoo nie dało floatu albo shortów (np. po blokadzie), float bierzemy z kart Terminala, a akcje sprzedane na krótko z raportu FINRA.
+    Uzupełnia tylko w pamięci, do tego skanu; następna udana odpowiedź Yahoo ma pierwszeństwo. Zwraca liczbę uzupełnionych."""
+    need = [t for t in tickers if (facts.get(t) or {}).get("s") is None or not (facts.get(t) or {}).get("f")]
+    if not need:
+        return 0
+    try:
+        meta = (PRO["m"] or {}).get("meta") or fb_get("swing/fmeta") or {}
+        short = ((PRO["m"] or {}).get("short") or json.loads(fb_get("swing/pro/short") or "{}")).get("r") or {}
+    except Exception as e:
+        print(f"  ! float i short z drugiego źródła: {e.__class__.__name__}: {str(e)[:100]}")
+        return 0
+    n = 0
+    for t in need:
+        e = dict(facts.get(t) or {})
+        if not e.get("f") and (meta.get(t) or {}).get("f"):
+            e["f"] = meta[t]["f"]
+        z = short.get(t)
+        if e.get("s") is None and e.get("f") and z and z[0]:
+            s = z[0] / e["f"]
+            if s <= .6:                                     # jak w Terminalu: więcej to zwykle zła liczba akcji w obrocie
+                e["s"] = r2(s, 4)
+        if e != (facts.get(t) or {}):
+            facts[t], n = e, n + 1
+    return n
 
 
 def facts_fv(e):
@@ -6003,6 +6032,10 @@ def sys_update(prices, spy_df, recs):
         quotes = {x["symbol"]: x for i in range(0, len(picks), 200) for x in yahoo_quotes(picks[i:i + 200])}
     except Exception as e:
         print(f"  ! Top typy: nazwy spółek: {e.__class__.__name__}: {str(e)[:120]}")
+    known_names = (PRO["m"] or {}).get("names") or fb_get("swing/term_idx") or {}          # gdy Yahoo odmówi, nazwy zna już Terminal
+    for old in log.values():
+        if not old.get("name"):
+            old["name"] = sv(known_names.get(old.get("t")))[:40]
     if fetch_sectors(picks, sec, limit=40):
         fb_put("swing/sectors", {t: sec[t] for t in picks if t in sec}, critical=False, merge=True)
     if fetch_earnings(picks, earn, budget_s=40):
@@ -6012,7 +6045,7 @@ def sys_update(prices, spy_df, recs):
         out[key] = []
         for i, x in enumerate(q.itertuples(), 1):
             b, y, er = base.get(x.t) or {}, quotes.get(x.t) or {}, (earn.get(x.t) or {}).get("d")
-            name = sv(b.get("name") or y.get("longName") or y.get("shortName"))[:40]
+            name = sv(b.get("name") or y.get("longName") or y.get("shortName") or known_names.get(x.t))[:40]
             out[key].append({"t": x.t, "name": name, "sec": sec.get(x.t) if sec.get(x.t) != "-" else None, "p": r2(x.c, 4), "n": r2(x.n, 4), "mom": r2(x.mom, 4), "r90": r2(x.r90, 4), "rsi2": r2(x.rsi2, 1), "s200": r2(x.s200, 4),
                              "h252": r2(x.h252, 4), "clen": r2(x.clen, 2), "atrp": r2(x.atrp, 4), "dv": r2(x.dv, 0), "mc": y.get("marketCap"), "earn": er if er and er != "-" else None, "sc": b.get("score")})
             if (key, x.t) not in active:
@@ -6504,13 +6537,13 @@ def plan_text(price, n):
         q = min(CAPITAL * RISK_1N / 100 / n, CAPITAL / price)
         q = math.floor(q + 1e-9) if q >= 1 else math.floor(q * 1000) / 1000
         return (f"{buy}   🔴 Jak się nie uda, wyjdź po: {stop:.{d}f} $ (−{2 * n / price * 100:.1f}%)\n"
-                f"   Przykład dla {CAPITAL:.0f} $: {q:g} szt. za {q * price:.0f} $, strata na stopie ok. {q * 2 * n:.0f} $" + (" (ułamek akcji)" if q < 1 else ""))
+                f"   Przykład dla {CAPITAL:.0f} $: {q:g} szt. po {price:.{d}f} $ = razem {q * price:.0f} $, strata na stopie ok. {q * 2 * n:.0f} $" + (" (ułamek akcji)" if q < 1 else ""))
     acc, risk = USER_STATE.get("acc") or CAPITAL, USER_STATE.get("risk") or RISK_1N
     base = risk_base(acc, USER_STATE.get("closed") or [], now_eastern().year)
     q = min(base * risk / 100 / n, acc / price)
     q = math.floor(q + 1e-9) if q >= 1 else math.floor(q * 1000) / 1000
     return (f"{buy}   🔴 Jak się nie uda, wyjdź po: {stop:.{d}f} $ (−{2 * n / price * 100:.1f}%)\n"
-            f"   Masz {acc:.0f} $: kup {q:g} szt. za {q * price:.0f} $, strata na stopie ok. {q * 2 * n:.0f} $" + (" (ułamek akcji)" if q < 1 else "")
+            f"   Masz {acc:.0f} $: kup {q:g} szt. po {price:.{d}f} $ = razem {q * price:.0f} $, strata na stopie ok. {q * 2 * n:.0f} $" + (" (ułamek akcji)" if q < 1 else "")
             + f"\n   Przy kupnie za całe {acc:.0f} $: strata ok. {acc * 2 * n / price:.0f} $"
             + (f"\n   Po stratach liczę od {base:.0f} $" if base < acc else ""))
 
@@ -7007,6 +7040,8 @@ def run_live(args, out_dir, today):
         new = fetch_facts([t for t in cand if t not in fvdata], facts, 120 if scan_mode == "full" else 20)
         if new and FB["url"]:
             fb_put("swing/facts", new, critical=False, merge=True)
+        if FB["url"]:
+            facts_fill(facts, [t for t in cand if t not in fvdata])
 
     token = os.environ.get("X_BEARER_TOKEN")
     SOURCE_STATUS["x_api"] = "ok" if token else "pominięte (dostęp jest płatny)"

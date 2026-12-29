@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v25.28</title>
+<title>Swing Scanner v25.29</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#050607">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -227,7 +227,7 @@
   footer{padding:14px 24px 30px;color:var(--muted);font-size:12px}
   svg text{fill:var(--muted);font-size:10px}
 </style>
-<link rel="stylesheet" href="terminal.css?v=25.28">
+<link rel="stylesheet" href="terminal.css?v=25.29">
 </head>
 <body data-g="t">
 <div id="cmd"><span class="pr" aria-hidden="true">&gt;</span><form id="cmdF" autocomplete="off"><input id="tmQ" type="search" placeholder="szukaj, np. NVDA" aria-label="Znajdź spółkę albo okno" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="search"><div id="tmHits" hidden></div></form><div id="cmdS"></div></div>
@@ -235,7 +235,7 @@
 <div id="fnbar" hidden></div>
 <header>
   <div>
-    <h1>Swing Scanner<small>v25.28</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v25.29</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -353,7 +353,7 @@
   To filtr do generowania pomysłów, nie rekomendacja kupna/sprzedaży ani doradztwo inwestycyjne. Dane z darmowych źródeł mogą być opóźnione lub niepełne.
 </footer>
 <script src="config.js"></script>
-<script src="terminal.js?v=25.28"></script>
+<script src="terminal.js?v=25.29"></script>
 <script>          // bez terminal.js (np. raport zapisany na dysku) reszta strony ma działać dalej
 if(typeof tmInit !== 'function'){ ['renderTM', 'tmPoll', 'tiLoad', 'tmCo', 'tmOpen', 'tmGo', 'fnBar', 'kmPoll', 'kmFlags'].forEach(k => window[k] = () => {}); window.kmList = () => []; window.gfTag = () => ''; window.kmSec = () => ''; Object.assign(window, {TM: null, tmCard: null, SX: {}, SETS: {ql(){}}}); }
 </script>
@@ -1870,6 +1870,9 @@ const SYSI = {
     how: 'krótka sprzedaż na otwarciu następnej sesji, odkupienie po 5 sesjach. Stop 2N jest nad ceną.', src: 'w bessie słabe spółki po kilku dniach odbicia często wracają do spadków.',
     st: [652, 0.0124, -0.0019, 0.538, -0.063, 0.0108], per: "wszystkie okresy pod średnią z 200 dni od 2007 roku", y: [[2008, 0.0312], [2009, -0.0065], [2010, -0.0065], [2011, 0.0194], [2015, -0.0062], [2016, -0.0018], [2019, -0.0207], [2020, 0.038], [2022, 0.0184], [2025, 0.0044], [2026, 0.03]], note: "Plus oznacza zarobek na spadku. W 2009, 2010, 2015, 2016 i 2019 roku system tracił. Nie policzyłem kosztu pożyczenia akcji.", cells: x => [['w rok', spct(x.mom, 0)], ['RSI z 2 dni', num(x.rsi2, 0)]]}
 };
+async function topNames(d){          // skaner nie dostał nazwy (blokada Yahoo): weź z listy spółek Terminala
+  try{ const N = await (await fetch(`${DB}/swing/term_idx.json`, {cache: 'no-store'})).json() || {}; [...Object.values(d.sys || {}).flatMap(arr), ...Object.values(d.log || {})].forEach(x => { if(x && !x.name) x.name = N[x.t] || ''; }); }catch(e){}
+}
 async function topPoll(){
   if(!DB || LIVE || topBusy || (TOPD && Date.now() - topAt < 55000)) return;
   topBusy = true;
@@ -1877,6 +1880,7 @@ async function topPoll(){
     const ts = await (await fetch(`${DB}/swing/top/ts.json`, {cache: 'no-store'})).json(); topAt = Date.now();
     if(!TOPD || (ts && ts !== TOPD.ts)){
       const d = ts ? await (await fetch(`${DB}/swing/top.json`, {cache: 'no-store'})).json() : null;
+      if(d && [...Object.values(d.sys || {}).flatMap(arr), ...Object.values(d.log || {})].some(x => x && !x.name)) await topNames(d);
       TOPD = {ts: ts || 0, d: d && d.d, univ: d && d.univ, mkt: (d && d.mkt) || {}, sys: Object.fromEntries(Object.keys(SYSI).map(k => [k, arr(d && d.sys && d.sys[k])])), log: Object.entries((d && d.log) || {}).filter(x => x[1] && SYSI[x[1].s]).map(([id, e]) => ({...e, id}))};
     }
     if(tab === 'top' || tab === 'bear') softRender();
@@ -1973,7 +1977,7 @@ function planFor(r){
     : `Gdy cena spadnie poniżej najniższej ceny z ${days} ostatnich sesji (teraz ${num(x)}). Sprawdzaj ją wieczorem: gdy jest wyżej niż Twój stop, podnieś stop do niej. Stopu nigdy nie obniżaj.`;
   return {t: r.ticker, entry, N, exit, why: MOM[m.k][2].replace('⭐ ', ''), wait: m.k === 'wait'};
 }
-const planLine = r => { const P = planFor(r); if(!P) return ''; const c = planCalc(P.entry, P.N); return `<div class="mrow"><span>${P.wait ? 'Wejście po wybiciu' : 'Wejście'} <b>${num(P.entry)}</b></span><span>stop <b class="neg">${num(c.stop)}</b></span><span>kup <b>${c.q}</b> szt. za ${num(c.cost, 0)} $, ryzyko <b class="neg">${num(c.loss, 0)} $</b></span></div>`; };
+const planLine = r => { const P = planFor(r); if(!P) return ''; const c = planCalc(P.entry, P.N); return `<div class="mrow"><span>${P.wait ? 'Wejście po wybiciu' : 'Wejście'} <b>${num(P.entry)}</b></span><span>stop <b class="neg">${num(c.stop)}</b></span><span>kup <b>${c.q}</b> szt. po ${num(P.entry)} $ = razem ${num(c.cost, 0)} $, ryzyko <b class="neg">${num(c.loss, 0)} $</b></span></div>`; };
 const stopCell = r => { const P = planFor(r); return `<td>${P ? num(P.entry - 2 * P.N) : '<span class="mut">–</span>'}</td>`; };
 function planBox(P){
   const C = capInfo(), c = planCalc(P.entry, P.N, C), d = P.entry < 1 ? 4 : 2;
