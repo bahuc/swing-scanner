@@ -225,3 +225,26 @@ def test_nieznany_sektor_z_danych_terminala(sc, monkeypatch):
     monkeypatch.setitem(sc.PRO, "m", {"meta": {"MRVL": {"s": "Technology"}}})
     cache = {"MRVL": "-"}
     assert sc.fetch_sectors(["MRVL"], cache) == 1 and cache["MRVL"] == "Technology"
+
+
+def test_yahoo_dzialajacego_klucza_nie_wyrzuca(sc, monkeypatch):
+    """yfinance po błędzie jednej spółki kasował klucz i prosił o nowy, aż Yahoo przestawało je dawać (29.12, godzina bez kafelków)."""
+    import sys
+    import types
+
+    class Y:
+        def __init__(self, crumb):
+            self._crumb = crumb
+
+        def _set_cookie_strategy(self, strategy, have_lock=False):
+            self._crumb = None
+
+    data, yf = types.ModuleType("yfinance.data"), types.ModuleType("yfinance")
+    data.YfData = Y
+    monkeypatch.setitem(sys.modules, "yfinance", yf)
+    monkeypatch.setitem(sys.modules, "yfinance.data", data)
+    assert sc.yahoo_keep_session() and sc.yahoo_keep_session()
+    good, bad = Y("abc123XY"), Y("Too Many Requests")
+    good._set_cookie_strategy("csrf")
+    bad._set_cookie_strategy("csrf", have_lock=True)
+    assert good._crumb == "abc123XY" and bad._crumb is None

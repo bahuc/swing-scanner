@@ -52,7 +52,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.30"
+VERSION = "v25.31"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -730,8 +730,35 @@ def fetch_stocktwits_symbol(sym):
     }
 
 
-YSES = {"n": 0, "base": 0, "ts": 0.0, "lock": threading.Lock()}          # odnowienia sesji Yahoo w tym uruchomieniu
+YSES = {"n": 0, "base": 0, "fail": 0, "ts": 0.0, "lock": threading.Lock()}          # odnowienia sesji Yahoo w tym uruchomieniu
 YSES_MAX, YSES_PAUSE = 5, 900                      # po 5 nieudanych odnowieniach kwadrans przerwy i od nowa (przebieg trwa kilka godzin, blokada za liczbę zapytań mija)
+
+
+def crumb_ok(c):
+    """Czy to wygląda na klucz Yahoo, a nie na treść błędu (np. „Too Many Requests”), którą yfinance potrafi zapamiętać jako klucz."""
+    return isinstance(c, str) and 0 < len(c) <= 40 and not any(x in c for x in (" ", "<", "{"))
+
+
+def yahoo_keep_session():
+    """yfinance po każdej odpowiedzi z błędem (wystarczy jedna spółka, której już nie ma) wyrzuca ciasteczko i klucz i prosi o nowe.
+    Z serwera GitHuba nowych często nie dostaje („Crumb fetch rate-limited”) i padają notowania, kafelki i nazwy. Działającego klucza nie wyrzucamy.
+    Naprawdę zły klucz (401) nadal wymienia yahoo_reset()."""
+    try:
+        from yfinance.data import YfData
+        orig = YfData._set_cookie_strategy
+    except (ImportError, AttributeError):
+        print("  ! Yahoo: ta wersja yfinance nie pozwala pilnować klucza sesji.")
+        return False
+    if getattr(orig, "keeps", False):
+        return True
+
+    def keep(self, strategy, *args, **kwargs):
+        if crumb_ok(getattr(self, "_crumb", None)):
+            return None
+        return orig(self, strategy, *args, **kwargs)
+    keep.keeps = True
+    YfData._set_cookie_strategy = keep
+    return True
 
 
 def yahoo_reset(seen):
@@ -763,7 +790,10 @@ def yahoo_get(url, params):
     from yfinance.data import YfData
     for i in range(3):
         seen = YSES["n"]
-        r = YfData().get(url, params=params)
+        y = YfData()
+        if getattr(y, "_crumb", None) is not None and not crumb_ok(y._crumb):
+            y._crumb = None                                  # zamiast klucza zapamiętana treść błędu: pobierz klucz jeszcze raz
+        r = y.get(url, params=params)
         if getattr(r, "status_code", 200) != 401 or i == 2:
             return r
         try:
@@ -1989,7 +2019,11 @@ def yahoo_quotes(syms):
     """Notowania z Yahoo (v7/quote), 200 spółek na zapytanie. Osobna funkcja, żeby dało się ją podmienić w testach."""
     r = yahoo_get("https://query2.finance.yahoo.com/v7/finance/quote",
                   params={"symbols": ",".join(syms), "formatted": "false", "overnightPrice": "true"})
-    return r.json()["quoteResponse"]["result"]
+    try:
+        return r.json()["quoteResponse"]["result"]
+    except Exception:
+        YSES["fail"] += 1                                    # wieczorny skan z takimi brakami robimy drugi raz
+        raise
 
 
 def ext_check(base, price):
@@ -7539,6 +7573,9 @@ def reset_run_state():
 LOOP_MIN_LEFT = 120      # s: gdy do limitu zostało mniej, pętla nie zaczyna już nowego przebiegu
 
 
+FULL_TRIES, FULL_RETRY = 3, 30 * 60          # wieczorny skan: ile prób dziennie i jaka przerwa przed awaryjną
+
+
 def run_loop(args, out_dir):
     """Jedno uruchomienie GitHub Actions pracuje do args.loop_minutes minut i odświeża dane w pętli."""
     import copy
@@ -7552,7 +7589,7 @@ def run_loop(args, out_dir):
                 print(f"  ! kanał pominięty: {e.__class__.__name__}: {tg_redact(e)}")
     signals()                                   # przy starcie sprząta też sygnały wysłane bez spełnienia warunków
     last_quick = 0.0
-    full_tried = False
+    tries, tried_at = 0, 0.0                    # wieczorny pełny skan w tym uruchomieniu
     while True:
         left = (t_end - time.time()) / 60
         if left * 60 < LOOP_MIN_LEFT:
@@ -7566,16 +7603,26 @@ def run_loop(args, out_dir):
         today = dt.date.today().isoformat()
         try:
             d_et = now.date().isoformat()
-            need_full = False
+            need_full, state = False, {}
             if sess in ("after", "night") and now.time() >= session_close(now.date(), 15) and now.weekday() < 5:
                 meta = fb_get("swing/meta") or {}
-                need_full = meta.get("last_bar") != d_et and fb_get("swing/full_try") != d_et
-            if need_full and left >= 40 and not full_tried:
-                full_tried = True
-                fb_put("swing/full_try", d_et, critical=False)   # jedna próba dziennie z pętli
-                print(f"\n=== Pętla: dzienny pełny skan ({now:%H:%M} ET) ===")
+                state = fb_get("swing/full_state") or {}
+                state = state if state.get("d") == d_et else {}
+                first = meta.get("last_bar") != d_et and fb_get("swing/full_try") != d_et
+                # awaryjny: poprzedni się wywrócił albo Yahoo odmówiło części danych; po przerwie, najwyżej FULL_TRIES prób dziennie
+                again = bool(state) and state.get("n", 0) < FULL_TRIES and time.time() - state.get("ts", 0) >= FULL_RETRY and (
+                    bool(state.get("gap")) or (not state.get("done") and meta.get("last_bar") != d_et))
+                need_full = first or again
+            if need_full and left >= 40 and tries < FULL_TRIES and time.time() - tried_at >= FULL_RETRY:
+                n = state.get("n", 0) + 1
+                tries, tried_at = tries + 1, time.time()
+                fb_put("swing/full_try", d_et, critical=False)
+                fb_put("swing/full_state", {"d": d_et, "n": n, "ts": time.time(), "done": False}, critical=False)
+                print(f"\n=== Pętla: dzienny pełny skan ({now:%H:%M} ET{f', awaryjny, próba {n}' if n > 1 else ''}) ===")
                 a.mode = "full"
+                fails = YSES["fail"]
                 run_scan_once(a, out_dir, today)
+                fb_put("swing/full_state", {"d": d_et, "n": n, "ts": time.time(), "done": True, "gap": YSES["fail"] > fails}, critical=False)
                 (out_dir / ".continue").write_text("1")  # pełny skan kończy turę, a ceny po sesji i w nocy bierze od razu następna
                 break
             elif sess == "regular":
@@ -7696,6 +7743,8 @@ def main():
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     today = dt.date.today().isoformat()
+    if not args.demo:
+        yahoo_keep_session()
     if args.finviz_csv and args.finviz_url:
         sys.exit("Podaj tylko jedno: --finviz-csv albo --finviz-url.")
     if args.telegram_test:

@@ -8,13 +8,15 @@ import pytest
 def loop(sc, db, clock, monkeypatch, tmp_path):
     runs = []
 
-    def start(*when, minutes=330, scan_seconds=40):
+    def start(*when, minutes=330, scan_seconds=40, on_scan=None):
         clock.set(*when)
         (tmp_path / ".continue").unlink(missing_ok=True)          # każde uruchomienie na GitHubie zaczyna z pustym folderem
 
         def scan(a, out, today):
             runs.append((a.mode, clock.now().strftime("%H:%M")))
             clock.advance(scan_seconds)
+            if on_scan:
+                on_scan(a.mode)
 
         def live(a):
             runs.append(("live", clock.now().strftime("%H:%M")))
@@ -163,3 +165,39 @@ def test_po_zamknieciu_bez_czasu_na_pelny_skan_rusza_nastepna_tura(loop, db):
     db.put("swing/meta", {"last_bar": "2026-12-22"})
     runs, cont = loop(2026, 12, 23, 15, 50, 0, minutes=30)
     assert cont and [k for k, _ in runs if k == "full"] == []
+
+
+def test_awaryjny_skan_gdy_wieczorny_sie_wywroci(loop, db):
+    db.put("swing/meta", {"last_bar": "2026-12-22"})
+
+    def boom(mode):
+        if mode == "full":
+            raise RuntimeError("Yahoo nie odpowiada")
+
+    runs = loop(2026, 12, 23, 16, 15, 30, on_scan=boom)[0]
+    full = [t for m, t in runs if m == "full"]
+    assert len(full) == 3 and db.get("swing/full_state")["n"] == 3 and not db.get("swing/full_state")["done"]          # trzy próby co pół godziny i koniec
+    a, b = (int(x[:2]) * 60 + int(x[3:]) for x in full[:2])
+    assert b - a >= 30
+    runs.clear()
+    assert [m for m, _ in loop(2026, 12, 23, 19, 0, 0, on_scan=boom)[0] if m == "full"] == []                         # następne uruchomienie też pamięta limit
+
+
+def test_awaryjny_skan_gdy_yahoo_odmowilo_czesci_danych(loop, sc, db, monkeypatch):
+    db.put("swing/meta", {"last_bar": "2026-12-22"})
+    monkeypatch.setitem(sc.YSES, "fail", 0)
+
+    def refused(mode):
+        if mode == "full":
+            sc.YSES["fail"] += 1
+            db.put("swing/meta", {"last_bar": "2026-12-23"})
+
+    runs = loop(2026, 12, 23, 16, 30, 0, on_scan=refused)[0]
+    assert runs == [("full", "16:30")] and db.get("swing/full_state")["gap"]
+    runs.clear()
+    assert {m for m, _ in loop(2026, 12, 23, 16, 40, 0, minutes=10)[0]} == {"ext"}                                   # za wcześnie na powtórkę
+    runs.clear()
+    loop(2026, 12, 23, 17, 5, 0)
+    assert runs[0] == ("full", "17:05") and db.get("swing/full_state") == {"d": "2026-12-23", "n": 2, "ts": db.get("swing/full_state")["ts"], "done": True, "gap": False}
+    runs.clear()
+    assert [m for m, _ in loop(2026, 12, 23, 18, 0, 0)[0] if m == "full"] == []                                         # komplet: koniec powtórek
