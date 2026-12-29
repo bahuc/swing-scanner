@@ -201,6 +201,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
                        capture_output=True, text=True, timeout=90)
     assert p.returncode == 0, p.stderr
     Path(shots, "out.json").write_text(p.stdout)          # do podglądu, gdy coś się nie zgadza
+    Path(shots, "page.json").write_text(p.stdout)          # cały wynik do wglądu, gdy pytest utnie różnicę
     out = json.loads(p.stdout)
     assert out["errors"] == []
     assert out["secAsk"] == 0                              # strona nie pyta SEC sama: przeglądarka i tak nie dostałaby odpowiedzi
@@ -258,7 +259,8 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     assert tm.pop("bad") == [] and tm.pop("er") == " 2024 2025 2026|1 kw. do 03 1.00 2.00 3.00|2 kw. do 06 1.10 2.10 3.10|3 kw. do 09 1.20 2.20 3.20|4 kw. do 12 1.30 2.30 4.00*|Rok 4.60 8.60 13.00*"
     assert tm == {"errs": 19, "spx": True, "heat": True, "news": [2, 1, 1, 1], "topic": 1, "nvda": "NVDA", "filter": [True, True, True, 2], "sort": True, "col": ["dc", True], "fdel": True, "file": "filtr-spolek.csv", "csv": [True, True],
                   "up": "AAA", "dn": "Spadają", "list": ["AAA,AAB,AAC", True, "o0", 0], "mine": "AAA,AAB", "ev": [4, 2, 1, True, 2], "cal": True, "eco": "Inflacja CPI, rok|3.1", "none": True, "hits": "AAA", "cmd": ["mapa", None], "cmd2": ["AAB", "finanse", True],
-                  "facts": [True, True], "asof": "Raport finansowy: kwartał do 30.09.2026 Następne wyniki: 25.12.2026 Cena: 24.12, 15:09 Wycena i analitycy: 21.12.2026",
+                  "facts": [True, True], "dates": "Cena 24.12, 15:09 sprawdzone: na żywo | Punkty ze skanera (Score) sesja 23.12.2026 sprawdzone: 24.12, 15:00 | Ocena raportu wyniki ogłoszone 28.10.2026, kwartał do 30.09.2026 sprawdzone: 24.12, 13:15 | Ryzyka z raportu rocznego raport z 20.02.2026, rok do 31.12.2025 sprawdzone: 23.12, 21:31 | Sprawozdania i prognozy kwartał do 30.09.2026 sprawdzone: 24.12.2026 | Gotówka, dodruk, dług raport do 30.09.2026 sprawdzone: 21.12.2026 | Lista raportów do SEC ostatni dokument z 20.12.2026 sprawdzone: 21.12.2026 | Wycena, analitycy, właściciele stan na 21.12.2026 sprawdzone: 21.12.2026 | Newsy najnowszy z 24.12, 12:50 sprawdzone: 3 godz. temu",
+                  "asof": "Raport finansowy: kwartał do 30.09.2026 Następne wyniki: 25.12.2026 Cena: 24.12, 15:09 Wycena i analitycy: 21.12.2026",
                   "filed": ["Raport finansowy: kwartał do 30.09.2026, złożony 05.11.2026", "Raport finansowy: kwartał do 30.09.2026, złożony 05.11.2026 | Uwaga: nowszy raport złożony 04.02.2027, jego liczb jeszcze nie mam"], "web": False, "own": True, "chart": True, "keep": True, "news1": "https:", "fa": "Zysk brutto 53.0 50.0 51.0 52.0", "fcf": "Wolna gotówka 20.0 20.0 20.0 20.0", "fy": "Gotówka z działalności 120.0 120.0", "beta": True,
                   "cmp": "AAA,SPY,XLK", "cmp2": [4, 4, 3], "hp": True, "draw": [1, 1, 0], "rsi": True, "net": True, "cf": [4, True], "back": True, "from": True, "xss": True}
     assert out["plan"] == {"calc": [2, 240, 110, 20], "frac": 0.2, "cash": 8, "def": [1000, 1000], "risk": True, "base": [1000, 1000, 800, 640, 800, 1000, 1000],

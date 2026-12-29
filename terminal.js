@@ -351,24 +351,41 @@ function coHead(t, o, small){
   return `<div class="coh"><div><b>${esc(n || t)}</b><div class="mut">${[f.sec || (r && r.s) ? esc(sPL(f.sec || r.s)) : '', f.ind || (r && r.i) ? esc(iPL(f.ind || r.i)) : ''].filter(Boolean).join(' · ')}</div></div><div><b class="cop">${pxF('c:' + t, p, px(p))}</b><div><b class="${cz(chg)}">${chg == null ? '' : spct(chg, 2)}</b> <span class="mut">${live ? 'na żywo' : c.t ? esc(lt(c.t)) : ''}</span></div></div></div>${small ? kv(coKv(o)) : ''}`;
 }
 const finOf = t => lz('fin/' + encodeURIComponent(t), 1);
+function finWhen(t){          // ostatni raport finansowy w naszych danych: undefined = ładuję, null = brak, inaczej {d, yr, own, nw, stale}
+  const F = finOf(t); if(F === undefined) return undefined;
+  const q = arr(F && F.q), y = arr(F && F.y), yr = !q.length, d = yr ? y[y.length - 1] : q[q.length - 1]; if(!d) return null;
+  const R = arr((subOf(t) || {}).r).filter(x => /^(10-[QK]|20-F|40-F)$/.test(x[0]) && x[1] > d), gap = x => (Date.parse(x[1]) - Date.parse(d)) / 864e5;          // od najnowszego
+  const own = R.filter(x => gap(x) <= (yr ? 150 : 108)).pop(), nw = !yr && R.find(x => /^10-/.test(x[0]) && gap(x) > 108);          // następny kwartał składa się najwcześniej ok. 110 dni po końcu poprzedniego
+  return {d, yr, own: own && own[1], nw: nw && nw[1], stale: Date.now() - Date.parse(d) > (yr ? 500 : 200) * 864e5};
+}
 function coAsOf(t, o){          // pasek pod nagłówkiem spółki: z kiedy są dane pokazane w oknach
   const {c, f, live, z} = o; if(!z || z.wait) return '';
-  const F = finOf(t), now = Date.now(), old = (d, n) => now - Date.parse(d) > n * 864e5, it = (l, v, w) => `<span${w ? ' class="warnc"' : ''}>${l} <b>${v}</b></span>`, out = [];
-  if(F === undefined) out.push(it('Raport finansowy:', 'ładuję…'));
+  const W = finWhen(t), now = Date.now(), it = (l, v, w) => `<span${w ? ' class="warnc"' : ''}>${l} <b>${v}</b></span>`, out = [];
+  if(W === undefined) out.push(it('Raport finansowy:', 'ładuję…'));
+  else if(!W) out.push(it('Raport finansowy:', 'brak w SEC'));
   else {
-    const q = arr(F && F.q), y = arr(F && F.y), yr = !q.length, d = yr ? y[y.length - 1] : q[q.length - 1];
-    if(!d) out.push(it('Raport finansowy:', 'brak w SEC'));
-    else {
-      const R = arr((subOf(t) || {}).r).filter(x => /^(10-[QK]|20-F|40-F)$/.test(x[0]) && x[1] > d), gap = x => (Date.parse(x[1]) - Date.parse(d)) / 864e5;          // od najnowszego
-      const own = R.filter(x => gap(x) <= (yr ? 150 : 108)).pop(), nw = !yr && R.find(x => /^10-/.test(x[0]) && gap(x) > 108), stale = old(d, yr ? 500 : 200);          // następny kwartał składa się najwcześniej ok. 110 dni po końcu poprzedniego
-      out.push(it('Raport finansowy:', `${yr ? 'rok' : 'kwartał'} do ${dmr(d)}${own ? `, złożony ${dmr(own[1])}` : ''}${stale ? ' (stary)' : ''}`, stale));
-      if(nw) out.push(it('Uwaga:', `nowszy raport złożony ${dmr(nw[1])}, jego liczb jeszcze nie mam`, 1));
-    }
+    out.push(it('Raport finansowy:', `${W.yr ? 'rok' : 'kwartał'} do ${dmr(W.d)}${W.own ? `, złożony ${dmr(W.own)}` : ''}${W.stale ? ' (stary)' : ''}`, W.stale));
+    if(W.nw) out.push(it('Uwaga:', `nowszy raport złożony ${dmr(W.nw)}, jego liczb jeszcze nie mam`, 1));
   }
   const ne = f.ne && f.ne.d * 1000; if(ne > now - 864e5) out.push(it('Następne wyniki:', `${f.ne.est ? 'ok. ' : ''}${dmr(new Date(ne).toISOString().slice(0, 10))}`));
   const ts = live ? live.ts : c.t; if(ts) out.push(it('Cena:', esc(lt(ts))));
-  if(f.d) out.push(it('Wycena i analitycy:', dmr(f.d), old(f.d, 30)));
+  if(f.d) out.push(it('Wycena i analitycy:', dmr(f.d), now - Date.parse(f.d) > 30 * 864e5));
   return `<div class="asof" aria-label="Z kiedy są dane">${out.join('')}</div>`;
+}
+function coDates(t, o){          // okno Opis: każda grupa danych, z kiedy jest i kiedy skaner ostatnio ją sprawdzał
+  const {c, f, live, z, s, r} = o, k = encodeURIComponent(t), now = Date.now(), old = (d, n) => !!d && now - Date.parse(d) > n * 864e5, W = finWhen(t), R = rapOf(t), Y = ryOf(t), K = kapOf(t), S = subOf(t);
+  const fi = lz('fin_idx/' + k), rt = lz('rapm/ts'), yt = lz('ryz/ts'), ts = live ? live.ts : c.t, wait = '<span class="mut">ładuję…</span>', L = [];
+  L.push(['Cena', ts ? esc(lt(ts)) : null, live ? 'na żywo' : null]);
+  if(s && DATA) L.push(['Punkty ze skanera (Score)', DATA.last_bar ? 'sesja ' + dmr(DATA.last_bar) : null, DATA.generated_ts ? esc(lt(DATA.generated_ts)) : null]);
+  L.push(['Ocena raportu', R ? `wyniki ogłoszone ${dmr(R[0])}, kwartał do ${dmr(R[1])}` : rapAll() === undefined ? wait : 'brak oceny', R && rt ? esc(lt(rt)) : null, R && W && !W.yr && R[1] < W.d ? 'mam już nowszy kwartał' : '']);
+  L.push(['Ryzyka z raportu rocznego', Y ? `raport z ${dmr(Y[0])}, rok do ${dmr(Y[1])}` : ryAll() === undefined ? wait : 'brak raportu rocznego', Y && yt ? esc(lt(yt)) : null, Y && old(Y[1], 500) ? 'stary raport' : '']);
+  L.push(['Sprawozdania i prognozy', W === undefined ? wait : !W ? 'brak w SEC' : `${W.yr ? 'rok' : 'kwartał'} do ${dmr(W.d)}${W.own ? ', złożony ' + dmr(W.own) : ''}`, typeof fi === 'string' ? dmr(fi) : null, !W ? '' : W.nw ? `nowszy raport złożony ${dmr(W.nw)}, jego liczb jeszcze nie mam` : W.stale ? 'stary raport' : '']);
+  L.push(['Gotówka, dodruk, dług', K === undefined ? wait : K && K.q ? 'raport do ' + dmr(K.q) : 'brak danych', K && K.d ? dmr(K.d) : null, !K || !K.q ? '' : W && !W.yr && K.q < W.d ? 'mam już nowszy kwartał' : old(K.q, 250) ? 'stary raport' : '']);
+  L.push(['Lista raportów do SEC', S === undefined ? wait : S && arr(S.r).length ? 'ostatni dokument z ' + dmr(S.r[0][1]) : 'brak listy', S && S.d ? dmr(S.d) : null, S && old(S.d, 30) ? 'dawno nie sprawdzana' : '']);
+  L.push(['Wycena, analitycy, właściciele', f.d ? 'stan na ' + dmr(f.d) : 'brak danych', f.d ? dmr(f.d) : null, old(f.d, 30) ? 'dawno nie sprawdzane' : '']);
+  if(r && r.si != null && SCR && SCR.sd) L.push(['Shorty (FINRA)', 'stan na ' + dmr(SCR.sd), null, old(SCR.sd, 45) ? 'stare dane' : '']);
+  if(z && !z.wait) L.push(['Newsy', arr(z.news).length ? 'najnowszy z ' + esc(lt(Math.max(...z.news.map(n => n.ts || 0)))) : 'brak newsów', z.nts ? agoS(z.nts) + ' temu' : null]);
+  return X('Z KIEDY SĄ DANE', 'data danych i ostatnie sprawdzenie', `<ul class="asofl">${L.map(([a, b, d, w]) => `<li${w ? ' class="warnc"' : ''}><span>${a}</span><div><b>${b ?? '–'}</b>${w ? `<small class="warnc">${w}</small>` : ''}${d ? `<small>sprawdzone: ${d}</small>` : ''}</div></li>`).join('')}</ul><div class="note">Na żółto: dane mogą być nieaktualne. Daty raportów są z SEC, cena i wycena z Yahoo.</div>`);
 }
 const FR = [['WYNIKI', [['rev', 'Sprzedaż', 1], ['cogs', 'Koszt wytworzenia'], ['gp', 'Zysk brutto', 1], ['rd', 'Badania i rozwój'], ['sga', 'Sprzedaż i administracja'], ['op', 'Zysk operacyjny', 1], ['int', 'Odsetki'], ['tax', 'Podatek'], ['ni', 'Zysk netto', 1], ['eps', 'Zysk na akcję'], ['sh', 'Liczba akcji, mln']]],
   ['MAJĄTEK I DŁUGI', [['as', 'Majątek razem', 1], ['ca', 'Majątek obrotowy'], ['cash', 'Gotówka'], ['sti', 'Krótkie lokaty'], ['ar', 'Należności od klientów'], ['inv', 'Zapasy'], ['ppe', 'Fabryki i sprzęt'], ['gw', 'Wartość firmy (goodwill)'], ['li', 'Zobowiązania razem', 1], ['cl', 'Do spłaty w rok'], ['ap', 'Długi wobec dostawców'], ['std', 'Dług krótki'], ['ltd', 'Dług długi'], ['eq', 'Kapitał własny', 1], ['re', 'Zyski zatrzymane']]],
@@ -759,7 +776,7 @@ function wKredyt(A){
 const WC = {
   opis: ['Opis', 'DES', (A, t) => { const o = coOf(t), {c, f, r, z, p} = o; if(z && !z.wait && !z.co && !z.fund && !r && !o.s) return tmPut(A, `<div class="empty">${z.err ? 'Nie udało się pobrać karty. Sprawdź internet i spróbuj jeszcze raz.' : 'Nie mam karty tej spółki. Karty są dla firm z USA z obrotem ponad 5 mln $ dziennie i odświeżają się przy każdym skanie.'}</div>`);
     const F = tmFacts(p, c, f, t), cur = f.cur && f.cur !== 'USD' ? ' ' + esc(f.cur) : ' $', web = /^https?:\/\//.test(f.web || '') ? f.web : '', ev = EV ? EV.rows.filter(x => x[1] === t) : [], I = f.ind || (r && r.i), peers = r && I && SCR ? SCR.R.filter(x => x.t !== t && x.i === r.i && x.m).sort((a, b) => Math.abs(Math.log(a.m / (r.m || 1))) - Math.abs(Math.log(b.m / (r.m || 1)))).slice(0, 8) : [];
-    tmPut(A, `<div class="wcols two">${X('WYKRES', '6 miesięcy', `<div class="dr" data-dr="chart" data-mini="1" data-t="${esc(t)}" style="height:260px"></div>`, {go: 'c:wykres'})}${X('NAJWAŻNIEJSZE', '', kv(coKv(o)))}
+    tmPut(A, `<div class="wcols two">${X('WYKRES', '6 miesięcy', `<div class="dr" data-dr="chart" data-mini="1" data-t="${esc(t)}" style="height:260px"></div>`, {go: 'c:wykres'})}${X('NAJWAŻNIEJSZE', '', kv(coKv(o)))}${coDates(t, o)}
       ${F.length ? X('W SKRÓCIE', 'fakty z danych, nie porada', `<ul class="tmf">${F.map(([k, x]) => `<li class="${k === 1 ? 'ok' : k === 0 ? 'no' : ''}">${x}</li>`).join('')}</ul>`) : ''}${arr(f.q).length ? X('OSTATNIE WYNIKI', `mld${cur}`, qMini(f), {go: 'c:finanse'}) : ''}${ev.length ? X('ZDARZENIA', 'ostatnie 14 dni', `<ul class="wev">${ev.slice(0, 8).map(evRow).join('')}</ul>`, {go: 'c:raporty'}) : ''}
       ${X('FIRMA', '', kv([['Szef', f.ceo && esc(f.ceo)], ['Siedziba', f.hq && esc(f.hq)], ['Kraj', f.land && esc(lPL(f.land))], ['Pracownicy', f.emp && big$(f.emp, 0)], ['Giełda', c.ex && esc(c.ex)], ['Strona', web && `<a href="${esc(web)}" target="_blank" rel="noopener noreferrer">${esc(web.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a>`], ['Liczba akcji', f.so && big(f.so)], ['Akcje w obiegu', f.fl && big(f.fl)], ['Mają szefowie', f.ins != null ? pct(f.ins) : null], ['Mają fundusze', f.inst != null ? pct(f.inst, 0) : null]]) + (f.about ? `<p lang="en">${esc(f.about)}</p>` : ''))}
       ${X('WYCENA', '', kv([['Wartość z długiem (EV)', f.ev && big(f.ev) + ' $'], ['EV / EBITDA', f.eve != null ? num(f.eve, 1) : null], ['EV / sprzedaż', f.evr != null ? num(f.evr, 1) : null], ['Cena / sprzedaż', f.ps != null ? num(f.ps, 1) : r && r.ps != null ? num(r.ps, 1) : null], ['Cena / majątek', c.pb != null ? num(c.pb, 1) : null], ['Sprzedaż w roku', f.rev ? big(f.rev) + cur : r && r.r ? big(r.r) + ' $' : null], ['Zysk w roku', r && r.e != null ? big(r.e) + ' $' : null, r && r.e < 0 ? 'neg' : ''], ['Marża brutto', f.gm != null ? pct(f.gm, 0) : null], ['Marża zysku', f.pm ? pct(f.pm, 0) : null], ['Zwrot z kapitału', f.roe != null ? pct(f.roe, 0) : null], ['Gotówka', f.cash != null ? big(f.cash) + cur : null], ['Dług', f.debt != null ? big(f.debt) + cur : null], ['Beta', f.beta != null ? num(f.beta, 2) : null]]))}
