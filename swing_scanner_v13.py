@@ -6526,26 +6526,33 @@ def risk_base(acc, closed, year):
 PUBLIC = {"on": False}                             # True tylko podczas układania wiadomości na kanał
 
 
+def qty_of(x):
+    return math.floor(x + 1e-9) if x >= 1 else math.floor(x * 1000) / 1000
+
+
+def plan_qty(price, n, acc, careful):
+    """Dwie linie: kupno za cały kapitał i ostrożne (strata na stopie ok. 2% kapitału). Gdy wychodzi to samo, zostaje jedna."""
+    full = qty_of(acc / price)
+    line = lambda name, q: f"\n   • {name}: {q:g} szt. = {q * price:.0f} $, strata na stopie ok. {q * 2 * n:.0f} $" + (" (ułamek akcji)" if q < 1 else "")
+    return line("za całość", full) + (line("ostrożnie", careful) if careful < full else "")
+
+
 def plan_text(price, n):
-    """Plan do wiadomości: wejście, cena wyjścia gdy się nie uda (stop 2N), ile kupić przy ryzyku 2% kapitału i strata, gdyby włożyć całość."""
+    """Plan do wiadomości: wejście, cena wyjścia gdy się nie uda (stop 2N), ile kupić za cały kapitał i ostrożnie, z kwotą straty na stopie."""
     d = 4 if price < 1 else 2
     stop = price - 2 * n
     buy = f"   🟢 Wejście: {price:.{d}f} $\n"
     if not n or stop <= 0:
         return buy + "   🔴 Stop: zbyt duże wahania, brak sensownego poziomu"
+    out = f"{buy}   🔴 Jak się nie uda, wyjdź po: {stop:.{d}f} $ (−{2 * n / price * 100:.1f}%)\n"
     if PUBLIC["on"]:                                   # na kanał bez kapitału i strat właściciela
-        q = min(CAPITAL * RISK_1N / 100 / n, CAPITAL / price)
-        q = math.floor(q + 1e-9) if q >= 1 else math.floor(q * 1000) / 1000
-        return (f"{buy}   🔴 Jak się nie uda, wyjdź po: {stop:.{d}f} $ (−{2 * n / price * 100:.1f}%)\n"
-                f"   Przykład dla {CAPITAL:.0f} $: {q:g} szt. po {price:.{d}f} $ = razem {q * price:.0f} $, strata na stopie ok. {q * 2 * n:.0f} $" + (" (ułamek akcji)" if q < 1 else ""))
+        q = qty_of(min(CAPITAL * RISK_1N / 100 / n, CAPITAL / price))
+        return f"{out}   Przykład dla {CAPITAL:.0f} $, kupno po {price:.{d}f} $:" + plan_qty(price, n, CAPITAL, q)
     acc, risk = USER_STATE.get("acc") or CAPITAL, USER_STATE.get("risk") or RISK_1N
     base = risk_base(acc, USER_STATE.get("closed") or [], now_eastern().year)
-    q = min(base * risk / 100 / n, acc / price)
-    q = math.floor(q + 1e-9) if q >= 1 else math.floor(q * 1000) / 1000
-    return (f"{buy}   🔴 Jak się nie uda, wyjdź po: {stop:.{d}f} $ (−{2 * n / price * 100:.1f}%)\n"
-            f"   Masz {acc:.0f} $: kup {q:g} szt. po {price:.{d}f} $ = razem {q * price:.0f} $, strata na stopie ok. {q * 2 * n:.0f} $" + (" (ułamek akcji)" if q < 1 else "")
-            + f"\n   Przy kupnie za całe {acc:.0f} $: strata ok. {acc * 2 * n / price:.0f} $"
-            + (f"\n   Po stratach liczę od {base:.0f} $" if base < acc else ""))
+    q = qty_of(min(base * risk / 100 / n, acc / price))
+    return (f"{out}   Masz {acc:.0f} $, kupno po {price:.{d}f} $:" + plan_qty(price, n, acc, q)
+            + (f"\n   Po stratach ostrożną ilość liczę od {base:.0f} $" if base < acc else ""))
 
 
 def moment_alerts(res, watch):

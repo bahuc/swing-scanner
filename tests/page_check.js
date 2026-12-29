@@ -291,7 +291,7 @@ srv.listen(0, '127.0.0.1', async () => {
       const r = {}, was = ST, C = {acc: 1000, base: 1000, free: 1000, usd1N: 10}, c = planCalc(120, 5, C), m = Date.now(); r.calc = [c.q, c.cost, c.stop, c.loss]; r.frac = planCalc(2000, 50, C).q; r.cash = planCalc(120, .5, C).q;
       ST = {watch: {}, trades: {}, cfg: {}}; r.def = [ACC(), capInfo().base];
       const b = document.createElement('div'); b.innerHTML = planBox({t: 'ZZZ', entry: 120, N: 5, why: 'dobry czas', exit: 'x'}); $('#rArea').append(b); r.risk = b.textContent.includes('ok. 20 $ (2.0% kapitału)');
-      const i = b.querySelector('.planAmt'); i.value = 2400; i.dispatchEvent(new Event('change', {bubbles: true})); r.amt = b.textContent.includes('4 (480 $)') && ACC() === 2400 && TT.acc === 2400;
+      const i = b.querySelector('.planAmt'); i.value = 2400; i.dispatchEvent(new Event('change', {bubbles: true})); r.amt = b.textContent.includes('4 szt. (480 $)') && b.textContent.includes('Za całość:') && ACC() === 2400 && TT.acc === 2400;
       const y = todayISO().slice(0, 4), T = (t, q, sc, xp) => ({t, sd: 'L', en: 10, st: 8, q, sc, xp, cd: xp ? y + '-01-02' : null, m}), base = pl => riskBase(1000, pl.map((x, k) => [y + '-01-0' + (k + 1), x]), y).base;
       r.base = [base([]), base([-99]), base([-100]), base([-100, -80]), base([-100, 99]), base([-100, 100]), riskBase(1000, [['2001-01-01', -500]], y).base].map(Math.round);
       ST = {watch: {}, cfg: {}, trades: {a: T('QQA', 40, 'Technology'), b: T('QQB', 20, 'Technology'), c: T('QQC', 40, 'Consumer Cyclical')}}; r.lim = [limitsFor('QQA', 1, 'Technology').length, limitsFor('QQX', 1, 'Technology').length, limitsFor('QQX', 1, 'Healthcare').length, limitsFor('QQX', 3, 'Healthcare').length];

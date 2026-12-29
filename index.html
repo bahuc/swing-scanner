@@ -1977,13 +1977,17 @@ function planFor(r){
     : `Gdy cena spadnie poniżej najniższej ceny z ${days} ostatnich sesji (teraz ${num(x)}). Sprawdzaj ją wieczorem: gdy jest wyżej niż Twój stop, podnieś stop do niej. Stopu nigdy nie obniżaj.`;
   return {t: r.ticker, entry, N, exit, why: MOM[m.k][2].replace('⭐ ', ''), wait: m.k === 'wait'};
 }
-const planLine = r => { const P = planFor(r); if(!P) return ''; const c = planCalc(P.entry, P.N); return `<div class="mrow"><span>${P.wait ? 'Wejście po wybiciu' : 'Wejście'} <b>${num(P.entry)}</b></span><span>stop <b class="neg">${num(c.stop)}</b></span><span>kup <b>${c.q}</b> szt. po ${num(P.entry)} $ = razem ${num(c.cost, 0)} $, ryzyko <b class="neg">${num(c.loss, 0)} $</b></span></div>`; };
+function fullCalc(P, C = capInfo()){          // to samo za cały kapitał: ile akcji i ile strata na stopie
+  const q = qty(C.acc / P.entry);
+  return {q, cost: q * P.entry, loss: P.entry - 2 * P.N > 0 ? q * 2 * P.N : q * P.entry};
+}
+const planLine = r => { const P = planFor(r); if(!P) return ''; const C = capInfo(), c = planCalc(P.entry, P.N, C), full = fullCalc(P, C); return `<div class="mrow"><span>${P.wait ? 'Wejście po wybiciu' : 'Wejście'} <b>${num(P.entry)}</b></span><span>stop <b class="neg">${num(c.stop)}</b></span>${full.q > c.q ? `<span>za całe ${num(C.acc, 0)} $: <b>${full.q}</b> szt., strata na stopie ok. <b class="neg">${num(full.loss, 0)} $</b></span><span>ostrożnie:` : '<span>kup'} <b>${c.q}</b> szt. po ${num(P.entry)} $ = razem ${num(c.cost, 0)} $, strata na stopie ok. <b class="neg">${num(c.loss, 0)} $</b></span></div>`; };
 const stopCell = r => { const P = planFor(r); return `<td>${P ? num(P.entry - 2 * P.N) : '<span class="mut">–</span>'}</td>`; };
 function planBox(P){
-  const C = capInfo(), c = planCalc(P.entry, P.N, C), d = P.entry < 1 ? 4 : 2;
+  const C = capInfo(), c = planCalc(P.entry, P.N, C), full = fullCalc(P, C), d = P.entry < 1 ? 4 : 2;
   return `<div class="plan" data-plan='${esc(JSON.stringify(P)).replace(/'/g, '&#39;')}'><div class="row">Mój kapitał <input class="planAmt" id="planAmt_${esc(P.t)}" type="number" min="100" step="100" value="${C.acc}" style="width:90px"> $</div>
-    <div class="kv"><div><span>${P.buzz ? 'Cena teraz:' : P.wait ? 'Wejście po wybiciu:' : 'Wejście teraz:'}</span> <b>${num(P.entry, d)}</b></div><div><span>Ile akcji:</span> <b>${c.q}</b> (${num(c.cost, 0)} $)</div>
-    <div><span>Stop loss (2N):</span> <b class="neg">${c.ok ? num(c.stop, d) : 'brak sensownego'}</b> (−${pct(c.pct)})</div><div><span>Strata na stopie:</span> <b class="neg">ok. ${num(c.loss, 0)} $</b> (${pct(c.loss / C.acc, 1)} kapitału)</div></div>
+    <div class="kv"><div><span>${P.buzz ? 'Cena teraz:' : P.wait ? 'Wejście po wybiciu:' : 'Wejście teraz:'}</span> <b>${num(P.entry, d)}</b></div><div><span>${full.q > c.q ? 'Ostrożnie' : 'Ile akcji'}:</span> <b>${c.q}</b> szt. (${num(c.cost, 0)} $)</div>
+    <div><span>Stop loss (2N):</span> <b class="neg">${c.ok ? num(c.stop, d) : 'brak sensownego'}</b> (−${pct(c.pct)})</div><div><span>Strata na stopie:</span> <b class="neg">ok. ${num(c.loss, 0)} $</b> (${pct(c.loss / C.acc, 1)} kapitału)</div>${full.q > c.q ? `<div><span>Za całość:</span> <b>${full.q}</b> szt. (${num(full.cost, 0)} $), strata na stopie <b class="neg">ok. ${num(full.loss, 0)} $</b></div>` : ''}</div>
     ${priceNote(P)}${capNote(C)}${limNote(P.t, c.units, P.sec)}${c.q > 0 && c.q < 1 ? '<div class="note warnc">Wychodzi mniej niż 1 akcja. Potrzebny broker, który sprzedaje ułamki akcji. Kupno całej akcji przekroczyłoby Twoje ryzyko.</div>' : ''}${c.cash ? '<div class="note">Liczbę akcji ogranicza tu wolna gotówka, nie ryzyko.</div>' : ''}
     ${P.exit ? `<div style="margin-top:6px"><span class="mut">Kiedy wyjść:</span> ${P.exit}</div>` : ''}
     <div class="note">Liczba akcji jest dobrana tak, żeby na stopie stracić najwyżej ${num(RISK1N() * 2, 1)}% kapitału, jak u Żółwi. ${P.buzz ? 'To tylko wyliczenie, nie sygnał wejścia. ' : ''}N to przeciętny dzienny ruch ceny z ok. 20 dni. ${P.buzz ? 'Małe spółki często otwierają się z luką, więc strata bywa dużo większa niż na stopie.' : 'Przy luce cenowej strata może być większa.'}</div>

@@ -328,7 +328,7 @@ def test_alert_dobry_czas_ze_stopem(sc, clock):
     clock.set(2026, 12, 23, 11, 0)
     f = lambda **ch: sc.moment_alerts([dict(GOOD, **ch)], set())
     key, text = f()[0]
-    assert key == "moment:ok:AAA" and "🟢 Wejście: 20.00 $\n   🔴 Jak się nie uda, wyjdź po: 18.00 $ (−10.0%)\n   Masz 1000 $: kup 10 szt. po 20.00 $ = razem 200 $, strata na stopie ok. 20 $\n   Przy kupnie za całe 1000 $: strata ok. 100 $\n" in text
+    assert key == "moment:ok:AAA" and "🟢 Wejście: 20.00 $\n   🔴 Jak się nie uda, wyjdź po: 18.00 $ (−10.0%)\n   Masz 1000 $, kupno po 20.00 $:\n   • za całość: 50 szt. = 1000 $, strata na stopie ok. 100 $\n   • ostrożnie: 10 szt. = 200 $, strata na stopie ok. 20 $\n" in text
     assert f(moment="dip") == [] and f(score=49.0) == [] and f(moment="far") == []
     live = lambda p, **k: {"p": p, "prev": 20, "hi": p, "ts": clock.t, **k}
     assert "Wejście: 20.40 $" in f(live=live(20.4))[0][1]                                       # wybicie na żywo, cena blisko
@@ -336,7 +336,8 @@ def test_alert_dobry_czas_ze_stopem(sc, clock):
     assert f(live=live(20.4), earnings_days=3) == []
     risky = dict(moment_why="wybicie, a cena jest blisko", lf=["hivol"])
     assert f(**risky) == [] and "✔ historia na plus: duży obrót" in f(**dict(risky, lf=["hivol", "big"]))[0][1]
-    assert "brak sensownego" in sc.plan_text(1.0, 0.6) and "kup 0.2 szt. po 2000.00 $ = razem 400 $, strata na stopie ok. 20 $ (ułamek akcji)" in sc.plan_text(2000, 50)
+    assert "brak sensownego" in sc.plan_text(1.0, 0.6) and "• za całość: 0.5 szt. = 1000 $, strata na stopie ok. 50 $ (ułamek akcji)\n   • ostrożnie: 0.2 szt. = 400 $, strata na stopie ok. 20 $ (ułamek akcji)" in sc.plan_text(2000, 50)
+    assert sc.plan_text(100, 0.5).count("•") == 1          # mała zmienność: ostrożnie i za całość to to samo
     assert [k for k, _ in sc.moment_alerts([dict(GOOD, score=10.0)], {"AAA"})] == ["moment:ok:AAA"]
 
 
@@ -845,8 +846,8 @@ def test_kapital_i_straty_jak_u_zolwi(sc, db, clock, monkeypatch):
     db.put("user/abc/state", json.dumps({"watch": {}, "trades": tr, "cfg": {"acc": {"v": 500, "m": 1}, "risk": {"v": 99, "m": 1}}}))
     sc.load_user_state()
     assert (sc.USER_STATE["acc"], sc.USER_STATE["risk"], sc.USER_STATE["closed"]) == (500, None, [("2026-12-01", -100)])
-    assert sc.plan_text(10, 0.5) == ("   🟢 Wejście: 10.00 $\n   🔴 Jak się nie uda, wyjdź po: 9.00 $ (−10.0%)\n   Masz 500 $: kup 6 szt. po 10.00 $ = razem 60 $, strata na stopie ok. 6 $\n"
-                                    "   Przy kupnie za całe 500 $: strata ok. 50 $\n   Po stratach liczę od 320 $")
+    assert sc.plan_text(10, 0.5) == ("   🟢 Wejście: 10.00 $\n   🔴 Jak się nie uda, wyjdź po: 9.00 $ (−10.0%)\n   Masz 500 $, kupno po 10.00 $:\n   • za całość: 50 szt. = 500 $, strata na stopie ok. 50 $\n"
+                                    "   • ostrożnie: 6 szt. = 60 $, strata na stopie ok. 6 $\n   Po stratach ostrożną ilość liczę od 320 $")
 
 
 def test_plan_w_kazdym_alercie_o_spolce(sc, clock):
