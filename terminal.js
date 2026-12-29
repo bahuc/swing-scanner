@@ -351,6 +351,25 @@ function coHead(t, o, small){
   return `<div class="coh"><div><b>${esc(n || t)}</b><div class="mut">${[f.sec || (r && r.s) ? esc(sPL(f.sec || r.s)) : '', f.ind || (r && r.i) ? esc(iPL(f.ind || r.i)) : ''].filter(Boolean).join(' · ')}</div></div><div><b class="cop">${pxF('c:' + t, p, px(p))}</b><div><b class="${cz(chg)}">${chg == null ? '' : spct(chg, 2)}</b> <span class="mut">${live ? 'na żywo' : c.t ? esc(lt(c.t)) : ''}</span></div></div></div>${small ? kv(coKv(o)) : ''}`;
 }
 const finOf = t => lz('fin/' + encodeURIComponent(t), 1);
+function coAsOf(t, o){          // pasek pod nagłówkiem spółki: z kiedy są dane pokazane w oknach
+  const {c, f, live, z} = o; if(!z || z.wait) return '';
+  const F = finOf(t), now = Date.now(), old = (d, n) => now - Date.parse(d) > n * 864e5, it = (l, v, w) => `<span${w ? ' class="warnc"' : ''}>${l} <b>${v}</b></span>`, out = [];
+  if(F === undefined) out.push(it('Raport finansowy:', 'ładuję…'));
+  else {
+    const q = arr(F && F.q), y = arr(F && F.y), yr = !q.length, d = yr ? y[y.length - 1] : q[q.length - 1];
+    if(!d) out.push(it('Raport finansowy:', 'brak w SEC'));
+    else {
+      const R = arr((subOf(t) || {}).r).filter(x => /^(10-[QK]|20-F|40-F)$/.test(x[0]) && x[1] > d), gap = x => (Date.parse(x[1]) - Date.parse(d)) / 864e5;          // od najnowszego
+      const own = R.filter(x => gap(x) <= (yr ? 150 : 108)).pop(), nw = !yr && R.find(x => /^10-/.test(x[0]) && gap(x) > 108), stale = old(d, yr ? 500 : 200);          // następny kwartał składa się najwcześniej ok. 110 dni po końcu poprzedniego
+      out.push(it('Raport finansowy:', `${yr ? 'rok' : 'kwartał'} do ${dmr(d)}${own ? `, złożony ${dmr(own[1])}` : ''}${stale ? ' (stary)' : ''}`, stale));
+      if(nw) out.push(it('Uwaga:', `nowszy raport złożony ${dmr(nw[1])}, jego liczb jeszcze nie mam`, 1));
+    }
+  }
+  const ne = f.ne && f.ne.d * 1000; if(ne > now - 864e5) out.push(it('Następne wyniki:', `${f.ne.est ? 'ok. ' : ''}${dmr(new Date(ne).toISOString().slice(0, 10))}`));
+  const ts = live ? live.ts : c.t; if(ts) out.push(it('Cena:', esc(lt(ts))));
+  if(f.d) out.push(it('Wycena i analitycy:', dmr(f.d), old(f.d, 30)));
+  return `<div class="asof" aria-label="Z kiedy są dane">${out.join('')}</div>`;
+}
 const FR = [['WYNIKI', [['rev', 'Sprzedaż', 1], ['cogs', 'Koszt wytworzenia'], ['gp', 'Zysk brutto', 1], ['rd', 'Badania i rozwój'], ['sga', 'Sprzedaż i administracja'], ['op', 'Zysk operacyjny', 1], ['int', 'Odsetki'], ['tax', 'Podatek'], ['ni', 'Zysk netto', 1], ['eps', 'Zysk na akcję'], ['sh', 'Liczba akcji, mln']]],
   ['MAJĄTEK I DŁUGI', [['as', 'Majątek razem', 1], ['ca', 'Majątek obrotowy'], ['cash', 'Gotówka'], ['sti', 'Krótkie lokaty'], ['ar', 'Należności od klientów'], ['inv', 'Zapasy'], ['ppe', 'Fabryki i sprzęt'], ['gw', 'Wartość firmy (goodwill)'], ['li', 'Zobowiązania razem', 1], ['cl', 'Do spłaty w rok'], ['ap', 'Długi wobec dostawców'], ['std', 'Dług krótki'], ['ltd', 'Dług długi'], ['eq', 'Kapitał własny', 1], ['re', 'Zyski zatrzymane']]],
   ['GOTÓWKA', [['cfo', 'Gotówka z działalności', 1], ['capex', 'Wydatki na inwestycje'], ['fcf', 'Wolna gotówka', 1], ['cfi', 'Inwestycje razem'], ['cff', 'Finansowanie razem'], ['iss', 'Wpływy z emisji akcji'], ['bb', 'Skup akcji'], ['div', 'Wypłacone dywidendy']]]];
@@ -826,7 +845,7 @@ function renderTM(){
   if(!WM[TW.m]) TW.m = 'pulpit'; if(!WC[TW.c]) TW.c = 'opis';
   const id = tmCard ? `c:${tmCard}:${TW.c}` : 'm:' + TW.m; if(A._id !== id){ A._id = id; A._h = null; A._part = null; A.innerHTML = '<div id="coTop"></div><div id="wArea"></div>'; }
   A.dataset.w = tmCard ? TW.c : TW.m; const W = $('#wArea');
-  tmPut($('#coTop'), tmCard ? `<h2 class="tmtt"><span class="tk">${esc(tmCard)}</span></h2>${coHead(tmCard, coOf(tmCard))}${wide() || TW.c === 'opis' ? ownBtns(tmCard) : ''}` : '');
+  tmPut($('#coTop'), tmCard ? `<h2 class="tmtt"><span class="tk">${esc(tmCard)}</span></h2>${coHead(tmCard, coOf(tmCard))}${coAsOf(tmCard, coOf(tmCard))}${wide() || TW.c === 'opis' ? ownBtns(tmCard) : ''}` : '');
   try{ (tmCard ? WC[TW.c] : WM[TW.m])[2](W, tmCard); }catch(e){ console.error(e); tmPut(W, '<div class="empty">Tego okna nie udało się pokazać. Spróbuj innego.</div>'); }
   drawAll(A);
 }
