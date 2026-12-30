@@ -202,11 +202,13 @@ srv.listen(0, '127.0.0.1', async () => {
     await page.waitForTimeout(400);
     await page.screenshot({path: path.join(shots, 'sg.png')});
     out.sig = await page.evaluate(async () => {
-      const r = {}, A = $('#sgArea'), tr = () => [...A.querySelectorAll('tr[data-sg]')]; r.rows = tr().length === SG.length && SG.length > 1;
+      const r = {}, A = $('#sgArea'), tr = () => [...A.querySelectorAll('tr[data-sg]')]; r.rows = tr().length === new Set(SG.map(x => x.t)).size && SG.length > 1;
+      const d0 = SG[0], dup = {...d0, id: d0.id + '_x', k: 'best', ts: d0.ts + 600, p: d0.p * 1.02, more: undefined}; const n0 = tr().length; SG.push(dup); renderSG(); const g = sgUniq().find(x => x.t === d0.t);
+      r.one = tr().length === n0 && g.more.length >= 1 && g.k === 'best' && g.p <= dup.p && /\+\d wiadomo/.test(A.querySelector(`tr[data-sg="${g.id}"]`).textContent) && sgDetail(g).includes('Kolejne wiadomości'); SG.pop(); renderSG();
       const e = SG.find(x => x.id === tr()[0].dataset.sg), was = LQ, q = p => { LQ = {[e.t]: {p, chg: 0, ts: Date.now() / 1000, prev: p}}; renderSG(); return A.querySelector(`tr[data-sg="${e.id}"]`); };
       delete e.end; delete e.hit; e.ts = Date.now() / 1000 - 60; r.live = q(e.p * 1.1).cells[1].textContent; r.stop = q(e.stop - .01).cells[4].textContent; LQ = was; renderSG();
       A.querySelector(`tr[data-sg="${e.id}"]`).click(); r.det = $('#sgDet').textContent.includes('Cena sygnału'); await new Promise(f => setTimeout(f, 500)); r.chart = !!$('#sgDet .chart svg') && $('#sgDet svg').textContent.includes('sygnał');
-      $('#sgKind').value = 'buzz'; $('#sgKind').onchange({target: $('#sgKind')}); r.filter = tr().length > 0 && tr().length < SG.length; $('#sgKind').value = ''; $('#sgKind').onchange({target: $('#sgKind')}); return r;
+      $('#sgKind').value = 'buzz'; $('#sgKind').onchange({target: $('#sgKind')}); r.filter = tr().length > 0 && tr().length < sgUniq().length && tr().length === new Set(SG.filter(x => x.k === 'buzz').map(x => x.t)).size; $('#sgKind').value = ''; $('#sgKind').onchange({target: $('#sgKind')}); return r;
     });
     await page.evaluate(() => $('#sgDet').scrollIntoView());
     await page.screenshot({path: path.join(shots, 'sg_det.png')});
