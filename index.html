@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v25.35</title>
+<title>Swing Scanner v25.36</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#050607">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -227,15 +227,16 @@
   footer{padding:14px 24px 30px;color:var(--muted);font-size:12px}
   svg text{fill:var(--muted);font-size:10px}
 </style>
-<link rel="stylesheet" href="terminal.css?v=25.35">
+<link rel="stylesheet" href="terminal.css?v=25.36">
 </head>
 <body data-g="t">
 <div id="cmd"><span class="pr" aria-hidden="true">&gt;</span><form id="cmdF" autocomplete="off"><input id="tmQ" type="search" placeholder="szukaj, np. NVDA" aria-label="Znajdź spółkę albo okno" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="search"><div id="tmHits" hidden></div></form><div id="cmdS"></div></div>
+<div id="fresh" hidden></div>
 <nav id="grp" aria-label="Działy"><button type="button" data-g="t">Terminal</button><button type="button" data-g="o">Okazje</button><button type="button" data-g="s">Sygnały</button><button type="button" data-g="m">Moje</button><button type="button" data-g="q">Szukaj</button></nav>
 <div id="fnbar" hidden></div>
 <header>
   <div>
-    <h1>Swing Scanner<small>v25.35</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v25.36</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -353,7 +354,7 @@
   To filtr do generowania pomysłów, nie rekomendacja kupna/sprzedaży ani doradztwo inwestycyjne. Dane z darmowych źródeł mogą być opóźnione lub niepełne.
 </footer>
 <script src="config.js"></script>
-<script src="terminal.js?v=25.35"></script>
+<script src="terminal.js?v=25.36"></script>
 <script>          // bez terminal.js (np. raport zapisany na dysku) reszta strony ma działać dalej
 if(typeof tmInit !== 'function'){ ['renderTM', 'tmPoll', 'tiLoad', 'tmCo', 'tmOpen', 'tmGo', 'fnBar', 'kmPoll', 'kmFlags'].forEach(k => window[k] = () => {}); window.kmList = () => []; window.gfTag = () => ''; window.kmSec = () => ''; Object.assign(window, {TM: null, tmCard: null, SX: {}, SETS: {ql(){}}}); }
 </script>
@@ -809,6 +810,58 @@ function staleBar(){
   const el = $('#stale'); if(!el || !DB || LIVE) return;
   const old = lqTs > 1 ? (Date.now() / 1000 - lqTs) / 60 : null, on = !!DATA && usOpen() >= STALE && (old == null || old > STALE);
   el.hidden = !on; if(on) el.innerHTML = `⚠ <b>Ceny mogą być nieaktualne.</b> Giełda pracuje, a ostatnie ceny ${old == null ? 'jeszcze nie przyszły' : 'są sprzed ' + ago(lqTs).replace(' temu', '')}. Nie kupuj i nie sprzedawaj według tej strony, sprawdź cenę u brokera.`;
+}
+// pasek pod wyszukiwarką: z kiedy są dane na stronie. Czytamy tylko znaczniki czasu, nie same dane.
+const FRESH = {t: {}, at: 0, open: false};
+const FRESHK = ['live/ts', 'extq/ts', 'term/ts', 'term/news_ts', 'meta', 'top/ts', 'turtle2/ts', 'sim2/ts', 'pump/ts', 'buzz/generated_ts', 'ev/ts', 'pro/ts', 'rapm/ts', 'ryz/ts', 'kapm/ts'];
+function lastSessionDay(ms = Date.now()){          // ostatni dzień sesji, z którego pełny skan powinien już być (1,5 godz. po zamknięciu)
+  for(let i = 0; i < 12; i++){
+    const s = new Date(ms - i * 864e5).toLocaleString('sv-SE', {timeZone: 'America/New_York'}), d = s.slice(0, 10), m = +s.slice(11, 13) * 60 + +s.slice(14, 16);
+    if(new Date(d + 'T12:00:00Z').getUTCDay() % 6 && !USH.includes(d) && (i > 0 || m >= (USE.includes(d) ? 780 : 960) + 90)) return d;
+  }
+  return '';
+}
+function freshRows(now = Date.now()){          // [[dział, [[nazwa, czas albo dzień, jak często, czy może być nieaktualne]]]]
+  const T = FRESH.t, M = T.meta || {}, P = T['pro/ts'] || {}, s = sesNow(now), open = usOpen(now), day = lastSessionDay(now), off = s === 'closed';
+  const old = (ts, min) => !ts || (now / 1000 - ts) / 60 > min, daily = ts => !ts || etDay(ts) < day, days = (ts, n) => old(ts, n * 1440), ext = s === 'pre' || s === 'after' || s === 'night';
+  return [['Ceny', [
+      ['Ceny akcji w sesji', T['live/ts'], 'co minutę, gdy trwa sesja', open >= STALE && old(T['live/ts'], STALE)],
+      ['Ceny przed i po sesji', T['extq/ts'], 'co ok. 15 min poza sesją', ext && old(T['extq/ts'], 45)],
+      ['Rynek: indeksy, surowce, waluty', T['term/ts'], off ? 'rzadziej, gdy giełda stoi' : 'co ok. 15 min', old(T['term/ts'], off ? 720 : 45)]]],
+    ['Skaner i sygnały', [
+      ['Skaner: punkty i lista spółek', M.generated_ts, 'w sesji co 30 min, pełny po zamknięciu', open >= 75 ? old(M.generated_ts, 75) : !M.last_bar || M.last_bar < day],
+      ['Wykresy dzienne (do sesji)', M.last_bar, 'po zamknięciu giełdy', !M.last_bar || M.last_bar < day],
+      ['Top typy', T['top/ts'], 'raz dziennie po zamknięciu', daily(T['top/ts'])],
+      ['Żółw i Żółw 2', T['turtle2/ts'], 'raz dziennie po zamknięciu', daily(T['turtle2/ts'])],
+      ['Symulator 2', T['sim2/ts'], 'raz dziennie po zamknięciu', daily(T['sim2/ts'])],
+      ['Pump & dump', T['pump/ts'], 'razem ze skanerem', !off && old(T['pump/ts'], 90)]]],
+    ['Newsy i wydarzenia', [
+      ['Newsy', T['term/news_ts'], 'co ok. 15 min', old(T['term/news_ts'], off ? 720 : 90)],
+      ['Reddit (Głośno)', T['buzz/generated_ts'], 'kilka razy na godzinę', old(T['buzz/generated_ts'], off ? 720 : 90)],
+      ['Wydarzenia i kalendarze', T['ev/ts'], 'co ok. godzinę', old(T['ev/ts'], off ? 720 : 240)]]],
+    ['Dane firm (uzupełniane po trochu)', [
+      ['Sprawozdania finansowe', P.fin, 'sprawdzane co dzień', days(P.fin, 4)],
+      ['Shorty (FINRA)', P.short, 'sprawdzane dwa razy dziennie', days(P.short, 4)],
+      ['Oceny raportów', T['rapm/ts'], 'gdy wychodzą nowe raporty', days(T['rapm/ts'], 14)],
+      ['Ryzyka z raportów rocznych', T['ryz/ts'], 'gdy wychodzą nowe raporty', days(T['ryz/ts'], 14)],
+      ['Gotówka, dodruk, dług', T['kapm/ts'], 'gdy przychodzą nowe dane', days(T['kapm/ts'], 14)],
+      ['Koszt pożyczania', P.yld, 'sprawdzane co dzień', days(P.yld, 4)]]]];
+}
+function freshDraw(){
+  const el = $('#fresh'); if(!el) return;
+  el.hidden = !DB || LIVE || !FRESH.at; if(el.hidden) return;
+  const G = freshRows(), bad = G.flatMap(g => g[1]).filter(x => x[3]).length, T = FRESH.t, M = T.meta || {}, one = (l, ts, v) => `<span>${l} <b>${ts ? v(ts) : '–'}</b></span>`;
+  const when = v => !v ? '<b>brak danych</b>' : typeof v === 'string' ? `<b>${esc(dmy(v))}</b>` : `<b>${esc(lt(v))}</b><small>${ago(v)}</small>`;
+  const html = `<button type="button" aria-expanded="${FRESH.open}"><span class="mut">Odświeżone:</span> ${one('rynek', T['term/ts'], ago)} ${one('skaner', M.generated_ts, lt)} ${one('newsy', T['term/news_ts'], ago)}${bad ? ` <span class="warnc">⚠ do sprawdzenia: ${bad}</span>` : ''} <span class="frm">${FRESH.open ? '▲ zwiń' : '▼ wszystko'}</span></button>` +
+    (FRESH.open ? `<div class="frl">${G.map(([h, L]) => `<section><h4>${h}</h4><ul>${L.map(([n, v, how, w]) => `<li${w ? ' class="warnc"' : ''}><span>${w ? '⚠ ' : ''}${n}<small>${how}</small></span><div>${when(v)}</div></li>`).join('')}</ul></section>`).join('')}<p>Na żółto: dane starsze, niż powinny być. Daty dla jednej spółki: wejdź w nią, Opis, „Z kiedy są dane”.</p></div>` : '');
+  if(el._h !== html){ el._h = html; el.innerHTML = html; }
+}
+async function freshPoll(){
+  if(!DB || LIVE || document.hidden) return;
+  const V = await Promise.all(FRESHK.map(k => fetch(`${DB}/swing/${k}.json`, {cache: 'no-store'}).then(r => r.ok ? r.json() : null).catch(() => null)));
+  let got = 0; V.forEach((v, i) => { if(v != null){ FRESH.t[FRESHK[i]] = v; got = 1; } });
+  if(got) FRESH.at = Date.now();
+  freshDraw();
 }
 function priceNote(P){          // przy planie: z kiedy jest cena wejścia
   const r = DATA && DATA.results.find(x => x.ticker === P.t), q = r && liveOk(r) ? r.live : LQ[P.t], live = q && q.p != null && Date.now() / 1000 - q.ts < 6 * 3600, a = ahOf(P.t), n = (k, s) => `<div class="note${k ? ' warnc' : ''}">${s}</div>`;
@@ -2783,9 +2836,11 @@ if(REMOTE){
   remotePoll(true); setInterval(() => remotePoll(false), 15000);
 }
 kmPoll(); setInterval(kmPoll, 60000);
+$('#fresh').addEventListener('click', e => { if(e.target.closest('button')){ FRESH.open = !FRESH.open; freshDraw(); } });
+freshPoll(); setInterval(freshPoll, 60000);
 if(DB && !LIVE){ pmPoll(true); setInterval(() => pmPoll(false), 30000); bzPoll(); setInterval(bzPoll, 60000); sgPoll(); setInterval(sgPoll, 60000); const s2T = () => { if(tab === 'bt' || tab === 'tt' || tab === 'mf') loadBT(false); if(tab === 'sim2') s2Poll(); if(tab === 'tt2') t2Poll(); if(tab === 'pd') pdPoll(); if(tab === 'tm'){ tmPoll(); if(tmCard) tmCo(tmCard); } if(tab === 'top' || tab === 'bear') topPoll(); }; s2T(); setInterval(s2T, 60000); syncNow(); setInterval(syncNow, 60000);
   // powrót do aplikacji albo internetu: stare, wiszące pobierania przerywamy i od razu bierzemy świeże dane w każdej zakładce
-  let hid = 0; const wake = () => { if(document.hidden) return; if(hid && Date.now() - hid > 20000) inflight.forEach(c => c.abort()); hid = 0; setTimeout(() => { remotePoll(false); pmPoll(false); bzPoll(); sgPoll(); s2T(); syncNow(); verPoll(); }, 60); };
+  let hid = 0; const wake = () => { if(document.hidden) return; if(hid && Date.now() - hid > 20000) inflight.forEach(c => c.abort()); hid = 0; setTimeout(() => { freshPoll(); remotePoll(false); pmPoll(false); bzPoll(); sgPoll(); s2T(); syncNow(); verPoll(); }, 60); };
   document.addEventListener('visibilitychange', () => { if(document.hidden) hid = Date.now(); else wake(); });
   window.addEventListener('pageshow', e => { if(e.persisted) wake(); }); window.addEventListener('online', wake);
   setInterval(verPoll, 60000); }
