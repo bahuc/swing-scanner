@@ -83,3 +83,5 @@ pf-x{border-radius:2px} pf-x.up,pf-x.dn{animation:pfu 1.3s ease-out both} pf-x.d
 @container (max-width:829px){table.tp .k1{display:none}} @container (max-width:669px){table.tp .k2{display:none}}
 @container (max-width:365px){.wgrid .wkv{grid-template-columns:minmax(0,1fr)} .wgrid table.tp th,.wgrid table.tp td{padding-left:6px} .wgrid table.tp th:first-child,.wgrid table.tp td:first-child{padding-left:0} .wgrid table.mk td.l{white-space:normal} .wgrid table.tp td i{max-width:6vw}}
 @container (max-width:290px){.wgrid table.tp td i{display:none} .wgrid table.mk tr:not(.sec)>:last-child,.wgrid table.qm tr>:nth-child(2){display:none}}
+
+.odp h4{margin:10px 0 4px;color:var(--accent);font:700 12px var(--mono);text-transform:uppercase} .odp h4:first-child{margin-top:2px} .odp h4 span{font-weight:400;text-transform:none} .odp .wb>p{margin:6px 0;font-size:13px;line-height:1.7} .odl{list-style:none;margin:0;padding:0} .odl li{padding:5px 0;border-bottom:1px solid var(--line);font-size:13px} .odl li>div{margin-top:2px;line-height:1.35}

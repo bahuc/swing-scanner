@@ -295,6 +295,7 @@
     <span class="spacer"></span>
     <label class="mob-only">Sortuj <select id="mSort" style="background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px"></select></label>
     <button id="mDir" type="button" title="Odwróć kolejność"></button>
+    <button id="sExt" type="button">↕ Przed/po sesji</button>
     <span id="scanView"></span>
     <button id="btnCols" class="desk" type="button">☰ Kolumny</button>
     <button id="btnCsv" class="desk">Eksport CSV (widok)</button>
@@ -853,7 +854,7 @@ function freshDraw(){
   el.hidden = !DB || LIVE || !FRESH.at; if(el.hidden) return;
   const G = freshRows(), bad = G.flatMap(g => g[1]).filter(x => x[3]).length, T = FRESH.t, M = T.meta || {}, one = (l, ts, v) => `<span>${l} <b>${ts ? v(ts) : '–'}</b></span>`;
   const when = v => !v ? '<b>brak danych</b>' : typeof v === 'string' ? `<b>${esc(dmy(v))}</b>` : `<b>${esc(lt(v))}</b><small>${ago(v)}</small>`;
-  const html = `<button type="button" aria-expanded="${FRESH.open}"><span class="mut">Odświeżone:</span> ${one('rynek', T['term/ts'], ago)} ${one('skaner', M.generated_ts, lt)} ${one('newsy', T['term/news_ts'], ago)}${bad ? ` <span class="warnc">⚠ do sprawdzenia: ${bad}</span>` : ''} <span class="frm">${FRESH.open ? '▲ zwiń' : '▼ wszystko'}</span></button>` +
+  const html = `<button type="button" aria-expanded="${FRESH.open}"><span class="mut">Odświeżone:</span> ${one('rynek', T['term/ts'], ago)} ${['pre', 'after', 'night'].includes(sesNow()) ? one(sesNow() === 'pre' ? 'ceny przed sesją' : 'ceny po sesji', T['extq/ts'], ago) : ''} ${one('skaner', M.generated_ts, lt)} ${one('newsy', T['term/news_ts'], ago)}${bad ? ` <span class="warnc">⚠ do sprawdzenia: ${bad}</span>` : ''} <span class="frm">${FRESH.open ? '▲ zwiń' : '▼ wszystko'}</span></button>` +
     (FRESH.open ? `<div class="frl">${G.map(([h, L]) => `<section><h4>${h}</h4><ul>${L.map(([n, v, how, w]) => `<li${w ? ' class="warnc"' : ''}><span>${w ? '⚠ ' : ''}${n}<small>${how}</small></span><div>${when(v)}</div></li>`).join('')}</ul></section>`).join('')}<p>Na żółto: dane starsze, niż powinny być. Daty dla jednej spółki: wejdź w nią, Opis, „Z kiedy są dane”.</p></div>` : '');
   if(el._h !== html){ el._h = html; el.innerHTML = html; }
 }
@@ -863,6 +864,10 @@ async function freshPoll(){
   let got = 0; V.forEach((v, i) => { if(v != null){ FRESH.t[FRESHK[i]] = v; got = 1; } });
   if(got) FRESH.at = Date.now();
   freshDraw();
+}
+function extNote(){          // poza sesją: punkty stoją, ale ceny obok spółek się odświeżają
+  const s = sesNow(); if(s === 'regular') return '';
+  return `. Punkty liczą się z sesji giełdowych, więc zmienią się dopiero po otwarciu (w sesji co 30 min). Ceny przed i po sesji przy spółkach: ${XQ && XQ.ts ? ago(XQ.ts) : 'ładuję'}, co ok. 15 min.`;
 }
 function priceNote(P){          // przy planie: z kiedy jest cena wejścia
   const r = DATA && DATA.results.find(x => x.ticker === P.t), q = r && liveOk(r) ? r.live : LQ[P.t], live = q && q.p != null && Date.now() / 1000 - q.ts < 6 * 3600, a = ahOf(P.t), n = (k, s) => `<div class="note${k ? ' warnc' : ''}">${s}</div>`;
@@ -1019,10 +1024,12 @@ function passes(r, fm, ff){
   if(onlyWatch && !isMine(r.ticker)) return false;
   return true;
 }
+// sortowanie skanera także po zmianie ceny przed i po sesji (nie jest osobną kolumną)
+const SCOLS = () => [...COLS, {k: 'ext', t: 'Przed/po sesji', m: 'Zmiana przed / po sesji', get: r => { const a = ahOf(r.ticker); return a ? a.chg : null; }}];
 function filtered(){
   if(!DATA) return [];
   const fm = $('#fMoment').value, ff = $('#fFlag').value, rows = DATA.results.filter(r => passes(r, fm, ff));
-  const col = COLS.find(c => c.k === sort.key) || COLS[2];
+  const col = SCOLS().find(c => c.k === sort.key) || COLS[2];
   rows.sort((a,b) => {
     const x = col.get(a), y = col.get(b);
     return cmpVals(x, y, sort.dir);
@@ -1061,7 +1068,7 @@ function render(){
   $('#cards').querySelectorAll('[data-fm]').forEach(c => { c.onclick = () => c.classList.contains('on') ? pick('', '') : pick(c.dataset.fm, c.dataset.ff); c.onkeydown = e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); c.click(); } }; });
   pickFill();
 
-  sortBar('#mSort', '#mDir', COLS, sort);
+  sortBar('#mSort', '#mDir', SCOLS(), sort);
   const head = COLS.map(c => `<th class="${c.l?'l':''}" data-tbl="scan" data-k="${c.k}">${c.t}${sort.key===c.k?`<span class="arr">${sort.dir<0?'▼':'▲'}</span>`:''}<i class="rz" data-rz="${c.k}"></i></th>`).join('');
   const body = rows.map(r => {
     const flags = (isMF(r) ? '<span class="flag blue">Mój filtr</span>' : '') + r.flags.map(flagHtml).join('');
@@ -2705,7 +2712,8 @@ $('#btnAddT').onclick = addWatchFromInput;
 $('#addT').addEventListener('keydown', e => { if(e.key === 'Enter') addWatchFromInput(); });
 $('#btnCsv').onclick = () => DATA && csvExport();
 $('#btnFlt').onclick = () => { const b = $('#scanBar'); b.classList.toggle('open'); $('#btnFlt').textContent = b.classList.contains('open') ? 'Filtry ▴' : 'Filtry ▾'; };
-$('#mSort').addEventListener('change', e => { sort = { key: e.target.value, dir: firstDir(COLS, e.target.value) }; render(); });
+$('#sExt').addEventListener('click', () => { sort = {key: 'ext', dir: sort.key === 'ext' ? -sort.dir : -1}; render(); });
+$('#mSort').addEventListener('change', e => { sort = { key: e.target.value, dir: firstDir(SCOLS(), e.target.value) }; render(); });
 $('#pmSortSel').addEventListener('change', e => { pmSort = { key: e.target.value, dir: firstDir(PMCOLS, e.target.value) }; renderPM(); });
 $('#mDir').onclick = () => { sort.dir = -sort.dir; render(); };
 $('#pmDir').onclick = () => { pmSort.dir = -pmSort.dir; renderPM(); };
@@ -2822,7 +2830,7 @@ async function remotePoll(force){
     if(!meta){ msg.className = 'neg'; msg.textContent = 'Baza jest pusta – uruchom skaner w GitHub (Actions → Run workflow).'; return; }
     msg.className = 'mut';
     const lvAge = meta.live_ts && (Date.now() / 1000 - meta.live_ts) < 6 * 3600;
-    msg.textContent = `Skan: ${ago(meta.generated_ts)}${lvAge ? ' · ceny na żywo: ' + ago(meta.live_ts) : ''} · ostatnia kompletna sesja: ${meta.last_bar || '?'}${meta.scan_mode ? ' · skan ' + (meta.scan_mode === 'quick' ? 'szybki' : 'pełny') : ''}`;
+    msg.textContent = `Skan: ${ago(meta.generated_ts)}${lvAge ? ' · ceny na żywo: ' + ago(meta.live_ts) : ''} · ostatnia kompletna sesja: ${meta.last_bar || '?'}${meta.scan_mode ? ' · skan ' + (meta.scan_mode === 'quick' ? 'szybki' : 'pełny') : ''}` + extNote();
     const key = meta.generated_ts, getLive = async d => (!lqTs || (meta.live_ts || 0) > Math.min(d.live_ts || 0, lqTs)) && mergeLive(d, await (await fetch(`${DB}/swing/live.json`, {cache:'no-store'})).json(), !!meta.live_ts);
     if(force || key !== remoteTs){
       const d = normalize(await (await fetch(`${DB}/swing/latest.json`, {cache:'no-store'})).json());
