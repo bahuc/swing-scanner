@@ -1218,3 +1218,19 @@ def test_o_spolce_z_trwajacym_sygnalem_nie_piszemy_drugi_raz(sc, clock):
     assert sc.channel_held({}, held, now)["AAA"] == [now.isoformat(), True]                  # pierwszy raz: z sygnałów
     st = {"held": {"AAA": ["2026-12-28", True], "CCC": ["2026-12-28", True], "OLD": ["2026-12-01", True]}}
     assert list(sc.channel_held(st, held, now)) == ["AAA"]                                    # sprzedana i dawna wypadają
+
+
+def test_duze_pobieranie_cen_idzie_w_trzech_porcjach(sc, monkeypatch):
+    import yfinance
+    log = []
+    monkeypatch.setattr(yfinance, "download", lambda part, **kw: log.append(len(part)) or pd.DataFrame())
+    monkeypatch.setattr(sc.time, "sleep", lambda s: log.append("przerwa") if s == sc.PRICE_PART_PAUSE else None)
+    monkeypatch.setattr(sc, "fill_missing_sessions", lambda out, drop: [])
+    tick = [f"T{i}" for i in range(5338)]
+    sc.download_prices(tick, track=False, parts=sc.PRICE_PARTS)
+    assert log.count("przerwa") == 2 and sum(x for x in log if x != "przerwa") == 5338
+    a, b = (i for i, x in enumerate(log) if x == "przerwa")
+    assert [sum(log[:a]), sum(log[a + 1:b]), sum(log[b + 1:])] == [1800, 1800, 1738]
+    log.clear()
+    sc.download_prices(tick, track=False)
+    assert "przerwa" not in log

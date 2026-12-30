@@ -52,7 +52,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.42"
+VERSION = "v25.43"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -620,7 +620,10 @@ def fill_missing_sessions(out, drop_today=False, chunk=300, min_dollar=1.5e6):
     return gaps if done else []
 
 
-def download_prices(tickers, chunk=300, period="6mo", drop_today=False, track=True):
+PRICE_PARTS, PRICE_PART_PAUSE = 3, 300              # duży skan: ceny w 3 porcjach co 5 minut, żeby Yahoo nie dostało wszystkiego naraz
+
+
+def download_prices(tickers, chunk=300, period="6mo", drop_today=False, track=True, parts=1):
     """Notowania dzienne z Yahoo. Niepełną dzisiejszą świecę odrzucamy w trakcie sesji USA
     (albo zawsze, gdy drop_today=True – tryb premarket). track=False: nie zmieniaj statusów źródeł."""
     import yfinance as yf
@@ -628,6 +631,9 @@ def download_prices(tickers, chunk=300, period="6mo", drop_today=False, track=Tr
     total = len(tickers)
     for i in range(0, total, chunk):
         part = tickers[i:i + chunk]
+        if i and i * parts // total != (i - chunk) * parts // total:
+            print(f"\n  Przerwa {PRICE_PART_PAUSE // 60} min przed następną porcją cen.")
+            time.sleep(PRICE_PART_PAUSE)
         print(f"  ceny: {min(i + chunk, total)}/{total}", end="\r", flush=True)
         try:
             data = yf.download(part, period=period, interval="1d", group_by="ticker",
@@ -7088,7 +7094,7 @@ def run_live(args, out_dir, today):
             pass
     want_bt = scan_mode == "full" and not getattr(args, "no_backtest", False)
     log("[2/5] Pobieram notowania dzienne (yfinance)...")
-    prices = download_prices(tick, period="1y")
+    prices = download_prices(tick, period="1y", parts=PRICE_PARTS if scan_mode == "full" and len(tick) > SETTLE_AFTER else 1)
     EXTRA["prices"] = prices
     metrics = {}
     for t, df in prices.items():
