@@ -52,7 +52,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.40"
+VERSION = "v25.41"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -6836,16 +6836,53 @@ def too_small(alerts, done, mine):
     return out, caps
 
 
+def held_signals():
+    """{ticker: czy był już sygnał kupna} dla spółek z trwającym sygnałem (10 sesji, a symulator jeszcze nie sprzedał)."""
+    out, now = {}, time.time()
+    for e in signals().values():
+        if not e.get("end") and now - (e.get("ts") or 0) < 14 * 86400 and not (e.get("sim") or {}).get("xd"):
+            out[e["t"]] = out.get(e["t"], False) or e.get("k") != "buzz"
+    return out
+
+
+def channel_held(st, held, now):
+    """Kanał pamięta, co sam dostał (nieudana wysyłka nie może zablokować następnej). Na start bierze to z sygnałów."""
+    cut = (now - dt.timedelta(days=14)).isoformat()
+    if "held" not in st:
+        return {t: [now.isoformat(), buy] for t, buy in held.items()}
+    sold = {(e["t"], (e.get("sim") or {}).get("xd")) for e in signals().values() if (e.get("sim") or {}).get("xd")}
+    return {t: v for t, v in (st["held"] or {}).items() if v[0] > cut and not any(s == t and xd >= v[0] for s, xd in sold)}
+
+
+def one_per_company(alerts, held, mine):
+    """O spółce z trwającym sygnałem nie piszemy drugi raz. Wyjątek: po „Głośno” (to nie jest sygnał kupna) pierwszy sygnał kupna idzie.
+    W jednej wiadomości spółka jest raz. Stop, sprzedaż i ruchy ★ oraz Twoich pozycji zostają bez zmian."""
+    rank = ("moment:best:", "moment:ok:", "new:", "pmnew:", "pm:", "buzz:")
+    kind = lambda k: next((i for i, p in enumerate(rank) if k.startswith(p)), None)
+    best = {}
+    for k, _ in alerts:
+        i, t = kind(k), k.split(":")[-1]
+        if i is None or (k.startswith("pm:") and t in mine):
+            continue
+        if t in held and (k.startswith("buzz:") or held[t]):
+            continue
+        if t not in best or i < best[t][0]:
+            best[t] = (i, k)
+    keep = {k for _, k in best.values()}
+    return [(k, x) for k, x in alerts if k in keep or kind(k) is None or (k.startswith("pm:") and k.split(":")[-1] in mine)]
+
+
 HEADS = {"premarket": "Premarket", "full": "Skan po sesji", "quick": "Skan w trakcie sesji", "live": "W trakcie sesji", "buzz": "Głośno na Reddicie"}
 
 
 def run_alerts(kind, payload):
     marked = off_mark(kind, payload) if FB["url"] and tg_token() else []
     try:
-        own_alerts(kind, payload)
+        held = held_signals() if FB["url"] and tg_token() else {}       # sprzed wiadomości do właściciela, żeby kanał jej nie zgubił
+        own_alerts(kind, payload, held)
         try:                                           # kłopot z kanałem nie może zatrzymać skanera ani wiadomości właściciela
             if FB["url"] and tg_token() and tg_chat_id():
-                channel_alerts(kind, payload)
+                channel_alerts(kind, payload, held)
         except Exception as e:
             print(f"  ! kanał pominięty: {e.__class__.__name__}: {tg_redact(e)}")
     finally:
@@ -6854,7 +6891,7 @@ def run_alerts(kind, payload):
                 r.pop(k, None)
 
 
-def channel_alerts(kind, payload):
+def channel_alerts(kind, payload, held=None):
     """Wiadomości na kanał liczone od zera: bez ★, pozycji i kapitału właściciela, z własną listą już wysłanych."""
     chat = tg_channel()
     if not chat:
@@ -6874,7 +6911,9 @@ def channel_alerts(kind, payload):
     funds = set(names) - set(drop_funds(names)) if names else set()              # ETF jest w wynikach tylko dlatego, że ma ★
     try:
         PUBLIC["on"] = True
-        ready = [(k, x) for k, x in build_alerts(kind, payload, PREV.get("latest"), min_score, pm_gap, set(), {}) if k.split(":")[-1] not in funds
+        got = channel_held(st, held_signals() if held is None else held, now)
+        alerts = one_per_company(build_alerts(kind, payload, PREV.get("latest"), min_score, pm_gap, set(), {}), {t: v[1] for t, v in got.items()}, set())
+        ready = [(k, x) for k, x in alerts if k.split(":")[-1] not in funds
                  and k not in sent and k not in seen and k.replace("moment:ok:", "moment:best:") not in seen]
     finally:
         PUBLIC["on"] = False
@@ -6891,16 +6930,18 @@ def channel_alerts(kind, payload):
             seen[key] = day
         else:
             sent.add(key)
+        if not key.startswith(("sell:", "stop:", "tgt:")):
+            got[t] = [day, (got.get(t) or [0, False])[1] or not key.startswith("buzz:")]
         lines.append(text)
     if not lines:
         return
     head = "Poza sesją: " + payload.get("session_pl", "") if kind == "ext" else HEADS.get(kind, kind)
     if tg_send(f"Swing Scanner · {head}\n\n" + "\n\n".join(lines) + f"\n\n{SITE}" + ("#bz" if kind == "buzz" else ""), silent=quiet_now(), chat=chat):
-        fb_put("private/alert_state_ch", {"date": day, "keys": sorted(sent), "seen": seen, "ok": 1}, critical=False)
+        fb_put("private/alert_state_ch", {"date": day, "keys": sorted(sent), "seen": seen, "held": got, "ok": 1}, critical=False)
         print(f"Kanał: wysłane {len(lines)}")
 
 
-def own_alerts(kind, payload):
+def own_alerts(kind, payload, held=None):
     if not FB["url"]:
         return
     if not tg_token():
@@ -6934,7 +6975,8 @@ def own_alerts(kind, payload):
         except Exception as e:
             print(f"  ! dopisanie dawnych sygnałów pominięte: {e.__class__.__name__}: {e}")
     lines, keys = [], []
-    ready = build_alerts(kind, payload, PREV.get("latest"), min_score, pm_gap, watch_tickers(), opens)
+    ready = one_per_company(build_alerts(kind, payload, PREV.get("latest"), min_score, pm_gap, watch_tickers(), opens),
+                            held_signals() if held is None else held, watch_tickers() | set(opens))
     small, caps = too_small(ready, sent | set(seen), watch_tickers() | set(opens))
     for key, text in ready:
         if key.split(":")[-1] in small and not key.startswith(("stop:", "tgt:", "sell:")):

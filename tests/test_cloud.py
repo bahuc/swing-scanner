@@ -211,6 +211,9 @@ def test_alert_wysylany_raz_dziennie(sc, db, clock, monkeypatch):
     assert len(sent) == 1
     clock.advance(24 * 3600)
     sc.run_alerts("full", {"results": [REC]})
+    assert len(sent) == 1                                 # sygnał trwa: ta sama spółka nie przychodzi drugi raz
+    clock.advance(14 * 24 * 3600)
+    sc.run_alerts("full", {"results": [REC]})
     assert len(sent) == 2
 
 
@@ -368,6 +371,9 @@ def test_alerty_nie_powtarzaja_sie_i_nie_gina(sc, db, clock, monkeypatch):
     sc.run_alerts("live", recs)
     assert len(sent) == 1
     clock.advance(6 * 24 * 3600)
+    sc.run_alerts("live", recs)
+    assert len(sent) == 1                                 # dopóki sygnał trwa (10 sesji), nic drugi raz
+    clock.advance(8 * 24 * 3600)
     sc.run_alerts("live", recs)
     assert len(sent) == 2
 
@@ -1195,3 +1201,20 @@ def test_sygnal_poza_sesja_kupuje_po_cenie_z_tej_chwili(sc, db, clock, monkeypat
     assert sc.off_quotes(["AAA"]) == {}
     clock.set(2026, 12, 29, 11, 0)                                 # w sesji nic się nie zmienia
     assert sc.off_mark("quick", {"results": [dict(r)]}) == []
+
+
+def test_o_spolce_z_trwajacym_sygnalem_nie_piszemy_drugi_raz(sc, clock):
+    clock.set(2026, 12, 30, 10, 0)
+    sig = lambda t, **kw: dict({"t": t, "k": "ok", "ts": clock.t - 86400}, **kw)
+    sc.SIGS["rows"] = {"1": sig("AAA"), "2": sig("BBB", k="buzz"), "3": sig("CCC", sim={"xd": "2026-12-29"}),
+                       "4": sig("DDD", end=1), "5": sig("EEE", ts=clock.t - 20 * 86400)}
+    held = sc.held_signals()
+    assert held == {"AAA": True, "BBB": False}                    # sprzedana, zakończona i stara mogą przyjść znowu
+    keys = ["sell:AAA", "new:AAA", "moment:best:AAA", "buzz:BBB", "new:BBB", "moment:ok:BBB", "new:CCC", "pm:pre:AAA", "moment:ok:FFF", "moment:best:FFF"]
+    got = [k for k, _ in sc.one_per_company([(k, "") for k in keys], held, set())]
+    assert got == ["sell:AAA", "moment:ok:BBB", "new:CCC", "moment:best:FFF"]     # po „Głośno” sygnał kupna idzie; w wiadomości spółka raz
+    assert [k for k, _ in sc.one_per_company([("pm:pre:AAA", ""), ("new:AAA", "")], held, {"AAA"})] == ["pm:pre:AAA"]     # ruch ★ zostaje
+    now = sc.now_eastern().date()
+    assert sc.channel_held({}, held, now)["AAA"] == [now.isoformat(), True]                  # pierwszy raz: z sygnałów
+    st = {"held": {"AAA": ["2026-12-28", True], "CCC": ["2026-12-28", True], "OLD": ["2026-12-01", True]}}
+    assert list(sc.channel_held(st, held, now)) == ["AAA"]                                    # sprzedana i dawna wypadają
