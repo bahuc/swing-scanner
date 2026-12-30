@@ -1234,3 +1234,27 @@ def test_duze_pobieranie_cen_idzie_w_trzech_porcjach(sc, monkeypatch):
     log.clear()
     sc.download_prices(tick, track=False)
     assert "przerwa" not in log
+
+
+def test_w_sesji_po_odmowie_yahoo_piec_minut_ciszy(sc, clock, monkeypatch):
+    asked, ok = [], [False]
+    body = lambda: {"quoteResponse": {"result": [{"symbol": "AAPL"}]}} if ok[0] else {"finance": {"error": "Unauthorized"}}
+    monkeypatch.setattr(sc, "yahoo_get", lambda url, params: asked.append(clock.t) or types.SimpleNamespace(json=body))
+    monkeypatch.setitem(sc.YSES, "rest", 0.0), monkeypatch.setitem(sc.YSES, "fail", 0)
+    clock.set(2026, 12, 30, 11, 0)
+    with pytest.raises(KeyError):
+        sc.yahoo_quotes(["AAPL"])
+    ok[0] = True
+    for _ in range(4):                                             # cztery kolejne minuty: ani jednego zapytania
+        clock.advance(60)
+        with pytest.raises(sc.YahooRest):
+            sc.yahoo_quotes(["AAPL"])
+    assert len(asked) == 1 and sc.YSES["fail"] == 1
+    clock.advance(61)
+    assert sc.yahoo_quotes(["AAPL"]) == [{"symbol": "AAPL"}] and len(asked) == 2
+    ok[0] = False
+    clock.set(2026, 12, 30, 16, 20)                                # wieczorny skan i ceny poza sesją mają własne przerwy
+    for _ in range(2):
+        with pytest.raises(KeyError):
+            sc.yahoo_quotes(["AAPL"])
+    assert len(asked) == 4

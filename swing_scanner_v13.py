@@ -52,7 +52,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.43"
+VERSION = "v25.44"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -736,7 +736,12 @@ def fetch_stocktwits_symbol(sym):
     }
 
 
-YSES = {"n": 0, "base": 0, "fail": 0, "ts": 0.0, "lock": threading.Lock()}          # odnowienia sesji Yahoo w tym uruchomieniu
+class YahooRest(Exception):
+    """Nie pytamy Yahoo, bo trwa przerwa po odmowie."""
+
+
+YSES_REST = 300                                    # s: w sesji po odmowie notowań tyle nie pytamy
+YSES = {"n": 0, "base": 0, "fail": 0, "ts": 0.0, "rest": 0.0, "lock": threading.Lock()}          # odnowienia sesji Yahoo w tym uruchomieniu
 YSES_MAX, YSES_PAUSE = 5, 900                      # po 5 nieudanych odnowieniach kwadrans przerwy i od nowa (przebieg trwa kilka godzin, blokada za liczbę zapytań mija)
 
 
@@ -2012,13 +2017,19 @@ EXT_MOVE, EXT_WIDE, EXT_ROWS = 0.015, 300, 200     # z całego rynku dochodzą s
 
 
 def yahoo_quotes(syms):
-    """Notowania z Yahoo (v7/quote), 200 spółek na zapytanie. Osobna funkcja, żeby dało się ją podmienić w testach."""
+    """Notowania z Yahoo (v7/quote), 200 spółek na zapytanie. Osobna funkcja, żeby dało się ją podmienić w testach.
+    W sesji po odmowie 5 minut ciszy: 30.12 skaner pytał co minutę także w czasie blokady. Ceny co minutę idą inną drogą i nie czekają."""
+    ses = us_session() == "regular"
+    if ses and time.time() < YSES["rest"]:
+        raise YahooRest(f"przerwa po odmowie, jeszcze {YSES['rest'] - time.time():.0f} s")
     r = yahoo_get("https://query2.finance.yahoo.com/v7/finance/quote",
                   params={"symbols": ",".join(syms), "formatted": "false", "overnightPrice": "true"})
     try:
         return r.json()["quoteResponse"]["result"]
     except Exception:
         YSES["fail"] += 1                                    # wieczorny skan z takimi brakami robimy drugi raz
+        if ses:
+            YSES["rest"] = time.time() + YSES_REST
         raise
 
 
@@ -3646,7 +3657,7 @@ def pump_load():
 
 
 def pump_update(mode):
-    rows, q = pump_load(), market_quotes()
+    rows, q = pump_load(), market_quotes(max_age=TERM_MV_EVERY - 60)          # to samo pobranie co tabela całego rynku
     if rows is None or not q:
         return None
     now, sess, t0 = now_eastern(), us_session(), time.time()
@@ -3851,7 +3862,7 @@ NEWS_NAMES = {n: re.compile(rf"(?<![\w-]){p}(?![\w-])") for n, p in {
     "COST": "Costco", "JPM": "JPMorgan|JP Morgan", "GS": "Goldman Sachs|Goldman", "MS": "Morgan Stanley", "BAC": "Bank of America", "C": "Citigroup", "WFC": "Wells Fargo", "PFE": "Pfizer", "LLY": "Eli Lilly|Lilly", "MRNA": "Moderna",
     "XOM": "Exxon(?:Mobil| Mobil)?", "CVX": "Chevron", "COIN": "Coinbase", "HOOD": "Robinhood", "GME": "GameStop", "UBER": "Uber", "SMCI": "Super Micro|Supermicro", "IONQ": "IonQ", "RIVN": "Rivian", "SNDK": "Sandisk", "PYPL": "PayPal", "SBUX": "Starbucks"}.items()}
 TERM = {"d": None, "news_ts": 0.0, "mv_ts": 0.0, "spark": None, "fund": 0}
-TERM_NEWS_EVERY, TERM_MV_EVERY, TERM_SPARK_EVERY = 600, 300, 6 * 3600
+TERM_NEWS_EVERY, TERM_MV_EVERY, TERM_SPARK_EVERY = 600, 600, 6 * 3600
 TERM_DV, CO_KEY = 5e6, r"[A-Z]{1,5}(-[A-Z])?"            # karta: spółki ze średnim obrotem co najmniej 5 mln $ dziennie
 FUND_DAYS, FUND_VER = 14, 2                                # Yahoo oszczędnie: raz na dwa tygodnie i po wynikach; FUND_VER = zestaw pól
 # Ile spółek najwyżej odświeża jeden przebieg. Ok. 2,5 tys. zapytań naraz kończyło się blokadą Yahoo, a wtedy stają też ceny w skanerze.
