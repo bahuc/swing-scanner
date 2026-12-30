@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v25.36</title>
+<title>Swing Scanner v25.37</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#050607">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -227,16 +227,16 @@
   footer{padding:14px 24px 30px;color:var(--muted);font-size:12px}
   svg text{fill:var(--muted);font-size:10px}
 </style>
-<link rel="stylesheet" href="terminal.css?v=25.36">
+<link rel="stylesheet" href="terminal.css?v=25.37">
 </head>
 <body data-g="t">
 <div id="cmd"><span class="pr" aria-hidden="true">&gt;</span><form id="cmdF" autocomplete="off"><input id="tmQ" type="search" placeholder="szukaj, np. NVDA" aria-label="Znajdź spółkę albo okno" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="search"><div id="tmHits" hidden></div></form><div id="cmdS"></div></div>
 <div id="fresh" hidden></div>
-<nav id="grp" aria-label="Działy"><button type="button" data-g="t">Terminal</button><button type="button" data-g="o">Okazje</button><button type="button" data-g="s">Sygnały</button><button type="button" data-g="m">Moje</button><button type="button" data-g="q">Szukaj</button></nav>
+<nav id="grp" aria-label="Działy"><button type="button" data-g="t">Terminal</button><button type="button" data-g="p">Pre/After</button><button type="button" data-g="o">Okazje</button><button type="button" data-g="s">Sygnały</button><button type="button" data-g="m">Moje</button><button type="button" data-g="q">Szukaj</button></nav>
 <div id="fnbar" hidden></div>
 <header>
   <div>
-    <h1>Swing Scanner<small>v25.36</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v25.37</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -250,7 +250,7 @@
 
 <nav id="tabs" class="tabs">
   <button data-tab="tm" data-in="t">Terminal</button>
-  <button data-tab="pm" data-in="t">Poza sesją</button>
+  <button data-tab="pm" data-in="p">Przed i po sesji</button>
   <button data-tab="scan" data-in="o">Skaner</button>
   <button data-tab="top" data-in="o">🎯 Top typy</button>
   <button data-tab="mf" data-in="o">Mój filtr</button>
@@ -321,6 +321,7 @@
 <section id="tabSim" class="tab" hidden><div class="pad" id="simArea"></div></section>
 <section id="tabSim2" class="tab" hidden><div class="pad" id="sim2Area"></div></section>
 <section id="tabPM" class="tab" hidden>
+  <div id="pmBrk"></div>
   <div class="intro" id="pmIntro"></div>
   <div class="pmsrc" id="pmSrc"></div>
   <div class="bar" id="pmBar">
@@ -354,7 +355,7 @@
   To filtr do generowania pomysłów, nie rekomendacja kupna/sprzedaży ani doradztwo inwestycyjne. Dane z darmowych źródeł mogą być opóźnione lub niepełne.
 </footer>
 <script src="config.js"></script>
-<script src="terminal.js?v=25.36"></script>
+<script src="terminal.js?v=25.37"></script>
 <script>          // bez terminal.js (np. raport zapisany na dysku) reszta strony ma działać dalej
 if(typeof tmInit !== 'function'){ ['renderTM', 'tmPoll', 'tiLoad', 'tmCo', 'tmOpen', 'tmGo', 'fnBar', 'kmPoll', 'kmFlags'].forEach(k => window[k] = () => {}); window.kmList = () => []; window.gfTag = () => ''; window.kmSec = () => ''; Object.assign(window, {TM: null, tmCard: null, SX: {}, SETS: {ql(){}}}); }
 </script>
@@ -387,7 +388,7 @@ function normalize(d){
 }
 function normPM(d){
   if(!d || !d.results) return d;
-  d.results = arr(d.results);
+  d.results = arr(d.results).concat(arr(d.more)); delete d.more;          // more: wybicia spoza czołówki
   d.results.forEach(r => { ['flags','signals','headlines'].forEach(k => { r[k] = arr(r[k]); }); r.ses = r.ses || {}; });
   kmFlags(d.results);
   return d;
@@ -516,7 +517,7 @@ function renderModal(){
 function openModal(){ renderModal(); $('#modal').hidden = false; }
 
 // ===================== zakładki =====================
-const GLAST = {t: 'tm', o: 'scan', s: 'sg', m: 'j'};          // ostatnio otwarta zakładka w każdym dziale
+const GLAST = {t: 'tm', p: 'pm', o: 'scan', s: 'sg', m: 'j'};          // ostatnio otwarta zakładka w każdym dziale
 function setTab(n){
   tab = n;
   const g = (document.querySelector(`#tabs button[data-tab="${n}"]`) || {dataset: {}}).dataset.in || 't'; GLAST[g] = n; document.body.dataset.g = g;
@@ -1219,7 +1220,7 @@ function download(name, text){
 }
 
 // ===================== zakładka POZA SESJĄ (after-hours, noc, premarket) =====================
-let pmSort = { key: (() => { try{ return localStorage.getItem('swing_pmv') ? 'gap' : 'pm_score'; }catch(e){ return 'pm_score'; } })(), dir: -1 }, pmTs = null;
+let pmSort = { key: 'gap', dir: -1 }, pmTs = null;          // na górze to, co rośnie najmocniej
 const PMCOLS = [
   { k:'star', t:'', nosort:true, get:r=>0 },
   { k:'ticker', t:'Spółka', l:true, get:r=>r.ticker },
@@ -1312,11 +1313,24 @@ function pmFiltered(){
   });
   return rows;
 }
+const brkChip = r => r.brk ? `<span class="flag green">🚀 szczyt z ${r.brk} sesji</span>` : '';
+function pmBreakouts(){          // spółki, które już poza sesją przebiły szczyt z 20 albo 55 sesji
+  const el = $('#pmBrk'); if(!el) return;
+  if(!PM){ el.innerHTML = ''; return; }
+  const src = PMV ? (pmList(PMV) || []).map(pmRow).filter(Boolean) : PM.results, hide = !PMV && $('#pmHideSmall').checked;
+  const all = src.filter(r => r.brk && r.gap > 0), L = all.filter(r => !(hide && r.pm_dollar > 0 && r.pm_dollar < 1e5 && !isMine(r.ticker))).sort((a, b) => b.brk - a.brk || b.gap - a.gap);
+  const known = PM.results.some(r => r.brk != null), head = `<h4>🚀 Wybicia poza sesją${known ? ` <span>${L.length}</span>` : ''}</h4>`;
+  const row = r => `<tr class="rw" data-pm="${esc(r.ticker)}"><td class="l"><span class="tk">${esc(r.ticker)}</span>${isMine(r.ticker) ? ' ★' : ''}<div class="nmx">${esc(r.name)}</div></td><td class="${cls(r.gap)}"><b>${spct(r.gap)}</b></td><td>${num(r.pm_price)}</td><td><b>${r.brk} sesji</b><div class="nmx">nad ${num(r.brk === 55 ? r.hi55 : r.hi20)}</div></td><td class="wd">${r.pm_dollar ? money(r.pm_dollar) : '<span class="mut">?</span>'}</td><td class="wd">${r.base_score != null ? num(r.base_score, 0) : '<span class="mut">–</span>'}</td></tr>${r.flags.length ? `<tr class="brkf" data-pm="${esc(r.ticker)}"><td class="l" colspan="6">${r.flags.map(flagHtml).join('')}</td></tr>` : ''}`;
+  el.innerHTML = `<div class="brkbox">${head}<p class="mut">Cena jest już powyżej najwyższego szczytu z ostatnich 20 albo 55 sesji, a na zamknięciu jeszcze tam nie była. Poza sesją handel jest mały, więc takie wybicie często znika po otwarciu. To nie jest sygnał kupna.</p>` +
+    (!known ? '<p class="mut">Wybicia pojawią się po następnym skanie (co ok. 15 minut poza sesją).</p>' : !L.length ? '<p class="mut">Teraz nic się nie wybija.</p>' : `<div class="brkl"><table class="narrow"><thead><tr><th class="l">Spółka</th><th>Zmiana</th><th>Cena</th><th>Przebity szczyt</th><th class="wd">Obrót $</th><th class="wd">Score</th></tr></thead><tbody>${L.map(row).join('')}</tbody></table></div>`) +
+    (all.length > L.length ? `<p class="mut">Ukryte z małym obrotem: ${all.length - L.length}.</p>` : '') + '</div>';
+}
 function renderPM(){
   const intro = $('#pmIntro'), area = $('#pmArea');
   $('#pmGapV').textContent = (+$('#pmGap').value) + '%';
   $('#pmSrc').innerHTML = PMSRC.map(([k, l]) => { const L = k ? pmList(k) : null; return `<button type="button" data-pmv="${k}" class="${PMV === k ? 'pri' : ''}" aria-pressed="${PMV === k}">${l}${L ? ` <span>${L.length}</span>` : ''}</button>`; }).join('');
   ['pmGap', 'pmMine', 'pmHideSmall'].forEach(id => { $('#' + id).closest('label').style.display = PMV ? 'none' : ''; });
+  pmBreakouts();
   if(!PM){
     intro.innerHTML = 'Ruch poza sesją główną: po sesji (after-hours), w sesji nocnej i w premarkecie. Giełdy USA handlują teraz 23 godziny na dobę, a skaner sprawdza to co 30 minut.';
     area.innerHTML = `<div class="drop empty">${DB ? 'Brak danych. Pojawią się po pierwszym automatycznym skanie poza sesją albo po ręcznym uruchomieniu (GitHub → Actions → Run workflow → <b>ext</b>).' : 'Ta zakładka działa w trybie chmurowym (GitHub + Firebase).'}</div>`;
@@ -1337,12 +1351,12 @@ function renderPM(){
       <td class="${cls(r.gap)}"><b>${spct(r.gap)}</b></td><td>${pxF('p:' + r.ticker, r.pm_price, num(r.pm_price))}</td><td>${num(r.prev_close)}</td>
       <td style="white-space:nowrap">${sesCell(r)}</td><td>${pct(r.pm_vol_ratio, 0)}</td><td>${money(r.pm_dollar)}</td><td class="mut">${esc(lt(r.last_ts))}</td>
       <td>${r.base_score != null ? num(r.base_score, 0) : '<span class="mut">–</span>'}</td><td><b>${num(r.pm_score, 0)}</b></td>
-      <td class="l">${ownChip(r)}${r.flags.map(flagHtml).join('')}</td></tr>`).join('');
+      <td class="l">${ownChip(r)}${brkChip(r)}${r.flags.map(flagHtml).join('')}</td></tr>`).join('');
   const mcards = rows.map(r => `<div class="mcard" data-pm="${esc(r.ticker)}">
       <div class="mtop"><span class="star ${isMine(r.ticker) ? 'on' : ''}" data-star="${esc(r.ticker)}">★</span><span class="tk">${esc(r.ticker)}</span><span class="nm2">${esc(r.name)}</span><span class="msc ${cls(r.gap)}"><b>${spct(r.gap)}</b></span></div>
       <div class="mrow"><span>${pxF('p:' + r.ticker, r.pm_price, num(r.pm_price))} <span class="mut">(zamk. ${num(r.prev_close)})</span></span>${r.pm_dollar ? `<span>Wol. <b>${pct(r.pm_vol_ratio, 0)}</b></span><span>${money(r.pm_dollar)} $</span>` : '<span class="mut">brak danych o obrocie</span>'}${r.base_score != null ? `<span>Score ${num(r.base_score, 0)}</span>` : ''}</div>
       <div class="mrow"><span class="mut">po sesji · noc · pre:</span><span>${sesCell(r)}</span>${r.last_ts ? `<span class="mut">ost. transakcja ${esc(lt(r.last_ts))}</span>` : ''}</div>
-      ${r.flags.length || r.own != null ? `<div class="mflags">${ownChip(r)}${r.flags.map(flagHtml).join('')}</div>` : ''}</div>`).join('');
+      ${r.flags.length || r.own != null || r.brk ? `<div class="mflags">${ownChip(r)}${brkChip(r)}${r.flags.map(flagHtml).join('')}</div>` : ''}</div>`).join('');
   const cmp = viewArea(area, 'pm'); $('#pmView').innerHTML = viewBtns('pm');
   const own = rows.find(r => r.own != null), dn = rows.filter(r => r.gap < -5e-4).length, up = rows.filter(r => r.gap > 5e-4).length, avg = rows.length ? rows.reduce((s, r) => s + r.gap, 0) / rows.length : null;
   const list = !cmp ? '' : rows.length ? lstTable('', [['Spółka', 'l'], ['Zmiana'], ['Cena'], [own ? own.lb[0].toUpperCase() + own.lb.slice(1) : 'Obrót'], ['Score']], rows.map(r => `<tr data-pm="${esc(r.ticker)}"><td class="l"><span class="tk">${esc(r.ticker)}</span>${isMine(r.ticker) ? ' ★' : ''}<div class="nmx">${esc(r.name)}</div></td><td class="${cls(r.gap)}"><b>${spct(r.gap)}</b></td><td>${pxF('p:' + r.ticker, r.pm_price, num(r.pm_price))}</td>${own ? `<td class="${cls(r.own)}">${spct(r.own)}</td>` : `<td>${r.pm_dollar ? money(r.pm_dollar) : '–'}</td>`}<td>${r.base_score != null ? num(r.base_score, 0) : '–'}</td></tr>`)) : `<div class="empty">${none}</div>`;
@@ -2631,7 +2645,7 @@ document.addEventListener('click', e => {
   if(cl){ if(cl.dataset.close === 'modal') $('#modal').hidden = true; else closeDetail(); return; }
   const st = e.target.closest('[data-star]');
   if(st){ const t = st.dataset.star; setWatch(t, !isW(t)); refreshAll(); const d = $('#dStar'); if(d && st === d) d.textContent = isW(t) ? '★ Obserwujesz' : '☆ Obserwuj'; e.stopPropagation(); return; }
-  const gb = e.target.closest('#grp button'); if(gb){ const g = gb.dataset.g; if(g === 'q'){ $('#tmQ').focus(); $('#tmQ').select(); return; } if(g === 't' && (tab === 'tm' || tab === 'pm')){ tmGo('pulpit'); return; } closeDetail(true); setTab(g === 't' ? 'tm' : GLAST[g]); window.scrollTo({top: 0}); return; }
+  const gb = e.target.closest('#grp button'); if(gb){ const g = gb.dataset.g; if(g === 'q'){ $('#tmQ').focus(); $('#tmQ').select(); return; } if(g === 't' && tab === 'tm'){ tmGo('pulpit'); return; } closeDetail(true); setTab(g === 't' ? 'tm' : GLAST[g]); window.scrollTo({top: 0}); return; }
   if(e.target.closest('[data-mylist]')){ SETS.ql('my'); tmGo('listy'); return; }
   const tb = e.target.closest('#tabs button[data-tab]'); if(tb){ setTab(tb.dataset.tab); return; }
   if(e.target.closest('#regimeBtn')){ $('#mktMore').classList.toggle('open'); return; }

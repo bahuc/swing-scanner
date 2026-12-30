@@ -848,9 +848,9 @@ function cmdBar(){          // prawa strona linii poleceń: najważniejsze liczb
 }
 function fnBar(){
   cmdBar();
-  const el = $('#fnbar'); el.hidden = !DB || LIVE || !(tab === 'tm' || tab === 'pm'); if(el.hidden) return;
+  const el = $('#fnbar'); el.hidden = !DB || LIVE || tab !== 'tm'; if(el.hidden) return;
   const own = tab === 'tm' && tmCard, B = (k, w, on, at) => `<button type="button" ${at}="${k}" class="${on ? 'on' : ''}" ${on ? 'aria-current="page"' : ''}>${w[0]}<small>${w[1]}</small></button>`;
-  tmPut(el, own ? `<button type="button" data-go="${TW.m}" class="bk">← Rynek</button>` + Object.entries(WC).map(([k, w]) => B(k, w, TW.c === k, 'data-cwin')).join('') : Object.entries(WM).map(([k, w]) => B(k, w, tab === 'tm' && TW.m === k, 'data-go')).join('') + B('t:pm', ['Poza sesją', 'EXT'], tab === 'pm', 'data-go'));
+  tmPut(el, own ? `<button type="button" data-go="${TW.m}" class="bk">← Rynek</button>` + Object.entries(WC).map(([k, w]) => B(k, w, TW.c === k, 'data-cwin')).join('') : Object.entries(WM).map(([k, w]) => B(k, w, TW.m === k, 'data-go')).join(''));
 }
 function ownBtns(t){
   const p = coOf(t).p, r = DATA && DATA.results.find(x => x.ticker === t), sg = arr(SG).filter(e => e.t === t && !e.end).sort((a, b) => b.ts - a.ts)[0], tp = TOPD && arr(TOPD.log).find(e => e.t === t && !e.end), pd = PD && arr(PD.rows).find(e => e.t === t && !e.end), bz = BZ && arr(BZ.rows).find(e => e.ticker === t && !e.stale);

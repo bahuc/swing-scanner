@@ -1160,3 +1160,16 @@ def test_wiadomosc_o_sprzedazy(sc, db, clock, monkeypatch):
         sc.run_alerts("live", {"results": []})
     assert len(own) == len(chan) == 1 and own[0].count("SPRZEDAJ") == 1 and "SPRZEDAJ" in chan[0]
     sc.LIVE["q"] = None
+
+
+def test_wybicie_poza_sesja(sc):
+    """Szczyt z 20 i 55 sesji liczony razem z ostatnią sesją; bez jej szczytu nie ogłaszamy wybicia."""
+    days = pd.bdate_range(end="2026-12-28", periods=60)
+    high = [10.0] * 60
+    high[10], high[50] = 14.0, 12.0                               # 55 sesji: 14, 20 sesji: 12
+    df = pd.DataFrame({"High": high}, index=days)
+    brk = lambda price, ref="2026-12-28", **kw: sc.ext_breakout(df, dict(ref_date=ref, pm_price=price, **kw))
+    assert [brk(p)["brk"] for p in (11.9, 12.5, 14.5)] == [0, 20, 55] and brk(12.5)["hi20"] == 12 and brk(12.5)["hi55"] == 14
+    # po zamknięciu 29.12 dzienne świece kończą się na 28.12: szczyt dzisiejszej sesji ze świec 5-min
+    assert brk(12.5, "2026-12-29", reg_high=13.0)["brk"] == 0 and brk(13.5, "2026-12-29", reg_high=13.0)["brk"] == 20
+    assert brk(20, "2026-12-29") == {} and sc.ext_breakout(df.iloc[-10:], {"ref_date": "2026-12-28", "pm_price": 20}) == {}

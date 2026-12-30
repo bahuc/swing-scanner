@@ -203,6 +203,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     Path(shots, "out.json").write_text(p.stdout)          # do podglądu, gdy coś się nie zgadza
     Path(shots, "page.json").write_text(p.stdout)          # cały wynik do wglądu, gdy pytest utnie różnicę
     out = json.loads(p.stdout)
+    assert out["ahbrk"] == {"tab": ["pm", True, 0], "rows": ["BRKB", "BRKA", "MORE"], "say": "🚀 Wybicia poza sesją 3 | true", "first": "NOBR", "n": 6, "wide": 0, "up": True, "det": True, "old": True}, out["ahbrk"]
     assert out["fresh"] == {"days": ["2026-12-24", "2026-12-31", "2026-12-28", "2026-12-29", "2026-11-27"], "ok": [], "sesja": ["Ceny akcji w sesji", "Skaner: punkty i lista spółek"],
                             "przed": [], "stary": ["Skaner: punkty i lista spółek", "Wykresy dzienne (do sesji)"], "shown": True, "items": 18, "groups": 4, "clean": True, "wide": 0, "closed": True}, out["fresh"]
     assert out["errors"] == []
@@ -259,7 +260,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
                           "nd": ["9.5%", "9%", "1%"], "say": True, "dots": [3, 1], "ndr": True, "nh": ["AAA bonds <b>sink</b>", False], "cost": "8.0%", "lines": 2, "debt": "30.09.2026 dług 500.0 mln $ odsetki 10.0 mln $", "calm": [False, "🟡 średnie"], "mk": ["kredyt", 5, True], "rng": True, "card": [True, True, True], "go": ["tm", "AAA", "dodruk"], "pd": [2, True, ""]}
     tm = out["tm"]
     assert tm.pop("bad") == [] and tm.pop("er") == " 2024 2025 2026|1 kw. do 03 1.00 2.00 3.00|2 kw. do 06 1.10 2.10 3.10|3 kw. do 09 1.20 2.20 3.20|4 kw. do 12 1.30 2.30 4.00*|Rok 4.60 8.60 13.00*"
-    assert tm == {"errs": 19, "spx": True, "heat": True, "news": [2, 1, 1, 1], "topic": 1, "nvda": "NVDA", "filter": [True, True, True, 2], "sort": True, "col": ["dc", True], "fdel": True, "file": "filtr-spolek.csv", "csv": [True, True],
+    assert tm == {"errs": 18, "spx": True, "heat": True, "news": [2, 1, 1, 1], "topic": 1, "nvda": "NVDA", "filter": [True, True, True, 2], "sort": True, "col": ["dc", True], "fdel": True, "file": "filtr-spolek.csv", "csv": [True, True],
                   "up": "AAA", "dn": "Spadają", "list": ["AAA,AAB,AAC", True, "o0", 0], "mine": "AAA,AAB", "ev": [4, 2, 1, True, 2], "cal": True, "eco": "Inflacja CPI, rok|3.1", "none": True, "hits": "AAA", "cmd": ["mapa", None], "cmd2": ["AAB", "finanse", True],
                   "facts": [True, True], "dates": "Cena 24.12, 15:09 sprawdzone: na żywo | Punkty ze skanera (Score) sesja 23.12.2026 sprawdzone: 24.12, 15:00 | Ocena raportu wyniki ogłoszone 28.10.2026, kwartał do 30.09.2026 sprawdzone: 24.12, 13:15 | Ryzyka z raportu rocznego raport z 20.02.2026, rok do 31.12.2025 sprawdzone: 23.12, 21:31 | Sprawozdania i prognozy kwartał do 30.09.2026 sprawdzone: 24.12.2026 | Gotówka, dodruk, dług raport do 30.09.2026 sprawdzone: 21.12.2026 | Lista raportów do SEC ostatni dokument z 20.12.2026 sprawdzone: 21.12.2026 | Wycena, analitycy, właściciele stan na 21.12.2026 sprawdzone: 21.12.2026 | Newsy najnowszy z 24.12, 12:50 sprawdzone: 3 godz. temu",
                   "asof": "Raport finansowy: kwartał do 30.09.2026 Następne wyniki: 25.12.2026 Cena: 24.12, 15:09 Wycena i analitycy: 21.12.2026",

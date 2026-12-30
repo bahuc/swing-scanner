@@ -52,7 +52,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.36"
+VERSION = "v25.37"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -1572,6 +1572,7 @@ def ext_metrics(df, sess_now, today):
     return {"pm_price": float(ext["Close"].iloc[-1]), "pm_vol": float(ext["Volume"].fillna(0).sum()),
             "pm_high": float(ext["High"].max()), "pm_low": float(ext["Low"].min()), "bars": int(len(ext)),
             "ref_close": ref_close, "ref_date": ref_ts.date().isoformat(), "ses": ses,
+            "reg_high": float(reg[reg.index.date == ref_ts.date()]["High"].max()),
             "last_et": last_ts.strftime("%d.%m %H:%M"), "last_ts": float(last_ts.timestamp()) + 300}
 
 
@@ -2156,6 +2157,21 @@ def pre_volume(rows, extra=(), cap=150):
     SOURCE_STATUS["nasdaq_wolumen_przed_otwarciem"] = f"ok ({n} z {len(tick)} spółek)" if n else "brak danych"
 
 
+def ext_breakout(df, p):
+    """Wybicie poza sesją: czy cena jest już powyżej najwyższego szczytu z ostatnich 20 albo 55 sesji (razem z ostatnią,
+    więc na zamknięciu jeszcze tam nie była). brk = 55, 20 albo 0. Gdy brakuje szczytu z ostatniej sesji, nic nie twierdzimy."""
+    ref, H = p.get("ref_date"), df["High"].astype(float).dropna()
+    days = [d.date().isoformat() for d in H.index]
+    H = [float(v) for d, v in zip(days, H) if ref and d <= ref]
+    if H and max(d for d in days if d <= ref) < ref:          # dzienne świece bez ostatniej sesji: jej szczyt bierzemy ze świec 5-min
+        H = H + [p["reg_high"]] if p.get("reg_high") else []
+    if len(H) < 20:
+        return {}
+    hi20, hi55, price = max(H[-20:]), max(H[-55:]) if len(H) >= 55 else None, p["pm_price"]
+    return {"hi20": rp(hi20), "hi55": rp(hi55) if hi55 else None,
+            "brk": 55 if hi55 and price > hi55 else 20 if price > hi20 else 0}
+
+
 def ext_merge(m, q):
     """Uzupełnia ruch ze świec (m, może być None) o świeższe notowanie; zamknięcie z notowania jest oficjalne (po aukcji)."""
     et = lambda ts: pd.Timestamp(ts, unit="s", tz="UTC").tz_convert("America/New_York")
@@ -2289,9 +2305,10 @@ def run_premarket(args, out_dir, today):
                      "base_score": base.get("score"), "pm_score": r2(pm_score, 1),
                      "ref_date": p.get("ref_date"), "ses": ses, "last_et": p.get("last_et"), "last_ts": p.get("last_ts"),
                      "vol_ratio_3d": base.get("vol_ratio_3d"), "ret_5d": base.get("ret_5d"),
-                     "flags": flags, "signals": sig, "headlines": [], "watch": t in watch, "cond": dict(zip(("ok", "no", "send"), ext_check(base, p["pm_price"])))})
+                     "flags": flags, "signals": sig, "headlines": [], "watch": t in watch, "cond": dict(zip(("ok", "no", "send"), ext_check(base, p["pm_price"]))),
+                     **ext_breakout(df, p)})
     rows.sort(key=lambda r: -(r["pm_score"] or 0))
-    rows = rows[:EXT_ROWS]
+    rows, more = rows[:EXT_ROWS], [r for r in rows[EXT_ROWS:] if r.get("brk") and r["gap"] >= EXT_MOVE]     # wybicia spoza czołówki tylko na stronę
     if not args.no_social:
         try:
             pre_volume(rows, {e["t"] for e in signals().values()})
@@ -2311,7 +2328,7 @@ def run_premarket(args, out_dir, today):
                "date": et.date().isoformat(),
                "et_time": et.strftime("%H:%M"), "generated": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
                "generated_ts": time.time(), "live_ts": LAST_PAYLOAD.get("live_ts"), "universe": max(len(tick), checked), "with_premarket": len(pm) if moved is None else moved, "move_min": None if moved is None else EXT_MOVE,
-               "count": len(rows), "sources": SOURCE_STATUS, "results": rows}
+               "count": len(rows), "sources": SOURCE_STATUS, "results": rows, "more": more}
     return payload, time.time() - t0
 
 

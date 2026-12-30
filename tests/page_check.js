@@ -34,7 +34,7 @@ srv.listen(0, '127.0.0.1', async () => {
     await page.clock.setFixedTime(new Date('2026-12-24T16:00:00Z'));
     await page.goto(`http://127.0.0.1:${srv.address().port}/`);
     await page.waitForFunction(() => DATA && DATA.results.length);
-    const openTab = async t => { const g = await page.getAttribute(`#tabs button[data-tab="${t}"]`, 'data-in'); if(t === 'pm'){ if(!await page.isVisible('#fnbar [data-go="t:pm"]')) await page.click('#grp [data-g=t]'); return page.click('#fnbar [data-go="t:pm"]'); } await page.click(`#grp [data-g=${g}]`); await page.click(`#tabs button[data-tab="${t}"]`); };
+    const openTab = async t => { const g = await page.getAttribute(`#tabs button[data-tab="${t}"]`, 'data-in'); if(t === 'pm') return page.click('#grp [data-g=p]'); await page.click(`#grp [data-g=${g}]`); await page.click(`#tabs button[data-tab="${t}"]`); };
     const see = async (key, area) => {
       out.text[key] = await page.locator(area).innerText();
       out.overflow[key] = await page.evaluate(() => Math.max(innerWidth, document.documentElement.scrollWidth) - screen.width);
@@ -322,6 +322,15 @@ srv.listen(0, '127.0.0.1', async () => {
     out.nav = await page.evaluate(() => { const r = {}, vis = () => [...document.querySelectorAll('#tabs button')].filter(b => b.offsetWidth).length; document.querySelector('#grp [data-g=t]').click(); r.tm = tab === 'tm' && !vis(); document.querySelector('#grp [data-g=o]').click(); r.o = vis(); document.querySelector('#grp [data-g=s]').click(); r.s = vis(); document.querySelector('#grp [data-g=m]').click(); r.m = vis(); r.hash = location.hash;
       document.querySelector('[data-mylist]').click(); r.my = [tab, TW.m, QO.cur]; document.querySelector('#grp [data-g=q]').click(); r.q = document.activeElement.id; $('#tmQ').blur(); tmGo('pulpit'); return r; });
     await page.waitForFunction(() => TM && TM.q && TN && SCR && EV && MOOD && TI && TI.length, null, {timeout: 8000});
+    out.ahbrk = await page.evaluate(async () => {          // dział Pre/After: lista wybić poza sesją
+      const r = {}, keep = [PM, PMV], row = (t, gap, brk, o = {}) => ({ticker: t, name: t + ' Inc', gap, brk, hi20: 10, hi55: 12, pm_price: 13, prev_close: 9.5, pm_dollar: 5e5, flags: [], signals: [], headlines: [], ses: {}, pm_score: 1, ...o});
+      document.querySelector('#grp [data-g=p]').click(); r.tab = [tab, $('#fnbar').hidden, [...document.querySelectorAll('#tabs button')].filter(b => b.offsetWidth).length];
+      PMV = ''; PM = normPM({session: 'pre', generated_ts: Date.now() / 1000, universe: 9, sources: {}, results: [row('BRKA', .05, 20), row('BRKB', .03, 55), row('NOBR', .2, 0), row('THIN', .1, 20, {pm_dollar: 500}), row('DOWN', -.1, 20)], more: [row('MORE', .02, 20)]});
+      $('#pmHideSmall').checked = true; renderPM(); r.rows = [...document.querySelectorAll('#pmBrk tr.rw')].map(x => x.dataset.pm); r.say = document.querySelector('#pmBrk h4').innerText.replace(/\s+/g, ' ') + ' | ' + /Ukryte z małym obrotem: 1/.test($('#pmBrk').innerText);
+      r.first = document.querySelector('#pmArea [data-pm]').dataset.pm; r.n = PM.results.length; r.wide = document.documentElement.scrollWidth - screen.width + Math.max(0, $('#pmBrk .brkl').scrollWidth - $('#pmBrk .brkl').clientWidth); r.up = !$('header').offsetWidth;
+      document.querySelector('#pmBrk tr.rw').click(); r.det = $('#detail').classList.contains('open') && /BRKB/.test($('#detail').innerText); closeDetail(true);
+      PM = normPM({session: 'pre', generated_ts: 1, sources: {}, results: [{ticker: 'OLD', gap: .1}]}); renderPM(); r.old = /po następnym skanie/.test($('#pmBrk').innerText);
+      [PM, PMV] = keep; renderPM(); return r; });
     out.fresh = await page.evaluate(async () => {          // pasek „Odświeżone” pod wyszukiwarką
       const r = {days: ['2026-12-25T15:00:00Z', '2027-01-02T15:00:00Z', '2026-12-29T22:00:00Z', '2026-12-29T23:00:00Z', '2026-11-27T20:00:00Z'].map(x => lastSessionDay(Date.parse(x)))}, was = JSON.stringify(FRESH.t), at = (iso) => Date.parse(iso) / 1000;
       const bad = now => freshRows(Date.parse(now)).flatMap(g => g[1]).filter(x => x[3]).map(x => x[0]);
