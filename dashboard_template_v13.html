@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v25.37</title>
+<title>Swing Scanner v25.38</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#050607">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -227,16 +227,16 @@
   footer{padding:14px 24px 30px;color:var(--muted);font-size:12px}
   svg text{fill:var(--muted);font-size:10px}
 </style>
-<link rel="stylesheet" href="terminal.css?v=25.37">
+<link rel="stylesheet" href="terminal.css?v=25.38">
 </head>
 <body data-g="t">
 <div id="cmd"><span class="pr" aria-hidden="true">&gt;</span><form id="cmdF" autocomplete="off"><input id="tmQ" type="search" placeholder="szukaj, np. NVDA" aria-label="Znajdź spółkę albo okno" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="search"><div id="tmHits" hidden></div></form><div id="cmdS"></div></div>
 <div id="fresh" hidden></div>
-<nav id="grp" aria-label="Działy"><button type="button" data-g="t">Terminal</button><button type="button" data-g="p">Pre/After</button><button type="button" data-g="o">Okazje</button><button type="button" data-g="s">Sygnały</button><button type="button" data-g="m">Moje</button><button type="button" data-g="q">Szukaj</button></nav>
+<nav id="grp" aria-label="Działy"><button type="button" data-g="t">Terminal</button><button type="button" data-g="o">Okazje</button><button type="button" data-g="s">Sygnały</button><button type="button" data-g="m">Moje</button><button type="button" data-g="q">Szukaj</button></nav>
 <div id="fnbar" hidden></div>
 <header>
   <div>
-    <h1>Swing Scanner<small>v25.37</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v25.38</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -250,7 +250,6 @@
 
 <nav id="tabs" class="tabs">
   <button data-tab="tm" data-in="t">Terminal</button>
-  <button data-tab="pm" data-in="p">Przed i po sesji</button>
   <button data-tab="scan" data-in="o">Skaner</button>
   <button data-tab="top" data-in="o">🎯 Top typy</button>
   <button data-tab="mf" data-in="o">Mój filtr</button>
@@ -262,6 +261,7 @@
   <button data-tab="sg" data-in="s">📨 Wysłane</button>
   <button data-tab="sim" data-in="s">🎮 Symulator</button>
   <button data-tab="sim2" data-in="s">🐢 Symulator 2</button>
+  <button data-tab="pm" data-in="s">⏰ Pre/After</button>
   <button data-tab="bt" data-in="s">Backtest</button>
   <button data-tab="j" data-in="m">Dziennik</button>
   <button type="button" data-mylist="1" data-in="m">★ Obserwowane</button>
@@ -356,7 +356,7 @@
   To filtr do generowania pomysłów, nie rekomendacja kupna/sprzedaży ani doradztwo inwestycyjne. Dane z darmowych źródeł mogą być opóźnione lub niepełne.
 </footer>
 <script src="config.js"></script>
-<script src="terminal.js?v=25.37"></script>
+<script src="terminal.js?v=25.38"></script>
 <script>          // bez terminal.js (np. raport zapisany na dysku) reszta strony ma działać dalej
 if(typeof tmInit !== 'function'){ ['renderTM', 'tmPoll', 'tiLoad', 'tmCo', 'tmOpen', 'tmGo', 'fnBar', 'kmPoll', 'kmFlags'].forEach(k => window[k] = () => {}); window.kmList = () => []; window.gfTag = () => ''; window.kmSec = () => ''; Object.assign(window, {TM: null, tmCard: null, SX: {}, SETS: {ql(){}}}); }
 </script>
@@ -518,7 +518,7 @@ function renderModal(){
 function openModal(){ renderModal(); $('#modal').hidden = false; }
 
 // ===================== zakładki =====================
-const GLAST = {t: 'tm', p: 'pm', o: 'scan', s: 'sg', m: 'j'};          // ostatnio otwarta zakładka w każdym dziale
+const GLAST = {t: 'tm', o: 'scan', s: 'sg', m: 'j'};          // ostatnio otwarta zakładka w każdym dziale
 function setTab(n){
   tab = n;
   const g = (document.querySelector(`#tabs button[data-tab="${n}"]`) || {dataset: {}}).dataset.in || 't'; GLAST[g] = n; document.body.dataset.g = g;

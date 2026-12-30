@@ -759,40 +759,34 @@ function odprawa(){
   const er = my.map(t => SX[t]).filter(r => r && r.ed && r.ed >= day && erGap(r.ed, day) <= 7).sort((a, b) => a.ed < b.ed ? -1 : 1); if(er.length) O.push([0, `Niedługo wyniki spółek, które śledzisz: ${er.slice(0, 5).map(r => tk(r.t, ` ${WD(r.ed)} ${dmy(r.ed)}`)).join(', ')}. Kurs może wtedy mocno skoczyć.`]);
   if(EV){ const E = EV.rows.filter(r => my.includes(r[1]) && ['halt', 'giełda', 'emisja', 'bankr', 'uwaga', 'fuzja'].includes(r[0]) && !/obligacja/.test(r[3]) && erGap(day, r[2]) <= 5).sort((a, b) => a[2] < b[2] ? 1 : -1); E.slice(0, 3).forEach(r => O.push([r[0] === 'fuzja' ? 2 : 0, `${tk(r[1])} ${dmy(r[2])}: ${esc(r[3])}.`]));
     const D = edays()[0], B = D && erGap(D[0], day) <= 3 ? D[1].filter(r => r.m > 2e9) : []; if(B.length) O.push([2, `Duże spółki podają wyniki (${D[0] === day ? 'dziś' : WD(D[0]) + ' ' + dmy(D[0])}): ${B.slice(0, 6).map(r => tk(r.t)).join(' ')}.`]);
-    const G_ = ecoRows().filter(e => e.t > now && e.t < now + 3 * 86400).slice(0, 3); if(G_.length) O.push([2, `Ważne dane z USA: ${G_.map(e => `${esc(e.n)} (${WD(etDay(e.t))} ${new Date(e.t * 1000).toLocaleTimeString('pl-PL', {hour: '2-digit', minute: '2-digit'})})`).join(', ')}.`]); }
+    const G_ = [...new Set(ecoRows().filter(e => e.t > now && e.t < now + 3 * 86400).map(e => `${esc(e.n)} (${WD(etDay(e.t))} ${new Date(e.t * 1000).toLocaleTimeString('pl-PL', {hour: '2-digit', minute: '2-digit'})})`))].slice(0, 3); if(G_.length) O.push([2, `Ważne dane z USA: ${G_.join(', ')}.`]); }
   if(SCR && zkAll()){ const Z = SCR.R.filter(r => r.m >= 3e8).map(r => [r.t, zkOf(r.t, 21)]).filter(x => x[1] && x[1].n >= 3).sort((a, b) => b[1].n - a[1].n); if(Z.length) O.push([2, `Zarząd kupuje akcje własnej firmy: ${Z.slice(0, 4).map(([t, z]) => tk(t, ` (${z.n} ${z.n < 5 ? 'osoby' : 'osób'})`)).join(', ')}. <button type="button" class="tkb" data-go="zarzad">Lista</button>`]); }
   return O;
 }
-// co się dzieje poza sesją i jakie nagłówki są od wczoraj najważniejsze; wszystko z danych, bez zgadywania przyczyn
+// „Zwróć uwagę": najwyżej 3 krótkie punkty o tym, co się dzieje poza sesją i w newsach; wszystko z danych, bez zgadywania przyczyn
 const ODPW = {pre: 'Przed otwarciem', after: 'Po sesji', night: 'W nocy', closed: 'Po ostatniej sesji'};
-const odpGen = /^(the|american|united|first|global|new|national|general|advanced|applied|digital|international)$/i;
-function odpHead(r){          // nagłówek o tej spółce: z naszych newsów po nazwie albo tickerze, a gdy brak, z Yahoo
-  const w = String(r.name || (SX[r.ticker] || {}).n || '').replace(/[,.]/g, ' ').trim().split(/\s+/), k = (w[0] && w[0].length >= 4 && !odpGen.test(w[0]) ? w[0] : w.slice(0, 2).join(' ')).replace(/[^\p{L}\d &'-]/gu, '');
-  const re = new RegExp(`\\(${r.ticker}\\)` + (k.length >= 4 ? `|(^|[^\\p{L}\\d])${k}(?![\\p{L}\\d])` : ''), 'u'), x = arr(TN && TN.r).find(x => Date.now() / 1000 - x.ts < 86400 && (arr(x.c).includes(r.ticker) || re.test(x.t)));
-  return x ? `<a href="${esc(x.u)}" target="_blank" rel="noopener noreferrer">${esc(x.t)}</a>` : r.headlines && r.headlines[0] ? esc(r.headlines[0]) : '';
-}
 function odpNews(n){
   const now = Date.now() / 1000, span = sesNow() === 'closed' ? 72 : 18, hot = /premarket|pre-market|after.?hours|stock futures|futures (rise|fall|slip|edge|steady|climb|drop)|stocks to watch|movers|wall street|przed otwarciem/i, has = (x, K) => arr(x.k).some(k => K.includes(k));
   const L = arr(TN && TN.r).filter(x => now - x.ts < span * 3600 && (x.l !== 'pl' || /S&P|Nasdaq|Wall Street|USA|Fed/.test(x.t))).map(x => [(hot.test(x.t) ? 3 : 0) + (has(x, ['fed', 'makro', 'polityka']) ? 2 : 0) + (has(x, ['ai', 'surowce', 'wyniki']) ? 1 : 0) + (arr(x.c).length ? 1 : 0), x]).filter(a => a[0] >= 2).sort((a, b) => b[0] - a[0] || b[1].ts - a[1].ts);
   const seen = new Set(); return L.map(a => a[1]).filter(x => { const k = x.t.toLowerCase().split(/\s+/).slice(0, 3).join(' '); return !seen.has(k) && seen.add(k); }).slice(0, n);
 }
-function odpNow(){
-  const s = sesNow(), out = [], tk = t => `<button type="button" class="tkb" data-card="${esc(t)}">${esc(t)}</button>`, up = v => `<b class="${cz(v)}">${spct(v)}</b>`;
+function odpWatch(){
+  const s = sesNow(), mineL = [], restL = [], tk = t => `<button type="button" class="tkb" data-card="${esc(t)}">${esc(t)}</button>`, up = v => `<b class="${cz(v)}">${spct(v)}</b>`;
   if(PM && s !== 'regular' && Date.now() / 1000 - PM.generated_ts < 4 * 86400){
-    const good = r => !(r.flags || []).some(f => ['ryzyko pump', 'mały obrót', 'stara cena'].includes(f)), big = PM.results.filter(r => good(r) && r.gap >= .02 && r.pm_price >= 2 && SX[r.ticker] && SX[r.ticker].m >= 3e8).sort((a, b) => b.gap - a.gap);
-    const brk = PM.results.filter(r => good(r) && r.brk && r.gap > 0).sort((a, b) => b.brk - a.brk || b.gap - a.gap), G = {}; big.forEach(r => { const i = SX[r.ticker].i; if(i) (G[i] = G[i] || []).push(r); });
+    const good = r => !(r.flags || []).some(f => ['ryzyko pump', 'mały obrót', 'stara cena'].includes(f)), G = {};
+    PM.results.filter(r => good(r) && r.gap >= .02 && r.pm_price >= 2 && SX[r.ticker] && SX[r.ticker].m >= 3e8).sort((a, b) => b.gap - a.gap).forEach(r => { const i = SX[r.ticker].i; if(i) (G[i] = G[i] || []).push(r); });
     const [ind, C] = Object.entries(G).sort((a, b) => b[1].length - a[1].length)[0] || [];
-    const mine = [...new Set([...mySet(), ...arr(SG).filter(e => !e.end).map(e => e.t)])].map(t => [t, ahOf(t)]).filter(x => x[1] && Math.abs(x[1].chg) >= .03).sort((a, b) => a[1].chg - b[1].chg);
-    out.push(`<h4>${ODPW[s]}: najmocniej w górę <span class="mut">stan ${esc(lt(PM.generated_ts))}</span></h4>` + (big.length ? `<ul class="odl">${big.slice(0, 5).map(r => { const h = odpHead(r); return `<li>${tk(r.ticker)} ${up(r.gap)} <span class="mut">${esc(r.name || SX[r.ticker].n)}</span>${h ? `<div>${h}</div>` : ''}</li>`; }).join('')}</ul>` : '<p class="mut">Żadna większa spółka nie rośnie teraz o 2% albo więcej.</p>'));
-    if(C && C.length >= 4) out.push(`<p>Razem rusza branża <b>${esc(ind)}</b> (${C.length} spółek): ${C.slice(0, 8).map(r => tk(r.ticker)).join(' ')}. To zwykle jedna wiadomość dla całej branży.</p>`);
-    if(brk.length) out.push(`<p>🚀 Wybicia poza sesją (${brk.length}): ${brk.slice(0, 8).map(r => tk(r.ticker)).join(' ')}.</p>`);
-    if(mine.length) out.push(`<p>Twoje i z otwartych sygnałów: ${mine.slice(0, 8).map(([t, a]) => `${tk(t)} ${up(a.chg)}`).join(', ')}.</p>`);
-    out.push('<p><button type="button" class="sm" data-gtab="pm">Cała lista Pre/After →</button> <span class="mut">Spółki od 300 mln $, bez tych z ryzykiem pump i małym obrotem.</span></p>');
+    const mine = [...new Set([...mySet(), ...arr(SG).filter(e => !e.end).map(e => e.t)])].map(t => [t, ahOf(t)]).filter(x => x[1] && Math.abs(x[1].chg) >= .03).sort((a, b) => Math.abs(b[1].chg) - Math.abs(a[1].chg));
+    const brk = PM.results.filter(r => good(r) && r.brk && r.gap > 0).sort((a, b) => b.brk - a.brk || b.gap - a.gap);
+    if(mine.length) mineL.push(`Twoje i z sygnałów, ${ODPW[s].toLowerCase()}: ${mine.slice(0, 4).map(([t, a]) => `${tk(t)} ${up(a.chg)}`).join(', ')}.`);
+    if(C && C.length >= 4) mineL.push(`${ODPW[s]} razem rośnie branża <b>${esc(ind)}</b>: ${C.slice(0, 4).map(r => tk(r.ticker)).join(' ')}.`);
+    if(brk.length) restL.push(`Wybicia ${ODPW[s].toLowerCase()} (${brk.length}): ${brk.slice(0, 4).map(r => tk(r.ticker)).join(' ')}.`);
   }
-  const N = odpNews(5); if(N.length) out.push(`<h4>Ważne nagłówki ${s === 'closed' ? 'z ostatnich dni' : 'od wczoraj'}</h4><ul class="tmn">${N.map(x => newsRow(x)).join('')}</ul>`);
-  return out.join('');
+  const news = odpNews(1).map(x => `<a href="${esc(x.u)}" target="_blank" rel="noopener noreferrer">${esc(x.t)}</a> <span class="mut">${esc(x.s)}</span>`);
+  const L = [...mineL, ...restL].slice(0, 3 - news.length).concat(news);
+  return L.length ? `<h4>Zwróć uwagę${PM && s !== 'regular' ? ' <button type="button" class="sm" data-gtab="pm">Pre/After →</button>' : ''}</h4><ul class="odw">${L.map(x => `<li>${x}</li>`).join('')}</ul>` : '';
 }
-const odpBox = () => { sgPoll(); const O = odprawa(), N = odpNow(); return X('ODPRAWA', new Date().toLocaleDateString('pl-PL', {weekday: 'long', day: 'numeric', month: 'long'}), N + (O.length ? (N ? '<h4 class="odh">Poza tym</h4>' : '') + sayUl(O) : N ? '' : '<div class="empty">Ładuję…</div>'), {cls: 'odp'}); };
+const odpBox = () => { sgPoll(); const O = odprawa(), W = odpWatch(); return X('ODPRAWA', new Date().toLocaleDateString('pl-PL', {weekday: 'long', day: 'numeric', month: 'long'}), W + (O.length ? sayUl(O) : W ? '' : '<div class="empty">Ładuję…</div>'), {cls: 'odp'}); };
 
 const KR = {m: 1e9, r: '5'};
 function wKredyt(A){

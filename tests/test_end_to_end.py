@@ -203,8 +203,8 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     Path(shots, "out.json").write_text(p.stdout)          # do podglądu, gdy coś się nie zgadza
     Path(shots, "page.json").write_text(p.stdout)          # cały wynik do wglądu, gdy pytest utnie różnicę
     out = json.loads(p.stdout)
-    assert out["ahbrk"] == {"tab": ["pm", True, 0], "rows": ["BRKB", "BRKA", "MORE"], "say": "🚀 Wybicia poza sesją 3 | true", "first": "NOBR", "n": 6, "wide": 0, "up": True, "det": True, "old": True}, out["ahbrk"]
-    assert out["odp"] == {"top": ["AAA", "BBB", "CCC", "DDD"], "nm": "CCC SA", "head": ["AAAcorp signs contract", "BBB wins deal"], "ind": True, "brk": True, "news": ["Stock futures edge higher before Fed minutes"], "reg": 0, "note": "", "sorted": True, "say": True}, out["odp"]
+    assert out["ahbrk"] == {"grp": "tosmq", "subs": "sg sim sim2 pm bt", "tab": ["pm", True, 5], "rows": ["BRKB", "BRKA", "MORE"], "say": "🚀 Wybicia poza sesją 3 | true", "first": "NOBR", "n": 6, "wide": 0, "det": True, "old": True}, out["ahbrk"]
+    assert out["odp"] == {"pts": 3, "ind": True, "brk": True, "last": "Stock futures edge higher before Fed minutes CNBC", "old": 0, "reg": 1, "note": "", "sorted": True, "say": True}, out["odp"]
     assert out["fresh"] == {"days": ["2026-12-24", "2026-12-31", "2026-12-28", "2026-12-29", "2026-11-27"], "ok": [], "sesja": ["Ceny akcji w sesji", "Skaner: punkty i lista spółek"],
                             "przed": [], "stary": ["Skaner: punkty i lista spółek", "Wykresy dzienne (do sesji)"], "shown": True, "items": 18, "groups": 4, "clean": True, "wide": 0, "closed": True}, out["fresh"]
     assert out["errors"] == []
@@ -223,7 +223,7 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     # litery E: trzy kwartały z prognozą i starszy z raportu 8-K, dymek po najechaniu, w Terminalu i w oknie spółki
     assert out["em"] == {"n": [3, 3], "cls": ["em dn", "em dn", "em up"], "tip": "Wyniki 28.10.2026|po sesji · kwartał do 30.09.2026|Zysk na akcję 3.00 $|Prognoza 2.50 $|Wobec prognozy lepiej o 20%|Sprzedaż 320.0 mln $|Sprzedaż rok do roku +45%|Zysk netto −10.0 mln $", "off": True, "key": True, "old": ["2025-11-05", True, None], "race": True}
     assert out["start"] == ["tm pulpit null", "tm pulpit null", "bz pulpit null", "tm pulpit null", "sg,tm,j"]
-    assert out["nav"] == {"tm": True, "o": 8, "s": 4, "m": 3, "hash": "#j", "my": ["tm", "listy", "my"], "q": "tmQ"}
+    assert out["nav"] == {"tm": True, "o": 8, "s": 5, "m": 3, "hash": "#j", "my": ["tm", "listy", "my"], "q": "tmQ"}
     rap = out["rap"]                                        # oceny raportów: najpierw prawdziwy wynik pełnego skanu, potem okna
     assert rap.pop("db")[:3] == ["2026-10-28", "2026-09-30", 72] and rap.pop("say") == ["✓ Zysk na akcję wyższy od prognozy (3.00 $, zakładano 2.50 $).", "✓ Sprzedaż w rok wzrosła 2.5 raza i rośnie coraz szybciej.",
         "✓ Z każdych 100 $ sprzedaży zostaje 20 $ zysku z działalności, więcej niż rok temu.", "✗ Przez ostatni rok wydała więcej gotówki, niż zarobiła, razem z inwestycjami.", "✗ Akcji przybyło o 6% w rok, więc zysk dzieli się na więcej kawałków."]

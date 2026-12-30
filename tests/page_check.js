@@ -34,7 +34,7 @@ srv.listen(0, '127.0.0.1', async () => {
     await page.clock.setFixedTime(new Date('2026-12-24T16:00:00Z'));
     await page.goto(`http://127.0.0.1:${srv.address().port}/`);
     await page.waitForFunction(() => DATA && DATA.results.length);
-    const openTab = async t => { const g = await page.getAttribute(`#tabs button[data-tab="${t}"]`, 'data-in'); if(t === 'pm') return page.click('#grp [data-g=p]'); await page.click(`#grp [data-g=${g}]`); await page.click(`#tabs button[data-tab="${t}"]`); };
+    const openTab = async t => { const g = await page.getAttribute(`#tabs button[data-tab="${t}"]`, 'data-in'); await page.click(`#grp [data-g=${g}]`); await page.click(`#tabs button[data-tab="${t}"]`); };
     const see = async (key, area) => {
       out.text[key] = await page.locator(area).innerText();
       out.overflow[key] = await page.evaluate(() => Math.max(innerWidth, document.documentElement.scrollWidth) - screen.width);
@@ -322,12 +322,12 @@ srv.listen(0, '127.0.0.1', async () => {
     out.nav = await page.evaluate(() => { const r = {}, vis = () => [...document.querySelectorAll('#tabs button')].filter(b => b.offsetWidth).length; document.querySelector('#grp [data-g=t]').click(); r.tm = tab === 'tm' && !vis(); document.querySelector('#grp [data-g=o]').click(); r.o = vis(); document.querySelector('#grp [data-g=s]').click(); r.s = vis(); document.querySelector('#grp [data-g=m]').click(); r.m = vis(); r.hash = location.hash;
       document.querySelector('[data-mylist]').click(); r.my = [tab, TW.m, QO.cur]; document.querySelector('#grp [data-g=q]').click(); r.q = document.activeElement.id; $('#tmQ').blur(); tmGo('pulpit'); return r; });
     await page.waitForFunction(() => TM && TM.q && TN && SCR && EV && MOOD && TI && TI.length, null, {timeout: 8000});
-    out.ahbrk = await page.evaluate(async () => {          // dział Pre/After: lista wybić poza sesją
+    out.ahbrk = await page.evaluate(async () => {          // Pre/After w dziale Sygnały: lista wybić poza sesją
       const r = {}, keep = [PM, PMV], row = (t, gap, brk, o = {}) => ({ticker: t, name: t + ' Inc', gap, brk, hi20: 10, hi55: 12, pm_price: 13, prev_close: 9.5, pm_dollar: 5e5, flags: [], signals: [], headlines: [], ses: {}, pm_score: 1, ...o});
-      document.querySelector('#grp [data-g=p]').click(); r.tab = [tab, $('#fnbar').hidden, [...document.querySelectorAll('#tabs button')].filter(b => b.offsetWidth).length];
+      document.querySelector('#grp [data-g=s]').click(); document.querySelector('#tabs [data-tab=pm]').click(); r.grp = [...document.querySelectorAll('#grp button')].map(b => b.dataset.g).join(''); r.subs = [...document.querySelectorAll('#tabs button')].filter(b => b.offsetWidth).map(b => b.dataset.tab).join(' '); r.tab = [tab, $('#fnbar').hidden, [...document.querySelectorAll('#tabs button')].filter(b => b.offsetWidth).length];
       PMV = ''; PM = normPM({session: 'pre', generated_ts: Date.now() / 1000, universe: 9, sources: {}, results: [row('BRKA', .05, 20), row('BRKB', .03, 55), row('NOBR', .2, 0), row('THIN', .1, 20, {pm_dollar: 500}), row('DOWN', -.1, 20)], more: [row('MORE', .02, 20)]});
       $('#pmHideSmall').checked = true; renderPM(); r.rows = [...document.querySelectorAll('#pmBrk tr.rw')].map(x => x.dataset.pm); r.say = document.querySelector('#pmBrk h4').innerText.replace(/\s+/g, ' ') + ' | ' + /Ukryte z małym obrotem: 1/.test($('#pmBrk').innerText);
-      r.first = document.querySelector('#pmArea [data-pm]').dataset.pm; r.n = PM.results.length; r.wide = document.documentElement.scrollWidth - screen.width + Math.max(0, $('#pmBrk .brkl').scrollWidth - $('#pmBrk .brkl').clientWidth); r.up = !$('header').offsetWidth;
+      r.first = document.querySelector('#pmArea [data-pm]').dataset.pm; r.n = PM.results.length; r.wide = document.documentElement.scrollWidth - screen.width + Math.max(0, $('#pmBrk .brkl').scrollWidth - $('#pmBrk .brkl').clientWidth);
       document.querySelector('#pmBrk tr.rw').click(); r.det = $('#detail').classList.contains('open') && /BRKB/.test($('#detail').innerText); closeDetail(true);
       PM = normPM({session: 'pre', generated_ts: 1, sources: {}, results: [{ticker: 'OLD', gap: .1}]}); renderPM(); r.old = /po następnym skanie/.test($('#pmBrk').innerText);
       [PM, PMV] = keep; renderPM(); return r; });
@@ -336,8 +336,9 @@ srv.listen(0, '127.0.0.1', async () => {
       sesNow = () => 'pre'; SX = {...SX}; ['AAA', 'BBB', 'CCC', 'DDD', 'PMP', 'TINY'].forEach(t => SX[t] = {t, n: t + ' SA', m: t === 'TINY' ? 1e7 : 1e9, i: 'Cyber'});
       PM = {generated_ts: now, results: [row('AAA', .09, {brk: 55}), row('BBB', .07, {headlines: ['BBB wins deal']}), row('CCC', .05), row('DDD', .03), row('PMP', .5, {flags: ['ryzyko pump'], brk: 20}), row('TINY', .4)]};
       TN = {ts: now, r: [{t: 'AAAcorp signs contract', s: 'X', l: 'en', ts: now - 100, u: 'https://a.example'}, {t: 'Stock futures edge higher before Fed minutes', s: 'CNBC', l: 'en', ts: now - 200, u: 'https://b.example', k: ['fed']}, {t: 'Spółka z GPW ma kontrakt', s: 'Bankier', l: 'pl', ts: now - 50, u: 'https://c.example', k: ['fed']}, {t: 'Old Fed story', s: 'WSJ', l: 'en', ts: now - 90000, u: 'https://d.example', k: ['fed']}]};
-      const d = document.createElement('div'); d.innerHTML = odpNow(); r.top = [...d.querySelectorAll('.odl li')].map(l => l.querySelector('button').textContent); PM.results[2].name = ''; const e = document.createElement('div'); e.innerHTML = odpNow(); r.nm = e.querySelectorAll('.odl li span')[2].textContent; r.head = [...d.querySelectorAll('.odl li div')].map(x => x.textContent); r.ind = /branża Cyber \(4 spółek\)/.test(d.textContent); r.brk = /Wybicia poza sesją \(1\): AAA/.test(d.textContent); r.news = [...d.querySelectorAll('.tmn a')].map(a => a.textContent);
-      sesNow = () => 'regular'; d.innerHTML = odpNow(); r.reg = d.querySelectorAll('.odl').length; r.note = extNote();
+      XQ = {ts: now, mt: XQ && XQ.mt, q: {}}; const d = document.createElement('div'); d.innerHTML = odpWatch(); const li = () => [...d.querySelectorAll('.odw li')].map(x => x.textContent.replace(/\s+/g, ' '));
+      r.pts = li().length; r.ind = /branża Cyber: AAA BBB CCC DDD/.test(li().join('|')); r.last = li().pop(); r.brk = /Wybicia przed otwarciem \(1\): AAA/.test(li().join('|')); r.old = d.querySelectorAll('.odl, .tmn').length;
+      sesNow = () => 'regular'; d.innerHTML = odpWatch(); r.reg = li().length; r.note = extNote();
       sesNow = () => 'pre'; sort = {key: 'score', dir: -1}; const a = filtered()[filtered().length - 1].ticker; XQ = {ts: now, mt: XQ && XQ.mt, q: {[a]: {p: 11, r: 10, t: now + 1e6, e: .1}}}; sort = {key: 'score', dir: -1}; $('#sExt').click(); r.sorted = filtered()[0].ticker === a; r.say = /Punkty liczą się z sesji/.test(extNote());
       [PM, TN, SX, XQ, sesNow, sort] = keep; render(); return r; });
     out.fresh = await page.evaluate(async () => {          // pasek „Odświeżone” pod wyszukiwarką
