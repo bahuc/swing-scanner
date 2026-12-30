@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Swing Scanner v25.38</title>
+<title>Swing Scanner v25.39</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#050607">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -227,7 +227,7 @@
   footer{padding:14px 24px 30px;color:var(--muted);font-size:12px}
   svg text{fill:var(--muted);font-size:10px}
 </style>
-<link rel="stylesheet" href="terminal.css?v=25.38">
+<link rel="stylesheet" href="terminal.css?v=25.39">
 </head>
 <body data-g="t">
 <div id="cmd"><span class="pr" aria-hidden="true">&gt;</span><form id="cmdF" autocomplete="off"><input id="tmQ" type="search" placeholder="szukaj, np. NVDA" aria-label="Znajdź spółkę albo okno" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="search"><div id="tmHits" hidden></div></form><div id="cmdS"></div></div>
@@ -236,7 +236,7 @@
 <div id="fnbar" hidden></div>
 <header>
   <div>
-    <h1>Swing Scanner<small>v25.38</small><span id="modeBadge" class="badge"></span></h1>
+    <h1>Swing Scanner<small>v25.39</small><span id="modeBadge" class="badge"></span></h1>
     <div id="meta" class="mut" style="font-size:13px;margin-top:4px"></div>
   </div>
   <div class="hbtns">
@@ -356,7 +356,7 @@
   To filtr do generowania pomysłów, nie rekomendacja kupna/sprzedaży ani doradztwo inwestycyjne. Dane z darmowych źródeł mogą być opóźnione lub niepełne.
 </footer>
 <script src="config.js"></script>
-<script src="terminal.js?v=25.38"></script>
+<script src="terminal.js?v=25.39"></script>
 <script>          // bez terminal.js (np. raport zapisany na dysku) reszta strony ma działać dalej
 if(typeof tmInit !== 'function'){ ['renderTM', 'tmPoll', 'tiLoad', 'tmCo', 'tmOpen', 'tmGo', 'fnBar', 'kmPoll', 'kmFlags'].forEach(k => window[k] = () => {}); window.kmList = () => []; window.gfTag = () => ''; window.kmSec = () => ''; Object.assign(window, {TM: null, tmCard: null, SX: {}, SETS: {ql(){}}}); }
 </script>
@@ -1637,7 +1637,8 @@ function simNow(e){
   if(s.st && s.st !== 'open') return {st: s.st, p: s.x, b: s.b || e.p, r: s.r ?? s.x / (s.b || e.p) - 1, n: s.n, lv: null, sl: s.stop ?? e.stop ?? null};
   const q = LQ[e.t], now = Date.now() / 1000, day = q ? etDay(q.ts) : '', fresh = q && q.p != null && q.ts > e.ts - (e.o ? 0 : 600) && now - q.ts < 4 * 86400 && day > (s.ld || '') && (!e.o || day > e.d);          // ld = ostatnia sesja policzona wieczorem
   const full = day > e.d || !!e.o || !!e.pr, wait = e.o && !s.b && !fresh;          // o = wiadomość po sesji: kupno dopiero na otwarciu następnej
-  const p = fresh ? q.p : s.p ?? (e.day === 0 && e.c0 > 0 ? e.c0 : null), n = (s.n || 0) + (fresh && full ? 1 : 0), b = s.b || (e.o && fresh && q.open) || e.p;
+  const ax = e.xh && !s.n && !fresh ? ahOf(e.t) : null;          // xh = kupione od razu po cenie spoza sesji: do otwarcia liczy się cena spoza sesji
+  const p = fresh ? q.p : e.xh && !s.n ? (ax && ax.t > e.ts ? ax.p : e.p) : s.p ?? (e.day === 0 && e.c0 > 0 ? e.c0 : null), n = (s.n || 0) + (fresh && full ? 1 : 0), b = s.b || (e.o && fresh && q.open) || e.p;
   const sl = s.stop ?? (e.o && !s.b && fresh && e.n && q.open > 2 * e.n ? q.open - 2 * e.n : e.stop ?? null), lv = s.lv ?? sl;          // stop 2N od ceny, po której kupiono
   if(p == null || wait) return {st: 'wait', p: e.p, b: e.p, r: null, n: 0, lv, sl};
   const cut = fresh && lv && ((full && q.lo != null && q.lo < lv) || p <= lv);          // w tej sesji doszło już do wyjścia; wieczorny skan to potwierdzi
@@ -1661,7 +1662,7 @@ function simOpen(id){
   $('#detail').scrollTop = 0;
 }
 function renderSim(){
-  const area = $('#simArea'), intro = `<div class="intro" style="padding-left:0"><b>Symulator</b>: za każdym razem, gdy bot wyśle spółkę na Telegram, „kupuję” ją tu na niby za ${usd(SIMC)}, w cenie z wiadomości. Gdy wiadomość przyszła po sesji, kupuję po cenie otwarcia następnej. Potem trzymam się zasad Żółwi: sprzedaję na stopie 2N poniżej ceny kupna albo gdy cena spadnie poniżej minimum z 10 sesji (z 20, gdy było to wybicie 55 dni). Osobno widać wynik po tygodniu. To zabawa na papierze, bez prawdziwych pieniędzy.</div>`;
+  const area = $('#simArea'), intro = `<div class="intro" style="padding-left:0"><b>Symulator</b>: za każdym razem, gdy bot wyśle spółkę na Telegram, „kupuję” ją tu na niby za ${usd(SIMC)}, w cenie z wiadomości. Gdy wiadomość przyszła poza sesją, kupuję od razu po cenie spoza sesji z tej chwili, a gdy takiej nie ma (np. w weekend), po cenie otwarcia następnej sesji. Potem trzymam się zasad Żółwi: sprzedaję na stopie 2N poniżej ceny kupna albo gdy cena spadnie poniżej minimum z 10 sesji (z 20, gdy było to wybicie 55 dni). Osobno widać wynik po tygodniu. To zabawa na papierze, bez prawdziwych pieniędzy.</div>`;
   if(!SG || !SG.length){ area.innerHTML = intro + `<div class="empty" style="padding:24px">${SG ? 'Jeszcze nic nie kupiono. Pierwsza spółka wpadnie tu razem z następną wiadomością z Telegrama.' : 'Ładuję…'}</div>`; return; }
   const all = simRows(), sold = z => z.x.st === 'stop' || z.x.st === 'low', val = all.filter(z => z.x.r != null), S = a => a.reduce((t, z) => t + z.x.r * SIMC, 0), so = val.filter(sold), op = val.filter(z => !sold(z)), avg = val.length ? S(val) / SIMC / val.length : null;
   const wk = all.filter(z => z.e.sim && z.e.sim.w != null).map(z => z.e.sim.w), wa = wk.length ? wk.reduce((a, b) => a + b, 0) / wk.length : null, sp = val.filter(z => z.e.sim && z.e.sim.sp != null), sa = sp.length ? sp.reduce((a, z) => a + z.e.sim.sp, 0) / sp.length : null;

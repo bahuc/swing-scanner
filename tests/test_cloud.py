@@ -1173,3 +1173,25 @@ def test_wybicie_poza_sesja(sc):
     # po zamknięciu 29.12 dzienne świece kończą się na 28.12: szczyt dzisiejszej sesji ze świec 5-min
     assert brk(12.5, "2026-12-29", reg_high=13.0)["brk"] == 0 and brk(13.5, "2026-12-29", reg_high=13.0)["brk"] == 20
     assert brk(20, "2026-12-29") == {} and sc.ext_breakout(df.iloc[-10:], {"ref_date": "2026-12-28", "pm_price": 20}) == {}
+
+
+def test_sygnal_poza_sesja_kupuje_po_cenie_z_tej_chwili(sc, db, clock, monkeypatch):
+    """Po sesji da się kupić od razu: wiadomość i symulator biorą cenę spoza sesji, a nie zamknięcie."""
+    clock.set(2026, 12, 29, 16, 30)
+    quote = {"symbol": "AAA", "regularMarketPrice": 20.0, "regularMarketTime": clock.t - 1800, "postMarketPrice": 21.0, "postMarketTime": clock.t - 60}
+    asked = []
+    monkeypatch.setattr(sc, "yahoo_quotes", lambda syms: asked.append(tuple(syms)) or [quote])
+    r, old = dict(REC, score=75.0, atr=1.0), dict(REC, ticker="BBB", score=75.0, atr=1.0)
+    want = sc.off_mark("full", {"results": [r, old]})
+    assert asked == [("AAA", "BBB")] and want == [r, old] and (r["off"], r["off_ref"]) == (21.0, 20.0) and old["off_none"]
+    assert "na zamknięciu 20.00 $, +5.0%" in sc.off_note(r) and "kupi na otwarciu" in sc.off_note(old)
+    sc.signals_add(["new:AAA", "new:BBB"], [r, old], 70)
+    a, b = (next(e for e in sc.signals().values() if e["t"] == t) for t in ("AAA", "BBB"))
+    assert (a["p"], a["stop"], a["xh"], a["o"]) == (21.0, 19.0, 1, 0) and (b["p"], b.get("xh"), b["o"]) == (20.0, None, 1)
+    # zamknięcie dnia sygnału było przed kupnem, więc nawet pod stopem nie sprzedaje
+    df = pd.DataFrame({"Open": [20.0, 18.0], "High": [20.5, 18.5], "Low": [19.0, 17.5], "Close": [18.5, 18.0]}, index=pd.to_datetime(["2026-12-28", "2026-12-29"]))
+    assert sc.sim_eval(a, df)["sim"]["st"] == "open" and "b" not in a["sim"]
+    quote["postMarketTime"] = clock.t - 7200                       # cena sprzed dwóch godzin to nie jest cena z tej chwili
+    assert sc.off_quotes(["AAA"]) == {}
+    clock.set(2026, 12, 29, 11, 0)                                 # w sesji nic się nie zmienia
+    assert sc.off_mark("quick", {"results": [dict(r)]}) == []

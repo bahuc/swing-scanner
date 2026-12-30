@@ -52,7 +52,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-VERSION = "v25.38"
+VERSION = "v25.39"
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 
 # Wagi filarów w wyniku końcowym (suma = 1.0). Zmieniaj do woli.
@@ -3007,7 +3007,8 @@ def signals_add(keys, results, min_score=70, approx=None):
         k = signal_kind(key, r, min_score) if r else None
         if r and not k and approx and key.startswith(("moment:ok:", "moment:best:")) and t not in private:
             k = key.split(":")[1]                          # score mógł spaść od wysłania; ★ i pozycji nie ujawniamy
-        p = r and (r.get("pm_price") or (r.get("live") or {}).get("p") or r.get("price"))
+        off = r.get("off") if r else None
+        p = r and (off or r.get("pm_price") or (r.get("live") or {}).get("p") or r.get("price"))
         if not k or not p or any(e["t"] == t and e["k"] == k and not e.get("end") for e in signals().values()):
             continue
         b = base.get(t) or {}
@@ -3019,6 +3020,8 @@ def signals_add(keys, results, min_score=70, approx=None):
              "lk": lesson_kind(*live_moment(r)) if key.startswith("moment:") else None}
         if approx:
             e["a"] = 1
+        if off:                                            # kupione od razu po cenie spoza sesji
+            e["xh"], e["o"] = 1, 0
         sig_off(e)
         new[f"{d}_{t}_{k}"] = e
     if new:
@@ -3069,7 +3072,7 @@ def sim_eval(e, df, spy=None):
         p = float(O[first])
         stop = buy_stop(e, p)
         s.update(b=r2(p, 4), bd=dates[first], stop=None if stop is None else r2(stop, 4))
-    if stop and not off and not pre and dates[first - 1] == e["d"] and C[first - 1] <= stop:   # już w dniu sygnału zamknięcie pod stopem
+    if stop and not off and not pre and not e.get("xh") and dates[first - 1] == e["d"] and C[first - 1] <= stop:   # już w dniu sygnału zamknięcie pod stopem
         s.update(st="stop", x=r2(stop, 4), xd=e["d"], n=0, w=r2(stop / p - 1, 4), r=r2(stop / p - 1, 4))
     else:
         for k, i in enumerate(after, 1):
@@ -6604,6 +6607,49 @@ def plan_text(price, n):
             + (f"\n   Po stratach ostrożną ilość liczę od {base:.0f} $" if base < acc else ""))
 
 
+OFF_AGE = 3600                                     # cena spoza sesji starsza niż godzina to nie jest „cena z tej chwili”
+
+
+def off_quotes(tickers):
+    """Cena poza sesją z tej chwili: {ticker: (cena, zamknięcie)}. Gdy Yahoo nie poda świeżej, spółki tu nie ma."""
+    out = {}
+    try:
+        for x in yahoo_quotes(sorted(tickers)[:200]):
+            last = x.get("regularMarketTime") or 0
+            ses = [(float(x[t]), float(x[p])) for _, p, t in EXT_FIELDS if x.get(p) and (x.get(t) or 0) > last]
+            if ses and time.time() - max(ses)[0] < OFF_AGE:
+                out[x["symbol"]] = (max(ses)[1], float(x.get("regularMarketPrice") or 0))
+    except Exception as e:
+        print(f"  ! cena poza sesją do sygnału: {e.__class__.__name__}: {str(e)[:120]}")
+    return out
+
+
+def off_mark(kind, payload):
+    """Giełda pozwala kupować także poza sesją, więc sygnał wysłany po sesji, w nocy albo przed otwarciem dostaje cenę z tej chwili
+    (r["off"]), a nie cenę z zamknięcia. Gdy takiej nie ma (np. weekend), r["off_none"]: kupno na otwarciu, jak dawniej."""
+    ses = us_session()
+    if kind not in ("full", "quick", "buzz") or ses == "regular":
+        return []
+    min_score = float(os.environ.get("ALERT_MIN_SCORE") or 70)
+    want = [r for r in payload.get("results") or [] if (r.get("k") in ("early", "squeeze") and r.get("small") if kind == "buzz"
+            else (r.get("score") or 0) >= min_score or alert_moment(r)[0] in ("ok", "best"))]
+    q = off_quotes([r["ticker"] for r in want]) if want and ses != "closed" else {}
+    for r in want:
+        if r["ticker"] in q:
+            r["off"], r["off_ref"] = q[r["ticker"]]
+        else:
+            r["off_none"] = True
+    return want
+
+
+def off_note(r):
+    if r.get("off"):
+        ref = r.get("off_ref")
+        return ("\n   🌙 To cena spoza sesji z tej chwili" + (f" (na zamknięciu {ref:.{4 if ref < 1 else 2}f} $, {_pct(r['off'] / ref - 1)})" if ref else "")
+                + ". Można kupić od razu, zleceniem z limitem.")
+    return "\n   ⏳ Teraz nie ma ceny spoza sesji, więc to cena z zamknięcia. Symulator kupi na otwarciu." if r.get("off_none") else ""
+
+
 def moment_alerts(res, watch):
     out = []
     for r in sorted(res, key=lambda r: -(r.get("score") or 0)):
@@ -6613,11 +6659,11 @@ def moment_alerts(res, watch):
         les = lessons_for("ok", why, r.get("lf"))
         if k == "ok" and les and all(x[0] < 0 for x in les) and r["ticker"] not in watch:
             continue                                   # w badaniu takie wejścia wypadały gorzej od rynku
-        p = (r.get("live") or {}).get("p") or r["price"]
+        p = r.get("off") or (r.get("live") or {}).get("p") or r["price"]
         n = (r.get("turtle") or {}).get("n") or r.get("atr") or 0
         hist = "".join(f"\n   {'✔ historia na plus' if g > 0 else '✖ historia na minus'}: {txt}" for g, txt in les)
         out.append((f"moment:{k}:{r['ticker']}", f"{'⭐' if k == 'best' else '✅'} {r['ticker']}: {f'NAJLEPSZY CZAS, {TOP_SCORE}+ pkt i komplet zasad Żółwi' if k == 'best' else 'dobry czas'}\n"
-                                                 f"{plan_text(p, n)}\n   {why}{hist}"))
+                                                 f"{plan_text(p, n)}{off_note(r)}\n   {why}{hist}"))
     return sorted(out, key=lambda x: not x[0].startswith("moment:best"))
 
 
@@ -6644,6 +6690,8 @@ def sell_alerts(quotes):
         px = q.get("p") if q.get("ts") and dt.datetime.fromtimestamp(q["ts"], now.tzinfo).date() == now.date() else None
         d = lambda v: f"{v:.{4 if p0 < 1 else 2}f}"
         st = m.get("stop") or e.get("stop")
+        if sim_open(e) and e.get("xh") and not e.get("pr") and today <= e["d"]:          # kupione po sesji: dzisiejsze ceny były przed kupnem
+            continue
         if sim_open(e) and e.get("o"):                     # wiadomość po sesji: kupno dopiero na otwarciu następnej
             if today <= e["d"]:
                 continue
@@ -6693,10 +6741,10 @@ def buzz_alerts(rows, base=None):
             info.append(f"na krótko {r['short'] * 100:.0f}%")
         info.append(f"ryzyko pump & dump: {('niskie', 'średnie')[r.get('risk') or 0]}")
         tags = ", ".join(n for n, _ in r.get("tags") or [])
-        out.append((f"buzz:{r['ticker']}", f"🔥 {r['ticker']}: {'możliwy squeeze' if r['k'] == 'squeeze' else 'szum rośnie, kurs stoi'} · cena {lv.get('p') or r['price']}"
+        out.append((f"buzz:{r['ticker']}", f"🔥 {r['ticker']}: {'możliwy squeeze' if r['k'] == 'squeeze' else 'szum rośnie, kurs stoi'} · cena {r.get('off') or lv.get('p') or r['price']}"
                                            + (f" (dziś {_pct(lv['chg'])})" if lv.get("chg") is not None else "") + "\n   " + " · ".join(info)
                                            + (f"\n   newsy: {tags}" if tags else "") + cond_note({"ok": ok, "no": no})
-                                           + (f"\n   To nie jest sygnał kupna. Przy kupnie teraz:\n{plan_text(lv.get('p') or r['price'], r['n'])}" if r.get("n") else "")))
+                                           + (f"\n   To nie jest sygnał kupna. Przy kupnie teraz:\n{plan_text(r.get('off') or lv.get('p') or r['price'], r['n'])}{off_note(r)}" if r.get("n") else "")))
     return out
 
 
@@ -6726,7 +6774,7 @@ def build_alerts(kind, payload, prev_latest, min_score, pm_gap, watch, opens):
             if prev_sc and sc >= min_score and (p is None or p < min_score) and "ryzyko pump" not in r["flags"] and live_moment(r)[0] not in ("late", "far"):
                 out.append((f"new:{t}", f"🔔 {t} score {sc:.0f} (było {('%.0f' % p) if p is not None else '–'}) · wol. 3d {r['vol_ratio_3d']:.1f}× · 5d {_pct(r['ret_5d'], 0)}"
                                         + (f"\n   {sig}" if sig else "")
-                                        + (f"\n   Przy kupnie teraz:\n{plan_text((r.get('live') or {}).get('p') or r['price'], (r.get('turtle') or {}).get('n') or r['atr'])}"
+                                        + (f"\n   Przy kupnie teraz:\n{plan_text(r.get('off') or (r.get('live') or {}).get('p') or r['price'], (r.get('turtle') or {}).get('n') or r['atr'])}{off_note(r)}"
                                            if r.get("price") and ((r.get("turtle") or {}).get("n") or r.get("atr")) else "")))
             if t in watch:
                 if p is not None and sc - p >= 10:
@@ -6792,12 +6840,18 @@ HEADS = {"premarket": "Premarket", "full": "Skan po sesji", "quick": "Skan w tra
 
 
 def run_alerts(kind, payload):
-    own_alerts(kind, payload)
-    try:                                               # kłopot z kanałem nie może zatrzymać skanera ani wiadomości właściciela
-        if FB["url"] and tg_token() and tg_chat_id():
-            channel_alerts(kind, payload)
-    except Exception as e:
-        print(f"  ! kanał pominięty: {e.__class__.__name__}: {tg_redact(e)}")
+    marked = off_mark(kind, payload) if FB["url"] and tg_token() else []
+    try:
+        own_alerts(kind, payload)
+        try:                                           # kłopot z kanałem nie może zatrzymać skanera ani wiadomości właściciela
+            if FB["url"] and tg_token() and tg_chat_id():
+                channel_alerts(kind, payload)
+        except Exception as e:
+            print(f"  ! kanał pominięty: {e.__class__.__name__}: {tg_redact(e)}")
+    finally:
+        for r in marked:                               # tylko na czas wiadomości: do zapisanych wyników to nie należy
+            for k in ("off", "off_ref", "off_none"):
+                r.pop(k, None)
 
 
 def channel_alerts(kind, payload):

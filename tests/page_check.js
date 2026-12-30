@@ -332,15 +332,16 @@ srv.listen(0, '127.0.0.1', async () => {
       PM = normPM({session: 'pre', generated_ts: 1, sources: {}, results: [{ticker: 'OLD', gap: .1}]}); renderPM(); r.old = /po następnym skanie/.test($('#pmBrk').innerText);
       [PM, PMV] = keep; renderPM(); return r; });
     out.odp = await page.evaluate(() => {          // odprawa: ruchy poza sesją i nagłówki; skaner sortowany po cenie poza sesją
-      const r = {}, keep = [PM, TN, SX, XQ, sesNow, sort], now = Date.now() / 1000, row = (t, gap, o = {}) => ({ticker: t, name: t + 'corp Inc', gap, pm_price: 20, flags: [], headlines: [], ...o});
+      const r = {}, keep = [PM, TN, SX, XQ, sesNow, sort, TM, SCR], now = Date.now() / 1000, row = (t, gap, o = {}) => ({ticker: t, name: t + 'corp Inc', gap, pm_price: 20, flags: [], headlines: [], ...o});
       sesNow = () => 'pre'; SX = {...SX}; ['AAA', 'BBB', 'CCC', 'DDD', 'PMP', 'TINY'].forEach(t => SX[t] = {t, n: t + ' SA', m: t === 'TINY' ? 1e7 : 1e9, i: 'Cyber'});
       PM = {generated_ts: now, results: [row('AAA', .09, {brk: 55}), row('BBB', .07, {headlines: ['BBB wins deal']}), row('CCC', .05), row('DDD', .03), row('PMP', .5, {flags: ['ryzyko pump'], brk: 20}), row('TINY', .4)]};
       TN = {ts: now, r: [{t: 'AAAcorp signs contract', s: 'X', l: 'en', ts: now - 100, u: 'https://a.example'}, {t: 'Stock futures edge higher before Fed minutes', s: 'CNBC', l: 'en', ts: now - 200, u: 'https://b.example', k: ['fed']}, {t: 'Spółka z GPW ma kontrakt', s: 'Bankier', l: 'pl', ts: now - 50, u: 'https://c.example', k: ['fed']}, {t: 'Old Fed story', s: 'WSJ', l: 'en', ts: now - 90000, u: 'https://d.example', k: ['fed']}]};
-      XQ = {ts: now, mt: XQ && XQ.mt, q: {}}; const d = document.createElement('div'); d.innerHTML = odpWatch(); const li = () => [...d.querySelectorAll('.odw li')].map(x => x.textContent.replace(/\s+/g, ' '));
+      XQ = {ts: now, mt: XQ && XQ.mt, q: {}}; TM = {...TM, ts: now, q: {es: {p: 1, c: -.001}, spx: {p: 7300, c: -.008}, ndq: {p: 1, c: -.011}, tnx: {p: 5.14, c: .01}, vix: {p: 17, c: .1}, oil: {p: 76, c: -.001}}}; SCR = {...SCR, R: [...Array(25)].flatMap(() => [{t: 'x', s: 'Technology', m: 1e9, c: -.015}, {t: 'y', s: 'Energy', m: 1e9, c: .012}])}; const d = document.createElement('div'); d.innerHTML = odpWatch().html; const li = () => [...d.querySelectorAll('.odw li')].map(x => x.textContent.replace(/\s+/g, ' '));
       r.pts = li().length; r.ind = /branża Cyber: AAA BBB CCC DDD/.test(li().join('|')); r.last = li().pop(); r.brk = /Wybicia przed otwarciem \(1\): AAA/.test(li().join('|')); r.old = d.querySelectorAll('.odl, .tmn').length;
-      sesNow = () => 'regular'; d.innerHTML = odpWatch(); r.reg = li().length; r.note = extNote();
+      sesNow = () => 'regular'; TN.r[1].ts = now - 200; d.innerHTML = odpWatch().html; r.reg = li().length; r.mkt = li()[0]; r.bg = li()[1];
+      sesNow = () => 'pre'; TM.q.es = {p: 1, c: -.012}; d.innerHTML = odpWatch().html; r.fut = /^Kontrakty: giełda spada/.test(li()[0]); sesNow = () => 'regular'; r.note = extNote();
       sesNow = () => 'pre'; sort = {key: 'score', dir: -1}; const a = filtered()[filtered().length - 1].ticker; XQ = {ts: now, mt: XQ && XQ.mt, q: {[a]: {p: 11, r: 10, t: now + 1e6, e: .1}}}; sort = {key: 'score', dir: -1}; $('#sExt').click(); r.sorted = filtered()[0].ticker === a; r.say = /Punkty liczą się z sesji/.test(extNote());
-      [PM, TN, SX, XQ, sesNow, sort] = keep; render(); return r; });
+      [PM, TN, SX, XQ, sesNow, sort, TM, SCR] = keep; render(); return r; });
     out.fresh = await page.evaluate(async () => {          // pasek „Odświeżone” pod wyszukiwarką
       const r = {days: ['2026-12-25T15:00:00Z', '2027-01-02T15:00:00Z', '2026-12-29T22:00:00Z', '2026-12-29T23:00:00Z', '2026-11-27T20:00:00Z'].map(x => lastSessionDay(Date.parse(x)))}, was = JSON.stringify(FRESH.t), at = (iso) => Date.parse(iso) / 1000;
       const bad = now => freshRows(Date.parse(now)).flatMap(g => g[1]).filter(x => x[3]).map(x => x[0]);

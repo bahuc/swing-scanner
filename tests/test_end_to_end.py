@@ -204,7 +204,9 @@ def test_od_skanu_do_strony(scanned, tmp_path):
     Path(shots, "page.json").write_text(p.stdout)          # cały wynik do wglądu, gdy pytest utnie różnicę
     out = json.loads(p.stdout)
     assert out["ahbrk"] == {"grp": "tosmq", "subs": "sg sim sim2 pm bt", "tab": ["pm", True, 5], "rows": ["BRKB", "BRKA", "MORE"], "say": "🚀 Wybicia poza sesją 3 | true", "first": "NOBR", "n": 6, "wide": 0, "det": True, "old": True}, out["ahbrk"]
-    assert out["odp"] == {"pts": 3, "ind": True, "brk": True, "last": "Stock futures edge higher before Fed minutes CNBC", "old": 0, "reg": 1, "note": "", "sorted": True, "say": True}, out["odp"]
+    assert out["odp"] == {"pts": 3, "ind": True, "brk": True, "last": "Stock futures edge higher before Fed minutes CNBC", "old": 0, "reg": 3, "note": "", "sorted": True, "say": True, "fut": True,
+                          "mkt": "Giełda spada: S&P 500 -0.8%, Nasdaq -1.1%. Najsłabiej Technologia -1.5%, najmocniej Energia +1.2%.",
+                          "bg": "W tle: rentowność 10-letnich obligacji rośnie (5.14%, +0.05), VIX (strach) +10.0%. Droższy pieniądz zwykle ciąży akcjom, najbardziej technologicznym."}, out["odp"]
     assert out["fresh"] == {"days": ["2026-12-24", "2026-12-31", "2026-12-28", "2026-12-29", "2026-11-27"], "ok": [], "sesja": ["Ceny akcji w sesji", "Skaner: punkty i lista spółek"],
                             "przed": [], "stary": ["Skaner: punkty i lista spółek", "Wykresy dzienne (do sesji)"], "shown": True, "items": 18, "groups": 4, "clean": True, "wide": 0, "closed": True}, out["fresh"]
     assert out["errors"] == []

@@ -766,9 +766,23 @@ function odprawa(){
 // „Zwróć uwagę": najwyżej 3 krótkie punkty o tym, co się dzieje poza sesją i w newsach; wszystko z danych, bez zgadywania przyczyn
 const ODPW = {pre: 'Przed otwarciem', after: 'Po sesji', night: 'W nocy', closed: 'Po ostatniej sesji'};
 function odpNews(n){
-  const now = Date.now() / 1000, span = sesNow() === 'closed' ? 72 : 18, hot = /premarket|pre-market|after.?hours|stock futures|futures (rise|fall|slip|edge|steady|climb|drop)|stocks to watch|movers|wall street|przed otwarciem/i, has = (x, K) => arr(x.k).some(k => K.includes(k));
-  const L = arr(TN && TN.r).filter(x => now - x.ts < span * 3600 && (x.l !== 'pl' || /S&P|Nasdaq|Wall Street|USA|Fed/.test(x.t))).map(x => [(hot.test(x.t) ? 3 : 0) + (has(x, ['fed', 'makro', 'polityka']) ? 2 : 0) + (has(x, ['ai', 'surowce', 'wyniki']) ? 1 : 0) + (arr(x.c).length ? 1 : 0), x]).filter(a => a[0] >= 2).sort((a, b) => b[0] - a[0] || b[1].ts - a[1].ts);
+  const now = Date.now() / 1000, s = sesNow(), span = s === 'closed' ? 72 : s === 'regular' ? 5 : 18, why = /(stocks?|s&p|nasdaq|dow\b|wall street|yields?|treasur|sell-?off|giełd).*(fall|drop|slid|sink|slump|tumbl|rall|ris|gain|jump|climb|surg|spada|rośnie|traci|zysk)|(fall|drop|slid|sink|slump|tumbl|rall|ris|gain|jump|climb|surg)\w*.*(stocks|s&p|nasdaq|wall street|yields)/i, hot = /premarket|pre-market|after.?hours|stock futures|futures (rise|fall|slip|edge|steady|climb|drop)|stocks to watch|movers|wall street|przed otwarciem/i, has = (x, K) => arr(x.k).some(k => K.includes(k));
+  const L = arr(TN && TN.r).filter(x => now - x.ts < span * 3600 && (x.l !== 'pl' || /S&P|Nasdaq|Wall Street|USA|Fed/.test(x.t))).map(x => [(hot.test(x.t) ? 3 : 0) + (why.test(x.t) ? 2 : 0) + (has(x, ['fed', 'makro', 'polityka']) ? 2 : 0) + (has(x, ['ai', 'surowce', 'wyniki']) ? 1 : 0) + (arr(x.c).length ? 1 : 0), x]).filter(a => a[0] >= 2).sort((a, b) => b[0] - a[0] || b[1].ts - a[1].ts);
   const seen = new Set(); return L.map(a => a[1]).filter(x => { const k = x.t.toLowerCase().split(/\s+/).slice(0, 3).join(' '); return !seen.has(k) && seen.add(k); }).slice(0, n);
+}
+// co robi giełda i co się przy tym rusza. Piszemy, co dzieje się jednocześnie; że to przyczyna, zakładamy tylko jako zwykłą regułę.
+function odpMarket(s){
+  const q = (TM && TM.q) || {}, fut = s === 'pre' || s === 'night', a = fut ? q.es : q.spx, b = fut ? q.nq : q.ndq, up = v => `<b class="${cz(v)}">${spct(v)}</b>`;
+  if(!a || a.c == null || (fut && Math.abs(a.c) < .005)) return [];
+  const v = a.c, i = v <= -.003 ? 0 : v >= .003 ? 1 : 2, word = (s === 'regular' || fut ? ['spada', 'rośnie', 'stoi w miejscu'] : ['spadła', 'urosła', 'stała w miejscu'])[i];
+  const A = {}; ((SCR && SCR.R) || []).forEach(r => { if(r.m >= 3e8 && r.c != null && r.s){ const z = A[r.s] || (A[r.s] = [0, 0, 0]); z[0] += r.c * r.m; z[1] += r.m; z[2]++; } });
+  const S = fut ? [] : Object.entries(A).filter(x => x[1][2] >= 20).map(([n, z]) => [sPL(n), z[0] / z[1]]).sort((x, y) => x[1] - y[1]);
+  const one = `${fut ? 'Kontrakty: giełda' : s === 'regular' ? 'Giełda' : 'Na ostatniej sesji giełda'} <b>${word}</b>: S&amp;P 500 ${up(v)}${b && b.c != null ? `, Nasdaq ${up(b.c)}` : ''}.` + (S.length > 1 ? ` Najsłabiej <b>${esc(S[0][0])}</b> ${up(S[0][1])}, najmocniej <b>${esc(S[S.length - 1][0])}</b> ${up(S[S.length - 1][1])}.` : '');
+  const big = (k, min) => q[k] && q[k].c != null && Math.abs(q[k].c) >= min, y = q.tnx && q.tnx.c != null ? q.tnx.p - q.tnx.p / (1 + q.tnx.c) : null, yb = y != null && Math.abs(y) >= .03, P = [];
+  if(yb) P.push(`rentowność 10-letnich obligacji ${y > 0 ? 'rośnie' : 'spada'} (<b>${num(q.tnx.p, 2)}%</b>, ${y > 0 ? '+' : '−'}${num(Math.abs(y), 2)})`);
+  [['vix', .05, 'VIX (strach)'], ['oil', .02, 'ropa'], ['gold', .012, 'złoto'], ['dxy', .005, 'dolar'], ['btc', .03, 'bitcoin']].forEach(([k, min, n]) => { if(big(k, min)) P.push(`${n} <b>${spct(q[k].c)}</b>`); });
+  const say = i === 0 && yb && y > 0 ? 'Droższy pieniądz zwykle ciąży akcjom, najbardziej technologicznym.' : i === 0 && yb ? 'Pieniądze idą do obligacji, więc inwestorzy unikają ryzyka.' : i === 0 && big('oil', .02) && q.oil.c > 0 ? 'Drożejąca ropa zwykle budzi obawy o inflację.' : i === 1 && yb && y < 0 ? 'Tańszy pieniądz zwykle pomaga akcjom.' : '';
+  return [one, P.length ? `W tle: ${P.join(', ')}.${say ? ' ' + say : ''}` : 'W tle spokój: obligacje, ropa, złoto i dolar bez dużych ruchów.'];
 }
 function odpWatch(){
   const s = sesNow(), mineL = [], restL = [], tk = t => `<button type="button" class="tkb" data-card="${esc(t)}">${esc(t)}</button>`, up = v => `<b class="${cz(v)}">${spct(v)}</b>`;
@@ -782,11 +796,12 @@ function odpWatch(){
     if(C && C.length >= 4) mineL.push(`${ODPW[s]} razem rośnie branża <b>${esc(ind)}</b>: ${C.slice(0, 4).map(r => tk(r.ticker)).join(' ')}.`);
     if(brk.length) restL.push(`Wybicia ${ODPW[s].toLowerCase()} (${brk.length}): ${brk.slice(0, 4).map(r => tk(r.ticker)).join(' ')}.`);
   }
-  const news = odpNews(1).map(x => `<a href="${esc(x.u)}" target="_blank" rel="noopener noreferrer">${esc(x.t)}</a> <span class="mut">${esc(x.s)}</span>`);
-  const L = [...mineL, ...restL].slice(0, 3 - news.length).concat(news);
-  return L.length ? `<h4>Zwróć uwagę${PM && s !== 'regular' ? ' <button type="button" class="sm" data-gtab="pm">Pre/After →</button>' : ''}</h4><ul class="odw">${L.map(x => `<li>${x}</li>`).join('')}</ul>` : '';
+  const M = odpMarket(s), news = odpNews(1).map(x => `<a href="${esc(x.u)}" target="_blank" rel="noopener noreferrer">${esc(x.t)}</a> <span class="mut">${esc(x.s)}</span>`);
+  const L = (M.length ? M : [...mineL, ...restL]).slice(0, 3 - news.length).concat(news);
+  const html = L.length ? `<h4>Zwróć uwagę${TM && TM.ts ? ` <span class="mut">${esc(lt(TM.ts))}</span>` : ''}${PM && s !== 'regular' ? ' <button type="button" class="sm" data-gtab="pm">Pre/After →</button>' : ''}</h4><ul class="odw">${L.map(x => `<li>${x}</li>`).join('')}</ul>` : '';
+  return {html, market: M.length > 0};
 }
-const odpBox = () => { sgPoll(); const O = odprawa(), W = odpWatch(); return X('ODPRAWA', new Date().toLocaleDateString('pl-PL', {weekday: 'long', day: 'numeric', month: 'long'}), W + (O.length ? sayUl(O) : W ? '' : '<div class="empty">Ładuję…</div>'), {cls: 'odp'}); };
+const odpBox = () => { sgPoll(); const O = odprawa(), w = odpWatch(), W = w.html; if(w.market && TM.q.spx) O.shift(); return X('ODPRAWA', new Date().toLocaleDateString('pl-PL', {weekday: 'long', day: 'numeric', month: 'long'}), W + (O.length ? sayUl(O) : W ? '' : '<div class="empty">Ładuję…</div>'), {cls: 'odp'}); };
 
 const KR = {m: 1e9, r: '5'};
 function wKredyt(A){
